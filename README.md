@@ -90,6 +90,6 @@ El comando valida la sintaxis de JavaScript y ejecuta todas las pruebas con el r
 
 ## Origen y licencia
 
-Este trabajo deriva de [VRCUploader/vrcw-download-script](https://github.com/VRCUploader/vrcw-download-script) y conserva su licencia. Las mejoras de compatibilidad con Opera GX, soporte Manifest V3, descarga VRCA limitada a la cuenta autora y validaciones adicionales se distribuyen bajo **GPL-3.0-or-later**. Consulta [LICENSE](LICENSE).
+[LICENSE](LICENSE).
 
 Proyecto comunitario no oficial; no está afiliado, respaldado ni mantenido por VRChat Inc.
