@@ -1,7 +1,7 @@
 'use strict';
 
 const manifest = chrome.runtime.getManifest();
-document.getElementById('version').textContent = `Versión ${manifest.version}`;
+document.getElementById('version').textContent = `Version ${manifest.version}`;
 
 function openVrchat(url) {
     chrome.tabs.create({ url });

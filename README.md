@@ -1,95 +1,98 @@
 # VRChat Authorized Asset Downloader
 
-Extensión Manifest V3 y userscript para añadir controles de descarga de paquetes de VRChat en su sitio web:
+A Manifest V3 browser extension and Tampermonkey userscript that add authorized VRChat package download controls to the VRChat website:
 
-- mundos en formato `.vrcw` cuando la sesión actual puede acceder al paquete;
-- avatares en formato `.vrca` únicamente cuando la cuenta conectada es la cuenta autora;
-- selección de plataforma (PC, Android o iOS) y de versiones disponibles;
-- validación estricta del host, la ruta, el tipo de archivo y el nombre antes de iniciar una descarga.
+- `.vrcw` world packages when the current session can access them;
+- `.vrca` avatar packages only when the signed-in account is the uploader;
+- PC, Android, and iOS platform selection;
+- selection from the package versions exposed by VRChat;
+- strict validation of hosts, paths, file types, identifiers, and output filenames before a download begins.
 
-La versión pública **no convierte archivos de caché `__data`**, no instala ejecutables y no usa `nativeMessaging`.
+The public release **does not convert `__data` cache files**, install native executables, or use `nativeMessaging`.
 
-> Usa esta herramienta únicamente con contenido propio o con autorización expresa. No evita controles de acceso ni bloqueos del servidor de VRChat.
+> Use this tool only for content you own or have explicit permission to download. It does not bypass VRChat access controls or server-side restrictions.
 
-## Cómo funciona
+## How it works
 
-El script se ejecuta solamente en `vrchat.com`, detecta páginas y tarjetas de mundos o avatares y consulta la API usando la sesión que ya está abierta en el navegador. Antes de descargar un VRCA comprueba dos veces que `authorId` coincide con la cuenta conectada: al consultar el paquete y nuevamente al pulsar el botón.
+The script runs only on `vrchat.com`. It detects world and avatar pages or cards, then queries the VRChat API through the browser session that is already signed in.
 
-Las descargas se aceptan únicamente desde HTTPS y desde dominios oficiales de VRChat. El service worker también valida el UUID, la ruta de archivo, la extensión esperada y un nombre de salida seguro.
+Before downloading a VRCA, it checks twice that the returned `authorId` matches the signed-in account: once while loading the package and again when the download button is clicked. This second check protects against account changes between opening the version menu and starting the download.
 
-VRChat conserva la decisión final. Si la API oculta una URL o responde `403`, la extensión muestra el diagnóstico y no intenta eludirlo.
+Downloads are accepted only over HTTPS and from allowed VRChat domains. The extension service worker also validates the asset UUID, official file path, expected extension, request identifier, and safe output filename.
 
-## Instalación como extensión en Opera GX
+VRChat always makes the final access decision. If the API hides a package URL or returns `403`, the extension reports the condition and does not attempt to bypass it.
 
-1. En GitHub, pulsa **Code > Download ZIP** y extrae el ZIP en una carpeta permanente.
-2. Abre `opera://extensions`.
-3. Activa **Modo de desarrollador**.
-4. Pulsa **Cargar desempaquetada**.
-5. Selecciona la carpeta que contiene `manifest.json`.
-6. Abre `https://vrchat.com/home`, inicia sesión y recarga la página.
+## Install as an Opera GX extension
 
-En otros navegadores Chromium se usa el mismo proceso desde `chrome://extensions` o `edge://extensions`.
+1. On GitHub, select **Code > Download ZIP** and extract the ZIP to a permanent folder.
+2. Open `opera://extensions`.
+3. Enable **Developer mode**.
+4. Select **Load unpacked**.
+5. Choose the folder that contains `manifest.json`.
+6. Open `https://vrchat.com/home`, sign in, and reload the page.
 
-## Instalación con Tampermonkey
+The same unpacked-extension process works in other Chromium browsers through `chrome://extensions` or `edge://extensions`.
 
-1. Instala Tampermonkey desde su sitio oficial o desde la tienda de tu navegador.
-2. Abre [vrcwDownloader.user.js](https://raw.githubusercontent.com/maikyes/vrchat-authorized-asset-downloader/main/vrcwDownloader.user.js). Tampermonkey mostrará la pantalla de instalación.
-3. Confirma la instalación del userscript.
-4. Si Tampermonkey lo solicita, permite descargas y añade `vrcw` y `vrca` a sus extensiones de archivo autorizadas.
-5. Inicia sesión en `vrchat.com` y recarga la página.
+## Install with Tampermonkey
 
-La extensión nativa y el userscript ofrecen la misma interfaz principal. No es necesario instalar ambos.
+1. Install Tampermonkey from its official website or your browser's extension store.
+2. Open [vrcwDownloader.user.js](https://raw.githubusercontent.com/maikyes/vrchat-authorized-asset-downloader/main/vrcwDownloader.user.js). Tampermonkey should display its installation screen.
+3. Confirm the userscript installation.
+4. If Tampermonkey asks, enable browser downloads and add `vrcw` and `vrca` to **Whitelisted File Extensions**.
+5. Sign in to `vrchat.com` and reload the page.
 
-## Uso
+The native extension and userscript provide the same main download interface. You do not need to install both.
 
-1. Abre un mundo, una lista de mundos, un avatar propio o tus avatares favoritos en el sitio de VRChat.
-2. Busca el control **Descargar VRCW** o **Descargar VRCA** añadido a la página.
-3. Elige la plataforma y, si está disponible, la versión.
-4. Pulsa descargar.
+## Usage
 
-Para un avatar subido desde otra cuenta tuya, cambia primero al perfil del navegador donde esté conectada esa cuenta autora. Una URL de avatar no concede permisos entre cuentas.
+1. Open a world, a world list, one of your own avatars, or your favorite avatars on the VRChat website.
+2. Find the added **Download VRCW** or **Download VRCA** control.
+3. Choose a platform and, when available, a package version.
+4. Select the download button.
 
-## Mensajes habituales
+If an avatar was uploaded by another account you own, first switch to the browser profile signed in with that uploader account. An avatar URL alone does not grant access across accounts.
 
-- **Inicia sesión**: VRChat devolvió `401`; inicia sesión y recarga.
-- **Usa la cuenta autora**: la cuenta conectada no coincide con el autor del avatar.
-- **Sin acceso**: la sesión no puede consultar ese recurso.
-- **URL oculta**: existe un paquete para la plataforma, pero VRChat no entregó su URL.
-- **VRChat bloqueó el VRCA**: el servidor exige un cliente verificado o rechazó la descarga con `403`.
-- **Sin paquetes / Sin plataforma**: la API no ofreció un paquete compatible.
+## Common messages
 
-## Privacidad y permisos
+- **Log in first**: VRChat returned `401`; sign in and reload the page.
+- **Use uploader account**: the signed-in account does not match the avatar uploader.
+- **Access denied**: the current session cannot access that resource.
+- **URL hidden**: a package exists for the selected platform, but VRChat did not expose its download URL.
+- **VRChat blocked VRCA**: the server requires a verified client or rejected the request with `403`.
+- **No bundles / No platform**: the API did not expose a compatible package.
 
-La extensión no pide ni almacena contraseñas, tokens, códigos 2FA o valores de cookies. Utiliza la sesión activa del navegador sin exportarla. Tampoco incluye analítica, telemetría ni código remoto.
+## Privacy and permissions
 
-| Permiso | Motivo |
+The extension does not request or store passwords, authentication tokens, two-factor authentication codes, or cookie values. It uses the active browser session without exporting it. It also contains no analytics, telemetry, remote code, native host, or cache conversion component.
+
+| Permission | Purpose |
 | --- | --- |
-| `downloads` | Guardar el VRCW o VRCA autorizado. |
-| `storage` | Mantener temporalmente el estado y progreso de una descarga. |
-| Acceso a dominios VRChat | Consultar metadatos y descargar únicamente desde hosts oficiales permitidos. |
+| `downloads` | Save an authorized VRCW or VRCA package. |
+| `storage` | Temporarily track download status and progress. |
+| VRChat domain access | Read package metadata and download only from allowed official hosts. |
 
-## Estructura
+## Project structure
 
-| Archivo | Función |
+| File | Purpose |
 | --- | --- |
-| `manifest.json` | Configuración de la extensión Manifest V3. |
-| `vrcwDownloader.user.js` | Detección de recursos, interfaz, validación de propiedad y selección de paquetes. |
-| `background.js` | Descarga nativa y seguimiento de progreso con validaciones adicionales. |
-| `popup.html`, `popup.css`, `popup.js` | Accesos rápidos de la extensión. |
-| `tests/` | Pruebas de permisos, selección, seguridad y superficie pública. |
+| `manifest.json` | Manifest V3 extension configuration. |
+| `vrcwDownloader.user.js` | Asset detection, interface, ownership validation, and package selection. |
+| `background.js` | Native browser downloads and progress tracking with additional validation. |
+| `popup.html`, `popup.css`, `popup.js` | Extension status and quick links. |
+| `tests/` | Permission, package-selection, security, and public-surface tests. |
 
-## Desarrollo y pruebas
+## Development and testing
 
-Requiere Node.js 18 o superior. No hay dependencias de ejecución ni paquetes de terceros que instalar.
+Node.js 18 or newer is required. The project has no runtime dependencies or third-party packages to install.
 
 ```powershell
 npm run verify
 ```
 
-El comando valida la sintaxis de JavaScript y ejecuta todas las pruebas con el runner integrado de Node.js.
+This command checks JavaScript syntax and runs the complete test suite with the built-in Node.js test runner.
 
-## Origen y licencia
+## License
 
 [LICENSE](LICENSE).
 
-Proyecto comunitario no oficial; no está afiliado, respaldado ni mantenido por VRChat Inc.
+This is an unofficial community project. It is not affiliated with, endorsed by, or maintained by VRChat Inc.

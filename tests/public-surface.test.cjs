@@ -18,7 +18,7 @@ test('public versions stay synchronized', () => {
     const metadataVersion = userscript.match(/^\/\/ @version\s+(\S+)/m)?.[1];
     const runtimeVersion = userscript.match(/const SCRIPT_VERSION = '([^']+)'/)?.[1];
 
-    assert.equal(manifest.version, '5.0.0');
+    assert.equal(manifest.version, '5.1.0');
     assert.equal(packageJson.version, manifest.version);
     assert.equal(metadataVersion, manifest.version);
     assert.equal(runtimeVersion, manifest.version);
@@ -34,17 +34,28 @@ test('extension keeps only the permissions required for downloads', () => {
     assert.doesNotMatch(userscript, /amazonaws|cloudfront/i);
 });
 
+test('public interface and documentation are English-only', () => {
+    assert.match(manifest.description, /^Downloads VRCW world packages/);
+    assert.match(popupHtml, /<html lang="en">/);
+    assert.match(popupHtml, /Extension active/);
+    assert.match(popupHtml, /Open worlds/);
+    assert.match(popupHtml, /Open favorite avatars/);
+    assert.match(popupJs, /`Version \$\{manifest\.version\}`/);
+    assert.match(userscript, /download: extension => `⬇ Download/);
+    assert.match(userscript, /loginShort: 'Log in first'/);
+    assert.doesNotMatch(userscript, /navigator\.language|\btranslations\b/);
+    assert.match(read('README.md'), /^# VRChat Authorized Asset Downloader\n\nA Manifest V3/m);
+});
+
 test('cache conversion and local identifying artifacts are absent', () => {
     const combinedPublicUi = `${JSON.stringify(manifest)}\n${popupHtml}\n${popupJs}`;
-    assert.doesNotMatch(combinedPublicUi, /__data|nativeMessaging|openCache|convertir cach[eé]/i);
+    assert.doesNotMatch(combinedPublicUi, /__data|nativeMessaging|openCache|convert(?:ing)? cache|cache conversion/i);
 
     const forbiddenPaths = [
         'cache-core.js',
         'cache.js',
         'cache.html',
         'cache.css',
-        'Instalar_Conversor_Cache.bat',
-        'instalar_conversor_cache.ps1',
         'native_host',
         'output',
         '.playwright-cli',

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      5.0.0
+// @version      5.1.0
 // @description  Adds VRCW world and owner-authorized VRCA download controls to VRChat. Compatible with Opera GX, Chromium browsers, and Tampermonkey.
 // @author       VRCUploader Team + Opera GX compatibility edition
 // @license      GPL-3.0-or-later
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '5.0.0';
+    const SCRIPT_VERSION = '5.1.0';
     const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const STYLE_ID = 'vrcw-downloader-style';
@@ -41,7 +41,7 @@
             cardSelector: '[aria-label="World Card"], [data-testid*="world-card" i]',
             infoSelector: '[aria-label="World Info"], [data-testid*="world-info" i]',
             cardAriaLabel: 'World Card',
-            noun: Object.freeze({ es: 'mundo', en: 'world' }),
+            noun: 'world',
             source: 'world',
             requiresOwnership: false,
         }),
@@ -56,7 +56,7 @@
             cardSelector: '[aria-label="Avatar Card"], [data-testid*="avatar-card" i]',
             infoSelector: '[aria-label="Avatar Info"], [data-testid*="avatar-info" i]',
             cardAriaLabel: 'Avatar Card',
-            noun: Object.freeze({ es: 'avatar', en: 'avatar' }),
+            noun: 'avatar',
             source: 'avatar',
             requiresOwnership: true,
         }),
@@ -78,110 +78,56 @@
         { id: 'ios', label: 'iOS' },
     ];
 
-    const language = /^es\b/i.test(navigator.language || '') ? 'es' : 'en';
-    const translations = {
-        es: {
-            download: extension => `⬇ Descargar ${extension.toUpperCase()}`,
-            downloadCompact: extension => `⬇ ${extension.toUpperCase()}`,
-            downloadTitle: (platform, extension) => `Descargar paquete ${platform} (.${extension})`,
-            fetching: 'Buscando…',
-            downloading: percent => percent == null ? 'Descargando…' : `Descargando… ${percent}%`,
-            downloaded: version => `Descargado v${version} ✓`,
-            started: version => `Descarga iniciada v${version} ✓`,
-            opened: version => `Descarga abierta v${version} ✓`,
-            retry: 'Error — pulsa para reintentar',
-            retryCompact: '✕ reintentar',
-            loginShort: 'Inicia sesión',
-            login: 'Inicia sesión en vrchat.com y recarga la página.',
-            accessShort: 'Sin acceso',
-            access: noun => `Tu cuenta no tiene acceso a los archivos de este ${noun}.`,
-            ownerOnlyShort: 'Usa la cuenta autora',
-            ownerOnly: 'Inicia sesión en el perfil aislado con la cuenta que subió este avatar. La URL por sí sola no concede acceso entre cuentas.',
-            clientOnlyShort: 'VRChat bloqueó el VRCA',
-            clientOnly: 'VRChat exige un cliente verificado para descargar bundles de avatar. La extensión no puede eludir un rechazo 403 del servidor.',
-            rateShort: 'Espera y reintenta',
-            rate: 'VRChat limitó temporalmente las consultas. Espera un momento y reintenta.',
-            timeoutShort: 'Tiempo agotado',
-            timeout: 'VRChat tardó demasiado en responder. Reintenta.',
-            noPackagesShort: 'Sin paquetes',
-            noPackages: noun => `Este ${noun} no expone paquetes descargables para tu sesión.`,
-            noPlatformShort: platform => `Sin ${platform}`,
-            noPlatform: (noun, platform) => `Este ${noun} no tiene un paquete ${platform} disponible.`,
-            bundleUrlHiddenShort: platform => `${platform} detectado — URL oculta`,
-            bundleUrlHidden: (noun, platform) =>
-                `Este ${noun} sí tiene paquete ${platform}, pero VRChat no mostró su URL de descarga a esta cuenta. Inicia sesión con la cuenta que lo subió y reintenta.`,
-            networkShort: 'Error de red',
-            network: 'No se pudo conectar con la API de VRChat. Revisa la conexión y reintenta.',
-            unsafeShort: 'URL rechazada',
-            unsafe: 'VRChat devolvió una URL de descarga inesperada y se bloqueó por seguridad.',
-            fileTypeShort: 'Archivo inválido',
-            fileType: extension => `VRChat no confirmó que este archivo sea un .${extension}; la descarga se bloqueó.`,
-            downloadDisabledShort: 'Activa descargas',
-            downloadDisabled: 'Activa Download Mode: Browser API en Tampermonkey.',
-            whitelistShort: extension => `Autoriza .${extension}`,
-            whitelist: extension => `Añade ${extension} a Whitelisted File Extensions en Tampermonkey > Settings > Downloads.`,
-            permissionShort: 'Permite descargas',
-            permission: 'Concede a Tampermonkey el permiso de descargas del navegador.',
-            genericShort: 'Error — reintentar',
-            generic: 'No se pudo completar la descarga. Abre la consola para ver el detalle.',
-            latest: 'Última',
-            loading: 'Cargando…',
-            platformPicker: 'Elegir plataforma',
-            versionPicker: 'Elegir versión',
-            menuErrorRetry: 'Pulsa para reintentar',
-        },
-        en: {
-            download: extension => `⬇ Download ${extension.toUpperCase()}`,
-            downloadCompact: extension => `⬇ ${extension.toUpperCase()}`,
-            downloadTitle: (platform, extension) => `Download ${platform} (.${extension}) bundle`,
-            fetching: 'Fetching…',
-            downloading: percent => percent == null ? 'Downloading…' : `Downloading… ${percent}%`,
-            downloaded: version => `Downloaded v${version} ✓`,
-            started: version => `Download started v${version} ✓`,
-            opened: version => `Download opened v${version} ✓`,
-            retry: 'Error — tap to retry',
-            retryCompact: '✕ retry',
-            loginShort: 'Log in first',
-            login: 'Log in to vrchat.com and reload the page.',
-            accessShort: 'Access denied',
-            access: noun => `Your account does not have access to this ${noun}'s files.`,
-            ownerOnlyShort: 'Use uploader account',
-            ownerOnly: 'Sign in to the isolated profile with the account that uploaded this avatar. The URL alone does not grant cross-account access.',
-            clientOnlyShort: 'VRChat blocked VRCA',
-            clientOnly: 'VRChat requires a verified client to download avatar bundles. The extension cannot bypass a server-side 403 response.',
-            rateShort: 'Wait and retry',
-            rate: 'VRChat temporarily rate-limited requests. Wait a moment and retry.',
-            timeoutShort: 'Timed out',
-            timeout: 'VRChat took too long to respond. Please retry.',
-            noPackagesShort: 'No bundles',
-            noPackages: noun => `This ${noun} exposes no downloadable bundles for your session.`,
-            noPlatformShort: platform => `No ${platform}`,
-            noPlatform: (noun, platform) => `This ${noun} has no ${platform} bundle available.`,
-            bundleUrlHiddenShort: platform => `${platform} found — URL hidden`,
-            bundleUrlHidden: (noun, platform) =>
-                `This ${noun} has a ${platform} bundle, but VRChat did not expose its download URL to this account. Sign in with the uploader account and retry.`,
-            networkShort: 'Network error',
-            network: 'Could not reach the VRChat API. Check your connection and retry.',
-            unsafeShort: 'URL rejected',
-            unsafe: 'VRChat returned an unexpected download URL, so it was blocked for safety.',
-            fileTypeShort: 'Wrong file type',
-            fileType: extension => `VRChat did not confirm this file as .${extension}; the download was blocked.`,
-            downloadDisabledShort: 'Enable downloads',
-            downloadDisabled: 'Enable Download Mode: Browser API in Tampermonkey.',
-            whitelistShort: extension => `Allow .${extension}`,
-            whitelist: extension => `Add ${extension} to Whitelisted File Extensions in Tampermonkey > Settings > Downloads.`,
-            permissionShort: 'Allow downloads',
-            permission: 'Grant Tampermonkey the browser downloads permission.',
-            genericShort: 'Error — retry',
-            generic: 'The download could not be completed. Open the console for details.',
-            latest: 'Latest',
-            loading: 'Loading…',
-            platformPicker: 'Choose platform',
-            versionPicker: 'Choose version',
-            menuErrorRetry: 'Tap to retry',
-        },
-    };
-    const text = translations[language];
+    const text = Object.freeze({
+        download: extension => `⬇ Download ${extension.toUpperCase()}`,
+        downloadCompact: extension => `⬇ ${extension.toUpperCase()}`,
+        downloadTitle: (platform, extension) => `Download ${platform} (.${extension}) bundle`,
+        fetching: 'Fetching…',
+        downloading: percent => percent == null ? 'Downloading…' : `Downloading… ${percent}%`,
+        downloaded: version => `Downloaded v${version} ✓`,
+        started: version => `Download started v${version} ✓`,
+        opened: version => `Download opened v${version} ✓`,
+        retry: 'Error — click to retry',
+        retryCompact: '✕ retry',
+        loginShort: 'Log in first',
+        login: 'Log in to vrchat.com and reload the page.',
+        accessShort: 'Access denied',
+        access: noun => `Your account does not have access to this ${noun}'s files.`,
+        ownerOnlyShort: 'Use uploader account',
+        ownerOnly: 'Sign in to VRChat with the account that uploaded this avatar. The URL alone does not grant cross-account access.',
+        clientOnlyShort: 'VRChat blocked VRCA',
+        clientOnly: 'VRChat requires a verified client to download avatar bundles. The extension cannot bypass a server-side 403 response.',
+        rateShort: 'Wait and retry',
+        rate: 'VRChat temporarily rate-limited requests. Wait a moment and retry.',
+        timeoutShort: 'Timed out',
+        timeout: 'VRChat took too long to respond. Please retry.',
+        noPackagesShort: 'No bundles',
+        noPackages: noun => `This ${noun} exposes no downloadable bundles for your session.`,
+        noPlatformShort: platform => `No ${platform}`,
+        noPlatform: (noun, platform) => `This ${noun} has no ${platform} bundle available.`,
+        bundleUrlHiddenShort: platform => `${platform} found — URL hidden`,
+        bundleUrlHidden: (noun, platform) =>
+            `This ${noun} has a ${platform} bundle, but VRChat did not expose its download URL to this account. Sign in with the uploader account and retry.`,
+        networkShort: 'Network error',
+        network: 'Could not reach the VRChat API. Check your connection and retry.',
+        unsafeShort: 'URL rejected',
+        unsafe: 'VRChat returned an unexpected download URL, so it was blocked for safety.',
+        fileTypeShort: 'Wrong file type',
+        fileType: extension => `VRChat did not confirm this file as .${extension}; the download was blocked.`,
+        downloadDisabledShort: 'Enable downloads',
+        downloadDisabled: 'Enable Download Mode: Browser API in Tampermonkey.',
+        whitelistShort: extension => `Allow .${extension}`,
+        whitelist: extension => `Add ${extension} to Whitelisted File Extensions in Tampermonkey > Settings > Downloads.`,
+        permissionShort: 'Allow downloads',
+        permission: 'Grant Tampermonkey the browser downloads permission.',
+        genericShort: 'Error — retry',
+        generic: 'The download could not be completed. Open the console for details.',
+        latest: 'Latest',
+        loading: 'Loading…',
+        platformPicker: 'Choose platform',
+        versionPicker: 'Choose version',
+        menuErrorRetry: 'Click to retry',
+    });
 
     function makeAsset(spec, id) {
         const match = String(id || '').match(spec.idPattern);
@@ -203,7 +149,7 @@
     }
 
     function assetNoun(asset) {
-        return asset?.spec?.noun?.[language] || (language === 'es' ? 'recurso' : 'asset');
+        return asset?.spec?.noun || 'asset';
     }
 
     class VrcwError extends Error {

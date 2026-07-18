@@ -84,7 +84,6 @@ function createHarness({ avatar, file, currentUsers = [ownerId] }) {
             options.onload?.();
         },
         location: { origin: 'https://vrchat.com', pathname: '/' },
-        navigator: { language: 'es-ES' },
         setTimeout,
     };
     vm.runInNewContext(instrumented, context, { filename: scriptPath });

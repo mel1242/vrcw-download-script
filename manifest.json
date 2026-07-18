@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "VRChat Authorized Asset Downloader",
-  "version": "5.0.0",
-  "description": "Descarga paquetes VRCW de mundos y VRCA de avatares propios cuando VRChat autoriza el acceso.",
+  "version": "5.1.0",
+  "description": "Downloads VRCW world packages and owner-authorized VRCA avatar packages when VRChat grants access.",
   "homepage_url": "https://github.com/maikyes/vrchat-authorized-asset-downloader",
   "permissions": [
     "downloads",
