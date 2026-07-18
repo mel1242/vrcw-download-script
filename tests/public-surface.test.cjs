@@ -1,0 +1,66 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const root = path.join(__dirname, '..');
+const read = relativePath => fs.readFileSync(path.join(root, relativePath), 'utf8');
+const manifest = JSON.parse(read('manifest.json'));
+const packageJson = JSON.parse(read('package.json'));
+const userscript = read('vrcwDownloader.user.js');
+const popupHtml = read('popup.html');
+const popupJs = read('popup.js');
+const repositoryUrl = 'https://github.com/maikyes/vrchat-authorized-asset-downloader';
+
+test('public versions stay synchronized', () => {
+    const metadataVersion = userscript.match(/^\/\/ @version\s+(\S+)/m)?.[1];
+    const runtimeVersion = userscript.match(/const SCRIPT_VERSION = '([^']+)'/)?.[1];
+
+    assert.equal(manifest.version, '5.0.0');
+    assert.equal(packageJson.version, manifest.version);
+    assert.equal(metadataVersion, manifest.version);
+    assert.equal(runtimeVersion, manifest.version);
+    assert.equal(manifest.homepage_url, repositoryUrl);
+    assert.equal(packageJson.homepage, `${repositoryUrl}#readme`);
+    assert.match(userscript, new RegExp(`^// @homepageURL\\s+${repositoryUrl}$`, 'm'));
+});
+
+test('extension keeps only the permissions required for downloads', () => {
+    assert.deepEqual(manifest.permissions, ['downloads', 'storage']);
+    assert.equal(manifest.permissions.includes('nativeMessaging'), false);
+    assert.match(userscript, /requiresOwnership:\s*true/);
+    assert.doesNotMatch(userscript, /amazonaws|cloudfront/i);
+});
+
+test('cache conversion and local identifying artifacts are absent', () => {
+    const combinedPublicUi = `${JSON.stringify(manifest)}\n${popupHtml}\n${popupJs}`;
+    assert.doesNotMatch(combinedPublicUi, /__data|nativeMessaging|openCache|convertir cach[eé]/i);
+
+    const forbiddenPaths = [
+        'cache-core.js',
+        'cache.js',
+        'cache.html',
+        'cache.css',
+        'Instalar_Conversor_Cache.bat',
+        'instalar_conversor_cache.ps1',
+        'native_host',
+        'output',
+        '.playwright-cli',
+    ];
+    for (const relativePath of forbiddenPaths) {
+        assert.equal(fs.existsSync(path.join(root, relativePath)), false, `${relativePath} must not be published`);
+    }
+
+    const allText = [
+        read('README.md'),
+        read('background.js'),
+        popupHtml,
+        popupJs,
+        userscript,
+        read(path.join('tests', 'background-validation.test.cjs')),
+        read(path.join('tests', 'package-selection.test.cjs')),
+    ].join('\n');
+    assert.doesNotMatch(allText, /KendroVR|097a3082-fb16-411d-88e7-71a5f65b3479|C:\\Users\\maiko|MaikyKeys/i);
+});

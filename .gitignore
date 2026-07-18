@@ -1,0 +1,52 @@
+# Dependencies and test output
+node_modules/
+coverage/
+dist/
+npm-debug.log*
+
+# Local browser and automation data
+.playwright-cli/
+output/
+*.log
+*.ldb
+*.sqlite*
+*.raw
+*.dat
+
+# Chromium profile data (may contain encrypted sessions and browsing history)
+**/Cookies*
+**/Login Data*
+**/History*
+**/Local State
+**/Preferences
+**/Secure Preferences
+**/Sessions/
+**/Session Storage/
+**/Local Storage/
+
+# Downloaded VRChat assets and cache files
+*.vrca
+*.vrcw
+__data
+__info
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+secrets/
+credentials*
+
+# Backups, build output, editors, and operating systems
+*.backup*
+*broken-backup*
+bin/
+obj/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

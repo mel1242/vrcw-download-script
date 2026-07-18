@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "VRChat Authorized Asset Downloader",
+  "version": "5.0.0",
+  "description": "Descarga paquetes VRCW de mundos y VRCA de avatares propios cuando VRChat autoriza el acceso.",
+  "homepage_url": "https://github.com/maikyes/vrchat-authorized-asset-downloader",
+  "permissions": [
+    "downloads",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://vrchat.com/*",
+    "https://www.vrchat.com/*",
+    "https://api.vrchat.cloud/*",
+    "https://*.vrchat.cloud/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://vrchat.com/*",
+        "https://www.vrchat.com/*"
+      ],
+      "js": [
+        "vrcwDownloader.user.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "VRChat Authorized Asset Downloader",
+    "default_popup": "popup.html"
+  }
+}

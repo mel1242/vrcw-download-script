@@ -1,0 +1,23 @@
+{
+  "name": "vrchat-authorized-asset-downloader",
+  "private": true,
+  "version": "5.0.0",
+  "description": "Opera GX/Chromium extension and Tampermonkey userscript for authorized VRChat asset downloads.",
+  "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maikyes/vrchat-authorized-asset-downloader.git"
+  },
+  "bugs": {
+    "url": "https://github.com/maikyes/vrchat-authorized-asset-downloader/issues"
+  },
+  "homepage": "https://github.com/maikyes/vrchat-authorized-asset-downloader#readme",
+  "scripts": {
+    "check": "node --check vrcwDownloader.user.js && node --check background.js && node --check popup.js",
+    "test": "node --test tests/*.test.cjs",
+    "verify": "npm run check && npm test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
