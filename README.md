@@ -36,7 +36,7 @@ The same unpacked-extension process works in other Chromium browsers through `ch
 ## Install with Tampermonkey
 
 1. Install Tampermonkey from its official website or your browser's extension store.
-2. Open [vrcwDownloader.user.js](https://raw.githubusercontent.com/maikyes/vrchat-authorized-asset-downloader/main/vrcwDownloader.user.js). Tampermonkey should display its installation screen.
+2. Open [vrcwDownloader.user.js version 5.1.0](https://raw.githubusercontent.com/maikyes/vrchat-authorized-asset-downloader/87821bd56408ded443ae01b8f1bbf8026d7f2a9e/vrcwDownloader.user.js). Tampermonkey should display its installation screen.
 3. Confirm the userscript installation.
 4. If Tampermonkey asks, enable browser downloads and add `vrcw` and `vrca` to **Whitelisted File Extensions**.
 5. Sign in to `vrchat.com` and reload the page.
