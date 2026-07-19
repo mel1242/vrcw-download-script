@@ -12,6 +12,30 @@ The public release **does not convert `__data` cache files**, install native exe
 
 > Use this tool only for content you own or have explicit permission to download. It does not bypass VRChat access controls or server-side restrictions.
 
+## Interface preview
+
+These screenshots were captured from the real English v5.1.0 extension running in Opera GX. Only extension-owned controls are shown; surrounding VRChat content, account details, asset names, and identifiers are intentionally excluded.
+
+### Extension popup
+
+<p align="center">
+  <img src="docs/images/extension-popup.png" alt="VRChat Authorized Asset Downloader popup in Opera GX" width="300">
+</p>
+
+### World package controls (VRCW)
+
+| Ready to download | Download request in progress |
+| --- | --- |
+| ![VRCW download, platform, and version controls](docs/images/vrcw-controls.png) | ![VRCW download request showing the Fetching status](docs/images/vrcw-download-attempt.png) |
+
+### Owner-authorized avatar package controls (VRCA)
+
+| Ready to download | Authorization and package request in progress |
+| --- | --- |
+| ![VRCA download, platform, and version controls](docs/images/vrca-controls.png) | ![VRCA authorization and package request showing the Fetching status](docs/images/vrca-download-attempt.png) |
+
+The **Fetching...** state appears immediately after selecting a download. VRChat then decides whether the signed-in session may access the requested package.
+
 ## How it works
 
 The script runs only on `vrchat.com`. It detects world and avatar pages or cards, then queries the VRChat API through the browser session that is already signed in.
