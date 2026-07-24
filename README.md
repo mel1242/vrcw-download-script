@@ -14,7 +14,7 @@ The public release **does not convert `__data` cache files**, install native exe
 
 ## Interface preview
 
-These screenshots were captured from the real English v5.1.0 extension running in Opera GX. Only extension-owned controls are shown; surrounding VRChat content, account details, asset names, and identifiers are intentionally excluded.
+These screenshots were captured from the real v5.1.0 extension running in Opera GX. Only extension-owned controls are shown; surrounding VRChat content, account details, asset names, and identifiers are intentionally excluded.
 
 ### Extension popup
 
