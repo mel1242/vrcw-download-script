@@ -15,3 +15,7 @@ document.getElementById('openWorlds').addEventListener('click', () => {
 document.getElementById('openAvatars').addEventListener('click', () => {
     openVrchat('https://vrchat.com/home/favorites/avatar/avatars1');
 });
+
+document.getElementById('openInventory').addEventListener('click', () => {
+    openVrchat('https://vrchat.com/home/inventory/items');
+});

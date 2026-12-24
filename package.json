@@ -1,7 +1,7 @@
 {
   "name": "vrchat-authorized-asset-downloader",
   "private": true,
-  "version": "5.1.0",
+  "version": "5.2.0",
   "description": "Opera GX/Chromium extension and Tampermonkey userscript for authorized VRChat asset downloads.",
   "license": "GPL-3.0-or-later",
   "repository": {

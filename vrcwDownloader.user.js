@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      5.1.0
-// @description  Adds VRCW world and owner-authorized VRCA download controls to VRChat. Compatible with Opera GX, Chromium browsers, and Tampermonkey.
+// @version      5.2.0
+// @description  Adds VRCW world, owner-authorized VRCA, and own-inventory VRCP download controls to VRChat. Compatible with Opera GX, Chromium browsers, and Tampermonkey.
 // @author       VRCUploader Team + Opera GX compatibility edition
 // @license      GPL-3.0-or-later
 // @homepageURL  https://github.com/maikyes/vrchat-authorized-asset-downloader
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '5.1.0';
+    const SCRIPT_VERSION = '5.2.0';
     const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const STYLE_ID = 'vrcw-downloader-style';
@@ -37,6 +37,7 @@
             routePattern: new RegExp(`^/home/world/(wrld_${UUID_PATTERN})(?:/|$)`),
             apiCollection: 'worlds',
             extension: 'vrcw',
+            filenameTag: '',
             linkSelector: 'a[href*="/home/world/wrld_"]',
             cardSelector: '[aria-label="World Card"], [data-testid*="world-card" i]',
             infoSelector: '[aria-label="World Info"], [data-testid*="world-info" i]',
@@ -52,6 +53,7 @@
             routePattern: new RegExp(`^/home/avatar/(avtr_${UUID_PATTERN})(?:/|$)`),
             apiCollection: 'avatars',
             extension: 'vrca',
+            filenameTag: 'Avatar_',
             linkSelector: 'a[href*="/home/avatar/avtr_"]',
             cardSelector: '[aria-label="Avatar Card"], [data-testid*="avatar-card" i]',
             infoSelector: '[aria-label="Avatar Info"], [data-testid*="avatar-info" i]',
@@ -60,9 +62,30 @@
             source: 'avatar',
             requiresOwnership: true,
         }),
+        // Inventory items have no page or link of their own: cards are matched
+        // against the signed-in account's inventory (see fetchInventoryItems).
+        prop: Object.freeze({
+            kind: 'prop',
+            idPrefix: 'prop_',
+            idPattern: new RegExp(`(prop_${UUID_PATTERN})`),
+            apiCollection: 'props',
+            extension: 'vrcp',
+            mimeType: 'application/x-prop',
+            filenameTag: 'Prop_',
+            noun: 'item',
+            source: 'prop',
+            requiresOwnership: false,
+            requiresInventory: true,
+        }),
     });
     const ASSET_SPECS = Object.freeze(Object.values(ASSET_TYPES));
-    const ASSET_LINK = ASSET_SPECS.map(spec => spec.linkSelector).join(', ');
+    const LINKED_SPECS = Object.freeze(ASSET_SPECS.filter(spec => spec.linkSelector));
+    const ASSET_LINK = LINKED_SPECS.map(spec => spec.linkSelector).join(', ');
+    const INVENTORY_ROUTE_RE = /^\/home\/inventory\/(items|accessories)(?:\/([a-z-]+))?\/?$/i;
+    const INVENTORY_PAGE_SIZE = 100;
+    const INVENTORY_MAX_PAGES = 10;
+    const INVENTORY_RETRY_MS = 60 * 1000;
+    const VALUE_SEPARATOR = ' · ';
     const FILE_PATH_RE = /^\/api\/1\/file\/(file_[0-9a-zA-Z-]+)\/(\d+)\/file(?:\/variant\/([a-z0-9_-]+))?\/?$/i;
     const API_TIMEOUT_MS = 18000;
     const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -79,8 +102,8 @@
     ];
 
     const text = Object.freeze({
-        download: extension => `⬇ Download ${extension.toUpperCase()}`,
-        downloadCompact: extension => `⬇ ${extension.toUpperCase()}`,
+        download: extension => `Download ${extension.toUpperCase()}`,
+        downloadCompact: extension => extension.toUpperCase(),
         downloadTitle: (platform, extension) => `Download ${platform} (.${extension}) bundle`,
         fetching: 'Fetching…',
         downloading: percent => percent == null ? 'Downloading…' : `Downloading… ${percent}%`,
@@ -95,8 +118,10 @@
         access: noun => `Your account does not have access to this ${noun}'s files.`,
         ownerOnlyShort: 'Use uploader account',
         ownerOnly: 'Sign in to VRChat with the account that uploaded this avatar. The URL alone does not grant cross-account access.',
-        clientOnlyShort: 'VRChat blocked VRCA',
-        clientOnly: 'VRChat requires a verified client to download avatar bundles. The extension cannot bypass a server-side 403 response.',
+        clientOnlyShort: extension => `VRChat blocked ${extension.toUpperCase()}`,
+        clientOnly: noun => `VRChat requires a verified client to download ${noun} bundles. The extension cannot bypass a server-side 403 response.`,
+        notInInventoryShort: 'Not in inventory',
+        notInInventory: 'This item is not in the signed-in account\'s inventory. Reload the page and retry.',
         rateShort: 'Wait and retry',
         rate: 'VRChat temporarily rate-limited requests. Wait a moment and retry.',
         timeoutShort: 'Timed out',
@@ -107,7 +132,7 @@
         noPlatform: (noun, platform) => `This ${noun} has no ${platform} bundle available.`,
         bundleUrlHiddenShort: platform => `${platform} found — URL hidden`,
         bundleUrlHidden: (noun, platform) =>
-            `This ${noun} has a ${platform} bundle, but VRChat did not expose its download URL to this account. Sign in with the uploader account and retry.`,
+            `This ${noun} has a ${platform} bundle, but VRChat did not expose its download URL to this account.${noun === 'item' ? '' : ' Sign in with the uploader account and retry.'}`,
         networkShort: 'Network error',
         network: 'Could not reach the VRChat API. Check your connection and retry.',
         unsafeShort: 'URL rejected',
@@ -123,6 +148,8 @@
         genericShort: 'Error — retry',
         generic: 'The download could not be completed. Open the console for details.',
         latest: 'Latest',
+        versionColumns: ['Version', 'Size', 'Date'],
+        unknownValue: '—',
         loading: 'Loading…',
         platformPicker: 'Choose platform',
         versionPicker: 'Choose version',
@@ -137,7 +164,7 @@
 
     function assetFromValue(value) {
         const raw = String(value || '');
-        for (const spec of ASSET_SPECS) {
+        for (const spec of LINKED_SPECS) {
             const match = raw.match(spec.idPattern);
             if (match) return makeAsset(spec, match[1]);
         }
@@ -169,6 +196,8 @@
     document.getElementById(STYLE_ID)?.remove();
     const style = document.createElement('style');
     style.id = STYLE_ID;
+    // Colors, radius and typography follow VRChat's own buttons and dropdowns:
+    // primary #064B5C, neutral #333, panel #181B1F, highlight #6AE3F9.
     style.textContent = `
         .vrcw-row {
             display: flex;
@@ -176,108 +205,171 @@
             align-items: stretch;
             margin: 12px;
             min-width: 0;
+            cursor: default;
         }
         .vrcw-row.vrcw-detail { margin: 12px 0; }
-        .vrcw-overlay {
-            position: absolute;
-            top: 6px;
-            right: 6px;
-            margin: 0;
-            z-index: 20;
-        }
-        .vrcw-dl-btn {
-            flex: 1 1 auto;
-            min-width: 0;
+        .vrcw-dl-btn,
+        .vrcw-ver-trigger {
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 6px;
-            padding: 10px 12px;
+            gap: 8px;
+            min-width: 0;
+            min-height: 38px;
+            margin: 0;
+            padding: 5px 12px;
             box-sizing: border-box;
-            font: 600 14px/1.1 system-ui, sans-serif;
+            font-family: inherit;
+            font-size: 16px;
+            font-weight: 400;
+            line-height: 1.2;
             color: #fff;
-            background: rgba(50, 120, 220, 0.94);
-            border: 1px solid rgba(255,255,255,0.24);
-            border-radius: 8px;
+            border: 2px solid transparent;
+            border-radius: 4px;
             cursor: pointer;
             user-select: none;
             white-space: nowrap;
-            transition: background .15s ease, opacity .15s ease;
         }
-        .vrcw-dl-btn:hover { background: rgba(60, 140, 240, 1); }
+        .vrcw-dl-btn {
+            flex: 1 1 auto;
+            background: #064b5c;
+            border-color: #064b5c;
+        }
+        .vrcw-dl-btn:hover { background: #04333f; }
         .vrcw-dl-btn[disabled] { opacity: .72; cursor: wait; }
-        .vrcw-dl-btn.err { background: rgba(190, 40, 40, 0.97); }
-        .vrcw-dl-btn.ok  { background: rgba(40, 150, 70, 0.97); }
-
-        .vrcw-ver { position: relative; flex: 0 0 auto; }
-        .vrcw-ver-trigger {
-            height: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 10px 12px;
-            font: 600 14px/1 system-ui, sans-serif;
-            color: #fff;
-            background: rgba(60, 60, 70, 0.94);
-            border: 1px solid rgba(255,255,255,0.24);
-            border-radius: 8px;
-            cursor: pointer;
-            white-space: nowrap;
+        .vrcw-dl-btn.err { background: #8f1d2c; border-color: #8f1d2c; }
+        .vrcw-dl-btn.ok { background: #1c6b3c; border-color: #1c6b3c; }
+        .vrcw-icon { flex: 0 0 auto; width: 1em; height: 1em; fill: currentColor; }
+        .vrcw-dl-btn[data-busy] .vrcw-icon,
+        .vrcw-dl-btn.err .vrcw-icon,
+        .vrcw-dl-btn.ok .vrcw-icon { display: none; }
+        .vrcw-lbl {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
-        .vrcw-ver-trigger:hover { background: rgba(80, 80, 95, 1); }
+
+        .vrcw-ver-trigger .vrcw-lbl > span { white-space: nowrap; }
+
+        .vrcw-ver { position: relative; display: flex; flex: 0 1 auto; min-width: 0; }
+        .vrcw-ver-trigger {
+            flex: 1 1 auto;
+            background: #333;
+            border-color: #333;
+        }
+        .vrcw-ver-trigger::after {
+            content: "";
+            flex: 0 0 auto;
+            border: 5px solid transparent;
+            border-top-color: currentColor;
+            border-bottom-width: 0;
+        }
+        .vrcw-ver-trigger:hover { border-color: #666; }
         .vrcw-ver-trigger[disabled] { opacity: .65; cursor: wait; }
 
         .vrcw-compact .vrcw-dl-btn,
         .vrcw-compact .vrcw-ver-trigger {
-            flex: 0 0 auto;
-            padding: 6px 9px;
-            font-size: 12px;
+            min-height: 28px;
+            padding: 3px 8px;
+            gap: 6px;
+            font-size: 13px;
         }
-        .vrcw-row.vrcw-compact:not(.vrcw-overlay) { margin: 6px 0; gap: 6px; }
+        .vrcw-compact .vrcw-dl-btn { flex: 0 1 auto; }
+        .vrcw-row.vrcw-compact { margin: 6px 0; gap: 6px; }
+
+        /* VRChat puts platform icons and the unfavorite button in the top
+           right corner of a tile, so the overlay stays on the left. */
+        .vrcw-row.vrcw-overlay {
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            max-width: calc(100% - 44px);
+            margin: 0;
+            gap: 4px;
+            z-index: 20;
+        }
+        .vrcw-overlay .vrcw-dl-btn,
+        .vrcw-overlay .vrcw-ver-trigger { padding: 3px 5px; gap: 4px; font-size: 12px; }
+        .vrcw-overlay .vrcw-dl-btn { flex-shrink: 0; max-width: 100%; }
+        .vrcw-overlay .vrcw-ver-trigger::after { border-width: 4px 4px 0; }
+
+        .vrcw-row.vrcw-inventory { flex-wrap: wrap; margin: 8px 0 0; }
+        .vrcw-inventory .vrcw-dl-btn { flex: 1 1 0; }
+        .vrcw-inventory .vrcw-ver:last-child { flex: 1 1 100%; }
+        .vrcw-inventory .vrcw-ver:last-child .vrcw-lbl { white-space: normal; }
+        /* Leaves room for VRChat's "New" badge, which hangs below the card. */
+        .vrcw-inventory:not(:last-child) { margin-bottom: 18px; }
 
         .vrcw-ver-menu {
             position: fixed;
             min-width: 145px;
-            max-width: min(310px, calc(100vw - 16px));
+            max-width: calc(100vw - 16px);
             max-height: min(320px, calc(100vh - 16px));
             overflow-y: auto;
             overscroll-behavior: contain;
-            background: #1c1c22;
-            border: 1px solid rgba(255,255,255,0.24);
-            border-radius: 8px;
+            color: #fff;
+            background: #181b1f;
+            border: 2px solid #064b5c;
+            border-radius: 4px;
             z-index: 2147483646;
             box-shadow: 0 6px 20px rgba(0,0,0,.55);
+            font-size: 14px;
+            line-height: 1.2;
         }
         .vrcw-ver-item,
-        .vrcw-ver-msg.err {
+        .vrcw-ver-msg {
             display: block;
+            box-sizing: border-box;
             width: 100%;
-            text-align: left;
+            margin: 0;
             padding: 9px 12px;
             background: none;
             border: 0;
             color: #fff;
-            font: 500 13px/1.15 system-ui, sans-serif;
-            cursor: pointer;
-            white-space: nowrap;
+            font: inherit;
+            text-align: left;
         }
-        .vrcw-ver-item:hover,
-        .vrcw-ver-msg.err:hover { background: rgba(50, 120, 220, 0.9); }
-        .vrcw-ver-item.active { background: rgba(50, 120, 220, 0.58); }
-        .vrcw-ver-msg {
-            display: block;
-            padding: 10px 12px;
-            color: #ddd;
-            font: 500 13px/1.25 system-ui, sans-serif;
-            white-space: normal;
-        }
+        .vrcw-ver-item { cursor: pointer; white-space: nowrap; }
+        .vrcw-ver-item:hover { background: #064b5c; }
+        .vrcw-ver-item.active { color: #6ae3f9; background: rgba(6, 75, 92, .55); }
+        .vrcw-ver-msg { max-width: 310px; }
         .vrcw-ver-msg.err { color: #ff9a9a; }
+        button.vrcw-ver-msg { cursor: pointer; }
+        button.vrcw-ver-msg:hover { background: #333; }
+
+        .vrcw-ver-head,
+        .vrcw-ver-entry {
+            display: grid;
+            grid-template-columns: minmax(104px, 1fr) 76px 96px;
+            gap: 12px;
+            align-items: center;
+            font-variant-numeric: tabular-nums;
+        }
+        .vrcw-ver-head {
+            position: sticky;
+            top: 0;
+            padding: 7px 12px;
+            color: #9c9c9c;
+            background: #181b1f;
+            border-bottom: 1px solid #464646;
+            font-size: 12px;
+        }
+        .vrcw-ver-head > :nth-child(n+2),
+        .vrcw-ver-entry > :nth-child(n+2) { text-align: right; }
+        .vrcw-ver-tag {
+            margin-left: 6px;
+            padding: 1px 6px;
+            color: #113637;
+            background: #6ae3f9;
+            border-radius: 999px;
+            font-size: 11px;
+        }
         .vrcw-dl-btn:focus-visible,
         .vrcw-ver-trigger:focus-visible,
         .vrcw-ver-item:focus-visible,
         .vrcw-ver-msg.err:focus-visible {
-            outline: 2px solid #8edcff;
-            outline-offset: 2px;
+            outline: 2px solid #6ae3f9;
+            outline-offset: -2px;
         }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -508,7 +600,38 @@
         return memoized(currentUserCache, 'me', () => fetchCurrentUser());
     }
 
+    async function verifyInventoryItem(asset) {
+        const held = asset.inventoryItem;
+        const missing = () => new VrcwError('not_in_inventory', 'Item is not in the current inventory', {
+            details: { asset },
+        });
+        if (!held?.id) throw missing();
+
+        const currentUser = await fetchCurrentUser(asset);
+        let item;
+        try {
+            if (held.isGlobal) {
+                const items = await requestJson('https://vrchat.com/api/1/inventory/global');
+                item = Array.isArray(items) ? items.find(entry => entry?.id === held.id) : null;
+            } else {
+                item = await requestJson(
+                    `https://vrchat.com/api/1/inventory/${encodeURIComponent(held.id)}`,
+                );
+            }
+        } catch (error) {
+            if (error?.status === 404) throw missing();
+            throw mapApiError(error, asset);
+        }
+        // Global items belong to every account and therefore carry no holder.
+        if (!item || (!held.isGlobal && item.holderId !== currentUser.id)) throw missing();
+        if (item.metadata?.propId && item.metadata.propId !== asset.id) throw missing();
+    }
+
     async function verifyDownloadPermission(asset) {
+        if (asset.spec.requiresInventory) {
+            await verifyInventoryItem(asset);
+            return;
+        }
         if (!asset.spec.requiresOwnership) return;
 
         // Always re-check at click time: another tab may have changed accounts
@@ -620,7 +743,44 @@
             variant,
             variantSuffix: pathVariant ? `/variant/${pathVariant}` : '',
             assetVersion: Number(pkg.assetVersion || 0),
+            createdAt: pkg.created_at || null,
         };
+    }
+
+    function readSizeBytes(value) {
+        const size = Number(value);
+        return Number.isFinite(size) && size > 0 ? size : null;
+    }
+
+    function formatFileSize(value) {
+        const bytes = readSizeBytes(value);
+        if (!bytes) return '';
+        // VRChat's own "World Size" label also uses 1024-based units.
+        const units = ['KB', 'MB', 'GB'];
+        let size = bytes / 1024;
+        let unit = 0;
+        while (size >= 1024 && unit < units.length - 1) {
+            size /= 1024;
+            unit++;
+        }
+        const decimals = unit === 0 ? 0 : unit === 1 ? 1 : 2;
+        return `${size.toFixed(decimals)} ${units[unit]}`;
+    }
+
+    function formatVersionDate(value) {
+        if (!value) return '';
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '';
+        const pad = part => String(part).padStart(2, '0');
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    }
+
+    function describeVersion(entry) {
+        return [
+            `v${entry.version}`,
+            formatFileSize(entry.sizeBytes),
+            formatVersionDate(entry.createdAt),
+        ].filter(Boolean).join(VALUE_SEPARATOR);
     }
 
     function selectCanonicalPackage(packages, platform) {
@@ -677,6 +837,8 @@
                 version,
                 url: metadataUrl.href,
                 fileId,
+                sizeBytes: readSizeBytes(entry.file.sizeInBytes),
+                createdAt: entry.created_at || null,
                 verified: true,
                 source: 'file',
             });
@@ -689,9 +851,26 @@
             requestJson(`https://vrchat.com/api/1/file/${encodeURIComponent(fileId)}`));
     }
 
+    // Variant bundles (…/file/variant/security) differ in size from the base
+    // file, and some sessions cannot read file metadata at all.
+    async function fetchBundleSize(entry) {
+        if (!['standard', 'security'].includes(entry.variant)) return null;
+        try {
+            const analysis = await requestJson(
+                `https://vrchat.com/api/1/analysis/${encodeURIComponent(entry.fileId)}/${entry.version}/${entry.variant}`,
+            );
+            return readSizeBytes(analysis?.fileSize);
+        } catch (error) {
+            console.debug('[VRChat Assets] Bundle size unavailable:', error);
+            return null;
+        }
+    }
+
     function validateFileType(asset, metadata) {
         const expected = `.${asset.spec.extension}`;
         const actual = String(metadata?.extension || '').trim().toLowerCase();
+        const mimeType = String(metadata?.mimeType || '').trim().toLowerCase();
+        if (asset.spec.mimeType && mimeType === asset.spec.mimeType) return;
         if (actual !== expected) {
             throw new VrcwError('wrong_file_type', `Expected ${expected}, got ${actual || 'unknown'}`, {
                 details: { asset, expected, actual },
@@ -734,6 +913,8 @@
                 url: canonical.url,
                 fileId: canonical.fileId,
                 variant: canonical.variant,
+                sizeBytes: null,
+                createdAt: canonical.createdAt,
                 verified: true,
                 source: asset.spec.source,
             },
@@ -758,6 +939,9 @@
                     typeof canonicalMetadata.file?.url !== 'string' ||
                     !canonicalMetadata.file.url;
                 if (explicitlyInvalid) versions.delete(canonical.version);
+                else if (canonicalMetadata.created_at) {
+                    versions.get(canonical.version).createdAt = canonicalMetadata.created_at;
+                }
             }
 
             if (!canonical.variantSuffix) {
@@ -773,6 +957,9 @@
             console.debug('[VRChat Assets] File metadata fallback:', error);
         }
 
+        const current = versions.get(canonical.version);
+        if (current && !current.sizeBytes) current.sizeBytes = await fetchBundleSize(current);
+
         const result = [...versions.values()].sort((a, b) => b.version - a.version);
         if (!result.length) {
             throw new VrcwError('no_platform', `No ${platformLabel(platform)} bundle`, {
@@ -785,6 +972,73 @@
     function getVersions(asset, platform) {
         return memoized(versionCache, `${assetKey(asset)}:${platform}`, () =>
             loadVersions(asset, platform));
+    }
+
+    // ------------------------------------------------------------------
+    // Inventory: cards expose only an image and a name, never an identifier
+    // ------------------------------------------------------------------
+
+    function inventoryCardKey(imageUrl, name) {
+        const image = String(imageUrl || '').trim();
+        const label = String(name || '').trim();
+        if (!image || !label) return '';
+        const fileId = image.match(/file_[0-9a-f-]{36}/i)?.[0];
+        return `${fileId ? fileId.toLowerCase() : image}|${label}`;
+    }
+
+    async function fetchInventoryItems({ type, archived }) {
+        const items = [];
+        for (let page = 0; page < INVENTORY_MAX_PAGES; page++) {
+            const query = new URLSearchParams({
+                n: String(INVENTORY_PAGE_SIZE),
+                offset: String(page * INVENTORY_PAGE_SIZE),
+                types: type,
+                archived: String(archived),
+            });
+            let data;
+            try {
+                data = await requestJson(`https://vrchat.com/api/1/inventory?${query}`);
+            } catch (error) {
+                throw mapApiError(error);
+            }
+            const batch = Array.isArray(data?.data) ? data.data : [];
+            items.push(...batch);
+            if (batch.length < INVENTORY_PAGE_SIZE || items.length >= Number(data.totalCount)) break;
+        }
+
+        if (!archived) {
+            try {
+                const globals = await requestJson('https://vrchat.com/api/1/inventory/global');
+                if (Array.isArray(globals)) {
+                    items.push(...globals
+                        .filter(item => item?.itemType === type)
+                        .map(item => ({ ...item, isGlobal: true })));
+                }
+            } catch (error) {
+                console.debug('[VRChat Assets] Global inventory unavailable:', error);
+            }
+        }
+        return items;
+    }
+
+    function indexInventoryItems(index, items) {
+        for (const item of items) {
+            // Cosmetics, emoji and stickers have no prop and thus no bundle here.
+            const asset = makeAsset(ASSET_TYPES.prop, item?.metadata?.propId);
+            const key = inventoryCardKey(item?.metadata?.imageUrl || item?.imageUrl, item?.name);
+            if (!asset || !key || typeof item.id !== 'string') continue;
+
+            asset.inventoryItem = { id: item.id, isGlobal: item.isGlobal === true };
+            if (!index.has(key)) index.set(key, new Map());
+            index.get(key).set(asset.id, asset);
+        }
+        return index;
+    }
+
+    function findInventoryAsset(index, imageUrl, name) {
+        const matches = index.get(inventoryCardKey(imageUrl, name));
+        // Never guess between two different items that look identical.
+        return matches?.size === 1 ? matches.values().next().value : null;
     }
 
     // ------------------------------------------------------------------
@@ -802,8 +1056,7 @@
     function makeFilename(asset, platform, version) {
         const shortId = asset.id.replace(new RegExp(`^${asset.spec.idPrefix}`), '').slice(0, 8);
         const platformName = platformLabel(platform).replace(/[^a-z0-9_-]+/gi, '_');
-        const typeName = asset.kind === 'avatar' ? 'Avatar_' : '';
-        return `VRChat_${typeName}${shortId}_${platformName}_v${version}.${asset.spec.extension}`;
+        return `VRChat_${asset.spec.filenameTag}${shortId}_${platformName}_v${version}.${asset.spec.extension}`;
     }
 
     function mapDownloadError(reason, asset = null) {
@@ -812,12 +1065,12 @@
         ).toLowerCase();
         const status = Number(reason?.status || reason?.statusCode || 0);
         if (
-            asset?.kind === 'avatar' &&
+            ['avatar', 'prop'].includes(asset?.kind) &&
             (status === 403 || raw.includes('403') || raw.includes('forbidden'))
         ) {
             return new VrcwError(
                 'client_verification_required',
-                'VRChat rejected the avatar bundle download',
+                `VRChat rejected the ${assetNoun(asset)} bundle download`,
                 { status: 403, details: { asset, reason } },
             );
         }
@@ -1035,7 +1288,9 @@
             case 'forbidden': return { short: text.accessShort, full: text.access(noun) };
             case 'owner_only': return { short: text.ownerOnlyShort, full: text.ownerOnly };
             case 'client_verification_required':
-                return { short: text.clientOnlyShort, full: text.clientOnly };
+                return { short: text.clientOnlyShort(extension), full: text.clientOnly(noun) };
+            case 'not_in_inventory':
+                return { short: text.notInInventoryShort, full: text.notInInventory };
             case 'rate_limit': return { short: text.rateShort, full: text.rate };
             case 'timeout': return { short: text.timeoutShort, full: text.timeout };
             case 'no_packages': return { short: text.noPackagesShort, full: text.noPackages(noun) };
@@ -1065,7 +1320,7 @@
 
     function logControlError(error) {
         const expected = [
-            'auth', 'forbidden', 'owner_only', 'client_verification_required',
+            'auth', 'forbidden', 'owner_only', 'not_in_inventory', 'client_verification_required',
             'rate_limit', 'no_packages', 'bundle_url_unavailable',
             'no_platform', 'wrong_file_type', 'download_not_enabled',
             'download_not_whitelisted', 'download_not_permitted',
@@ -1081,6 +1336,12 @@
     let activeMenuCloser = null;
     let activeMenuTrigger = null;
     let menuSequence = 0;
+    // Detail pages load versions up front. Remember failures so that a page
+    // that keeps re-rendering cannot repeat the same rejected request.
+    const preloadFailures = new Map();
+    const DOWNLOAD_ICON =
+        '<svg class="vrcw-icon" viewBox="0 0 16 16" aria-hidden="true">' +
+        '<path d="M7 1h2v7.6l2.8-2.8 1.4 1.4L8 12.4 2.8 7.2l1.4-1.4L7 8.6V1zM2 13h12v2H2v-2z"/></svg>';
 
     function readPreferredPlatform() {
         try {
@@ -1149,7 +1410,43 @@
         }
 
         row.append(makeButton(), makePlatformPicker(), makeVersionPicker());
+        void preloadVersions();
         return row;
+
+        function selectedEntry(list) {
+            return selected === 'latest'
+                ? list[0]
+                : list.find(entry => String(entry.version) === selected) || list[0];
+        }
+
+        function refreshVersionTrigger() {
+            const list = readLocalVersions(platform);
+            const entry = list ? selectedEntry(list) : null;
+            const description = entry ? describeVersion(entry) : text.latest;
+            // Tiles are too narrow for all three values; the tooltip has them.
+            setTriggerLabel(versionTrigger, entry && placement === 'overlay'
+                ? `v${entry.version}`
+                : description);
+            versionTrigger.title = description;
+            versionTrigger.setAttribute('aria-label', `${text.versionPicker}: ${description}`);
+        }
+
+        async function preloadVersions() {
+            if (placement !== 'detail') return;
+            const requestedPlatform = platform;
+            const key = `${assetKey(asset)}:${requestedPlatform}`;
+            if (Date.now() - (preloadFailures.get(key) || 0) < CACHE_TTL_MS) return;
+            try {
+                const list = await getVersions(asset, requestedPlatform);
+                storeLocalVersions(requestedPlatform, list);
+                if (requestedPlatform === platform) refreshVersionTrigger();
+            } catch (error) {
+                // Not an error state yet: the reason is shown once the user
+                // presses the button or opens the version list.
+                preloadFailures.set(key, Date.now());
+                console.debug('[VRChat Assets] Version preload skipped:', error);
+            }
+        }
 
         function makeButton() {
             const idle = compact
@@ -1160,7 +1457,7 @@
             button.className = 'vrcw-dl-btn';
             button.title = text.downloadTitle(platformLabel(platform), asset.spec.extension);
             button.setAttribute('aria-label', button.title);
-            button.innerHTML = '<span class="vrcw-lbl" aria-live="polite"></span>';
+            button.innerHTML = `${DOWNLOAD_ICON}<span class="vrcw-lbl" aria-live="polite"></span>`;
             const label = button.querySelector('.vrcw-lbl');
             label.textContent = idle;
             let statusTimer = null;
@@ -1215,7 +1512,6 @@
                 clearStatusTimer();
                 button.classList.remove('err', 'ok');
                 const requestedPlatform = platform;
-                const requestedSelection = selected;
                 setBusy(true);
 
                 try {
@@ -1224,11 +1520,10 @@
                     if (!list) {
                         list = await getVersions(asset, requestedPlatform);
                         storeLocalVersions(requestedPlatform, list);
+                        refreshVersionTrigger();
                     }
 
-                    const entry = requestedSelection === 'latest'
-                        ? list[0]
-                        : list.find(version => String(version.version) === requestedSelection) || list[0];
+                    const entry = selectedEntry(list);
 
                     label.textContent = text.downloading(null);
                     const result = await downloadBundle(
@@ -1269,6 +1564,19 @@
             return button;
         }
 
+        function setTriggerLabel(trigger, label) {
+            // One span per value, so that a narrow card wraps between values:
+            // never inside a date, and never leaving a separator on its own line.
+            trigger.querySelector('.vrcw-lbl').replaceChildren(
+                ...label.split(VALUE_SEPARATOR).flatMap((value, index, values) => {
+                    const part = document.createElement('span');
+                    const isLast = index === values.length - 1;
+                    part.textContent = isLast ? value : value + VALUE_SEPARATOR.trimEnd();
+                    return isLast ? [part] : [part, ' '];
+                }),
+            );
+        }
+
         function makeDropdown({ triggerText, ariaLabel, buildItems }) {
             const picker = document.createElement('div');
             picker.className = 'vrcw-ver';
@@ -1276,7 +1584,8 @@
             const trigger = document.createElement('button');
             trigger.type = 'button';
             trigger.className = 'vrcw-ver-trigger';
-            trigger.textContent = triggerText;
+            trigger.innerHTML = '<span class="vrcw-lbl"></span>';
+            setTriggerLabel(trigger, triggerText);
             trigger.setAttribute('aria-label', ariaLabel);
             trigger.setAttribute('aria-haspopup', 'menu');
             trigger.setAttribute('aria-expanded', 'false');
@@ -1415,7 +1724,7 @@
 
         function makePlatformPicker() {
             const { picker, trigger } = makeDropdown({
-                triggerText: `${platformLabel(platform)} ▾`,
+                triggerText: platformLabel(platform),
                 ariaLabel: text.platformPicker,
                 buildItems(menu, { reposition, close }) {
                     menu.textContent = '';
@@ -1434,9 +1743,10 @@
                                 selected = 'latest';
                                 loadGeneration++;
                                 savePreferredPlatform(platform);
-                                trigger.textContent = `${option.label} ▾`;
-                                versionTrigger.textContent = `${text.latest} ▾`;
+                                setTriggerLabel(trigger, option.label);
+                                refreshVersionTrigger();
                                 onPlatformChange?.();
+                                void preloadVersions();
                             }
                             close(true);
                         });
@@ -1450,7 +1760,7 @@
 
         function makeVersionPicker() {
             const { picker, trigger } = makeDropdown({
-                triggerText: `${text.latest} ▾`,
+                triggerText: text.latest,
                 ariaLabel: text.versionPicker,
                 buildItems(menu, helpers) {
                     const cached = readLocalVersions(platform);
@@ -1465,34 +1775,55 @@
             versionTrigger = trigger;
             return picker;
 
+            function makeCells(className, values) {
+                const line = document.createElement(className === 'vrcw-ver-head' ? 'div' : 'button');
+                line.className = className;
+                for (const value of values) {
+                    const cell = document.createElement('span');
+                    cell.textContent = value;
+                    line.appendChild(cell);
+                }
+                return line;
+            }
+
             function render(list, menu, { reposition, close }) {
                 menu.textContent = '';
-                const latest = list[0];
-                const options = [{
-                    value: 'latest',
-                    label: `${text.latest} (v${latest.version}) ✓`,
-                    triggerText: text.latest,
-                }].concat(list.map(version => ({
-                    value: String(version.version),
-                    label: `v${version.version} ✓`,
-                    triggerText: `v${version.version} ✓`,
-                })));
+                const head = makeCells('vrcw-ver-head', text.versionColumns);
+                head.setAttribute('aria-hidden', 'true');
+                menu.appendChild(head);
 
-                for (const option of options) {
-                    const item = document.createElement('button');
+                const active = selectedEntry(list);
+                list.forEach((entry, index) => {
+                    const isLatest = index === 0;
+                    const isActive = entry === active;
+                    const item = makeCells('vrcw-ver-item vrcw-ver-entry', [
+                        `v${entry.version}`,
+                        formatFileSize(entry.sizeBytes) || text.unknownValue,
+                        formatVersionDate(entry.createdAt) || text.unknownValue,
+                    ]);
                     item.type = 'button';
-                    item.className = 'vrcw-ver-item' + (option.value === selected ? ' active' : '');
-                    item.textContent = option.label;
+                    item.classList.toggle('active', isActive);
+                    if (isLatest) {
+                        const tag = document.createElement('span');
+                        tag.className = 'vrcw-ver-tag';
+                        tag.textContent = text.latest;
+                        item.firstChild.appendChild(tag);
+                    }
                     item.setAttribute('role', 'menuitemradio');
-                    item.setAttribute('aria-checked', String(option.value === selected));
+                    item.setAttribute('aria-checked', String(isActive));
+                    item.setAttribute(
+                        'aria-label',
+                        describeVersion(entry) + (isLatest ? ` (${text.latest})` : ''),
+                    );
                     item.addEventListener('click', event => {
                         swallow(event);
-                        selected = option.value;
-                        trigger.textContent = `${option.triggerText} ▾`;
+                        // "latest" keeps following new uploads after a refresh.
+                        selected = isLatest ? 'latest' : String(entry.version);
+                        refreshVersionTrigger();
                         close(true);
                     });
                     menu.appendChild(item);
-                }
+                });
                 reposition();
             }
 
@@ -1507,6 +1838,7 @@
                         !menu.isConnected
                     ) return;
                     storeLocalVersions(requestedPlatform, list);
+                    refreshVersionTrigger();
                     render(list, menu, helpers);
                 } catch (error) {
                     logControlError(error);
@@ -1531,7 +1863,7 @@
     // ------------------------------------------------------------------
 
     function currentAsset() {
-        for (const spec of ASSET_SPECS) {
+        for (const spec of LINKED_SPECS) {
             const match = location.pathname.match(spec.routePattern);
             if (match) return makeAsset(spec, match[1]);
         }
@@ -1705,14 +2037,13 @@
             const content = document.querySelector('.home-content') || document.querySelector('main');
             if (!content) return null;
 
-            const divider = content.querySelector('hr.tw-my-5.tw-border-gray-300') ||
-                content.querySelector('hr');
+            const divider = content.querySelector('hr.tw\\:my-5') || content.querySelector('hr');
             if (divider?.parentElement) {
                 return { element: divider.parentElement, after: divider, rank: 3 };
             }
 
             const infoHeading = [...content.querySelectorAll('h4')]
-                .find(heading => heading.textContent.trim().toLowerCase() === 'avatar info');
+                .find(heading => /^(?:avatar|listing) info$/i.test(heading.textContent.trim()));
             const before = infoHeading?.parentElement || infoHeading;
             if (before?.parentElement) {
                 return { element: before.parentElement, before, rank: 2 };
@@ -1723,10 +2054,13 @@
         const info = document.querySelector(asset.spec.infoSelector);
         if (info?.parentElement) return { element: info.parentElement, rank: 2 };
 
-        const main = document.querySelector('main');
-        const heading = main?.querySelector('h1');
-        if (heading?.parentElement) return { element: heading.parentElement, rank: 1 };
-        return main ? { element: main, rank: 0 } : null;
+        // The World Store tab has no info region; use the tab bar instead.
+        const tab = document.querySelector(`.home-content a[href$="/${asset.id}/info"]`);
+        const tabBar = tab?.parentElement?.parentElement;
+        if (tabBar?.parentElement) {
+            return { element: tabBar.parentElement, after: tabBar, rank: 1 };
+        }
+        return null;
     }
 
     function targetContainsControls(target, controls) {
@@ -1781,6 +2115,55 @@
         placeDetailControls(target, controls);
     }
 
+    const inventoryIndex = new Map();
+    const inventoryLoads = new Map();
+
+    function currentInventory() {
+        const match = location.pathname.match(INVENTORY_ROUTE_RE);
+        if (!match) return null;
+        return {
+            type: match[1].toLowerCase() === 'items' ? 'prop' : 'accessory',
+            archived: String(match[2] || '').toLowerCase() === 'archived',
+        };
+    }
+
+    function ensureInventory(inventory) {
+        const key = `${inventory.type}:${inventory.archived}`;
+        if ((inventoryLoads.get(key) || 0) > Date.now()) return;
+        inventoryLoads.set(key, Date.now() + CACHE_TTL_MS);
+        fetchInventoryItems(inventory).then(items => {
+            indexInventoryItems(inventoryIndex, items);
+            scheduleRefresh(0);
+        }).catch(error => {
+            inventoryLoads.set(key, Date.now() + INVENTORY_RETRY_MS);
+            logControlError(error);
+        });
+    }
+
+    function addToInventory() {
+        const inventory = currentInventory();
+        if (!inventory) return;
+        ensureInventory(inventory);
+
+        const content = document.querySelector('.home-content') || document.body;
+        content.querySelectorAll('button img[alt][src]').forEach(image => {
+            const button = image.closest('button');
+            const card = button.parentElement;
+            const asset = findInventoryAsset(
+                inventoryIndex,
+                image.getAttribute('src'),
+                image.getAttribute('alt'),
+            );
+            if (!asset || !card) return;
+            reconcileControls(card, asset, 'inventory', true, () => {
+                const controls = makeControls(asset, { compact: true, placement: 'inventory' });
+                controls.classList.add('vrcw-inventory');
+                button.insertAdjacentElement('afterend', controls);
+                return controls;
+            });
+        });
+    }
+
     let observer = null;
     let refreshTimer = null;
     let disposed = false;
@@ -1805,6 +2188,7 @@
             assetCountCache = new WeakMap();
             addToCards(document);
             addToDetailPage();
+            addToInventory();
         } finally {
             observePage();
         }

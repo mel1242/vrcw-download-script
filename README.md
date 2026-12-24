@@ -4,8 +4,9 @@ A Manifest V3 browser extension and Tampermonkey userscript that add authorized 
 
 - `.vrcw` world packages when the current session can access them;
 - `.vrca` avatar packages only when the signed-in account is the uploader;
+- `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
 - PC, Android, and iOS platform selection;
-- selection from the package versions exposed by VRChat;
+- a version menu that lists the **version, size, and date** of every package exposed by VRChat;
 - strict validation of hosts, paths, file types, identifiers, and output filenames before a download begins.
 
 The public release **does not convert `__data` cache files**, install native executables, or use `nativeMessaging`.
@@ -14,33 +15,37 @@ The public release **does not convert `__data` cache files**, install native exe
 
 ## Interface preview
 
-These screenshots were captured from the real v5.1.0 extension running in Opera GX. Only extension-owned controls are shown; surrounding VRChat content, account details, asset names, and identifiers are intentionally excluded.
+These screenshots show the v5.2.0 extension running on VRChat's website code with sample data. The names, versions, sizes, and dates are not real assets.
 
 ### Extension popup
 
 <p align="center">
-  <img src="docs/images/extension-popup.png" alt="VRChat Authorized Asset Downloader popup in Opera GX" width="300">
+  <img src="docs/images/extension-popup.png" alt="VRChat Asset Downloader popup" width="300">
 </p>
 
 ### World package controls (VRCW)
 
-| Ready to download | Download request in progress |
-| --- | --- |
-| ![VRCW download, platform, and version controls](docs/images/vrcw-controls.png) | ![VRCW download request showing the Fetching status](docs/images/vrcw-download-attempt.png) |
+![VRCW download, platform, and version controls](docs/images/vrcw-controls.png)
 
 ### Owner-authorized avatar package controls (VRCA)
 
-| Ready to download | Authorization and package request in progress |
-| --- | --- |
-| ![VRCA download, platform, and version controls](docs/images/vrca-controls.png) | ![VRCA authorization and package request showing the Fetching status](docs/images/vrca-download-attempt.png) |
+![VRCA download, platform, and version controls](docs/images/vrca-controls.png)
 
-The **Fetching...** state appears immediately after selecting a download. VRChat then decides whether the signed-in session may access the requested package.
+### Version menu and inventory item controls (VRCP)
+
+| Version menu | Inventory card |
+| --- | --- |
+| <img src="docs/images/version-menu.png" alt="Version menu listing version, size, and date" width="338"> | <img src="docs/images/inventory-controls.png" alt="VRCP download, platform, and version controls below an inventory card" width="256"> |
 
 ## How it works
 
-The script runs only on `vrchat.com`. It detects world and avatar pages or cards, then queries the VRChat API through the browser session that is already signed in.
+The script runs only on `vrchat.com`. It detects world and avatar pages or cards and inventory item cards, then queries the VRChat API through the browser session that is already signed in.
 
 Before downloading a VRCA, it checks twice that the returned `authorId` matches the signed-in account: once while loading the package and again when the download button is clicked. This second check protects against account changes between opening the version menu and starting the download.
+
+Before downloading a VRCP, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Item packages are not limited to items you uploaded, so make sure you have permission to use the file.
+
+Sizes and dates come from VRChat's file metadata; a size is the size of the download, and a date is the local date on which that version was created. A value VRChat does not expose is shown as `—` in the menu. World and avatar detail pages show the selected version immediately. Cards load versions only when you open the version menu, so browsing a list sends no extra package requests.
 
 Downloads are accepted only over HTTPS and from allowed VRChat domains. The extension service worker also validates the asset UUID, official file path, expected extension, request identifier, and safe output filename.
 
@@ -60,19 +65,21 @@ The same unpacked-extension process works in other Chromium browsers through `ch
 ## Install with Tampermonkey
 
 1. Install Tampermonkey from its official website or your browser's extension store.
-2. Open [vrcwDownloader.user.js version 5.1.0](https://raw.githubusercontent.com/maikyes/vrchat-authorized-asset-downloader/87821bd56408ded443ae01b8f1bbf8026d7f2a9e/vrcwDownloader.user.js). Tampermonkey should display its installation screen.
+2. Open [vrcwDownloader.user.js](https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js). Tampermonkey should display its installation screen.
 3. Confirm the userscript installation.
-4. If Tampermonkey asks, enable browser downloads and add `vrcw` and `vrca` to **Whitelisted File Extensions**.
+4. If Tampermonkey asks, enable browser downloads and add `vrcw`, `vrca`, and `vrcp` to **Whitelisted File Extensions**.
 5. Sign in to `vrchat.com` and reload the page.
 
 The native extension and userscript provide the same main download interface. You do not need to install both.
 
 ## Usage
 
-1. Open a world, a world list, one of your own avatars, or your favorite avatars on the VRChat website.
-2. Find the added **Download VRCW** or **Download VRCA** control.
-3. Choose a platform and, when available, a package version.
+1. Open a world, a world list, one of your own avatars, your favorite avatars, or **Inventory > Items** on the VRChat website.
+2. Find the added **Download VRCW**, **Download VRCA**, or **VRCP** control. Cards use a shorter label, and inventory controls appear below each item.
+3. Choose a platform and, when available, a package version by its version, size, and date.
 4. Select the download button.
+
+Inventory controls appear only for entries that VRChat links to a downloadable item. Emojis, stickers, cosmetics, and photos have no such package. Two different items with the same name and image cannot be told apart on the page, so they get no controls.
 
 If an avatar was uploaded by another account you own, first switch to the browser profile signed in with that uploader account. An avatar URL alone does not grant access across accounts.
 
@@ -82,7 +89,9 @@ If an avatar was uploaded by another account you own, first switch to the browse
 - **Use uploader account**: the signed-in account does not match the avatar uploader.
 - **Access denied**: the current session cannot access that resource.
 - **URL hidden**: a package exists for the selected platform, but VRChat did not expose its download URL.
-- **VRChat blocked VRCA**: the server requires a verified client or rejected the request with `403`.
+- **Not in inventory**: the item is no longer in the signed-in account's inventory.
+- **VRChat blocked VRCW / VRCA / VRCP**: the server requires a verified client or rejected the request with `403`.
+- **Allow .vrcp**: Tampermonkey does not accept that extension yet; add it to **Whitelisted File Extensions**.
 - **No bundles / No platform**: the API did not expose a compatible package.
 
 ## Privacy and permissions
@@ -91,7 +100,7 @@ The extension does not request or store passwords, authentication tokens, two-fa
 
 | Permission | Purpose |
 | --- | --- |
-| `downloads` | Save an authorized VRCW or VRCA package. |
+| `downloads` | Save an authorized VRCW, VRCA, or VRCP package. |
 | `storage` | Temporarily track download status and progress. |
 | VRChat domain access | Read package metadata and download only from allowed official hosts. |
 
@@ -100,10 +109,10 @@ The extension does not request or store passwords, authentication tokens, two-fa
 | File | Purpose |
 | --- | --- |
 | `manifest.json` | Manifest V3 extension configuration. |
-| `vrcwDownloader.user.js` | Asset detection, interface, ownership validation, and package selection. |
+| `vrcwDownloader.user.js` | Asset detection, interface, ownership and inventory validation, and package selection. |
 | `background.js` | Native browser downloads and progress tracking with additional validation. |
 | `popup.html`, `popup.css`, `popup.js` | Extension status and quick links. |
-| `tests/` | Permission, package-selection, security, and public-surface tests. |
+| `tests/` | Permission, package-selection, inventory, security, and public-surface tests. |
 
 ## Development and testing
 

@@ -18,7 +18,7 @@ test('public versions stay synchronized', () => {
     const metadataVersion = userscript.match(/^\/\/ @version\s+(\S+)/m)?.[1];
     const runtimeVersion = userscript.match(/const SCRIPT_VERSION = '([^']+)'/)?.[1];
 
-    assert.equal(manifest.version, '5.1.0');
+    assert.equal(manifest.version, '5.2.0');
     assert.equal(packageJson.version, manifest.version);
     assert.equal(metadataVersion, manifest.version);
     assert.equal(runtimeVersion, manifest.version);
@@ -31,17 +31,19 @@ test('extension keeps only the permissions required for downloads', () => {
     assert.deepEqual(manifest.permissions, ['downloads', 'storage']);
     assert.equal(manifest.permissions.includes('nativeMessaging'), false);
     assert.match(userscript, /requiresOwnership:\s*true/);
+    assert.match(userscript, /requiresInventory:\s*true/);
     assert.doesNotMatch(userscript, /amazonaws|cloudfront/i);
 });
 
 test('public interface and documentation are English-only', () => {
-    assert.match(manifest.description, /^Downloads VRCW world packages/);
+    assert.match(manifest.description, /^Downloads VRCW world, owner-authorized VRCA avatar, and own-inventory item packages/);
     assert.match(popupHtml, /<html lang="en">/);
     assert.match(popupHtml, /Extension active/);
     assert.match(popupHtml, /Open worlds/);
     assert.match(popupHtml, /Open favorite avatars/);
+    assert.match(popupHtml, /Open inventory items/);
     assert.match(popupJs, /`Version \$\{manifest\.version\}`/);
-    assert.match(userscript, /download: extension => `⬇ Download/);
+    assert.match(userscript, /download: extension => `Download/);
     assert.match(userscript, /loginShort: 'Log in first'/);
     assert.doesNotMatch(userscript, /navigator\.language|\btranslations\b/);
     assert.match(read('README.md'), /^# VRChat Authorized Asset Downloader\n\nA Manifest V3/m);
@@ -71,6 +73,7 @@ test('cache conversion and local identifying artifacts are absent', () => {
         popupJs,
         userscript,
         read(path.join('tests', 'background-validation.test.cjs')),
+        read(path.join('tests', 'inventory.test.cjs')),
         read(path.join('tests', 'package-selection.test.cjs')),
     ].join('\n');
     assert.doesNotMatch(allText, /KendroVR|097a3082-fb16-411d-88e7-71a5f65b3479|C:\\Users\\maiko|MaikyKeys/i);

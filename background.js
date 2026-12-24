@@ -35,6 +35,7 @@ const UUID_PATTERN = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 const ASSET_RULES = Object.freeze({
     world: Object.freeze({ idPattern: new RegExp(`^wrld_${UUID_PATTERN}$`), extension: 'vrcw', nameType: '' }),
     avatar: Object.freeze({ idPattern: new RegExp(`^avtr_${UUID_PATTERN}$`), extension: 'vrca', nameType: 'Avatar_' }),
+    prop: Object.freeze({ idPattern: new RegExp(`^prop_${UUID_PATTERN}$`), extension: 'vrcp', nameType: 'Prop_' }),
 });
 
 function isSafeFilename(value) {

@@ -72,3 +72,26 @@ test('rejects foreign hosts and mismatched filenames', async () => {
     assert.equal(response.ok, false);
     assert.equal(downloads.length, 0);
 });
+
+test('accepts an inventory item only with its own VRCP filename', async () => {
+    const { downloads, messageListener } = harness();
+    const message = {
+        type: 'VRCHAT_ASSET_DOWNLOAD',
+        url: 'https://vrchat.com/api/1/file/file_11111111-2222-3333-4444-555555555555/3/file',
+        filename: 'VRChat_Prop_aaaaaaaa_Android_v3.vrcp',
+        requestId: 'request_prop',
+        assetKind: 'prop',
+        entityId: 'prop_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    };
+    assert.equal((await request(messageListener, message)).ok, true);
+    assert.equal(downloads.length, 1);
+
+    for (const change of [
+        { filename: 'VRChat_Prop_aaaaaaaa_Android_v3.vrca' },
+        { filename: 'VRChat_Prop_deadbeef_Android_v3.vrcp' },
+        { entityId: 'avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' },
+    ]) {
+        assert.equal((await request(messageListener, { ...message, ...change })).ok, false);
+    }
+    assert.equal(downloads.length, 1);
+});
