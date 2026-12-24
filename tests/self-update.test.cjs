@@ -144,7 +144,7 @@ test('brings open pages to the new version and announces it once', async () => {
     assert.equal((await firefox.check()).updatedFrom, '1.0.0');
     assert.equal(firefox.calls.scripts.length, 0);
     await firefox.send('VRCHAT_ASSET_UPDATE_PAGE');
-    assert.deepEqual(firefox.calls.tabs, [`https://github.com/${REPOSITORY}#automatic-updates`]);
+    assert.deepEqual(firefox.calls.tabs, [`https://github.com/${REPOSITORY}/blob/main/docs/guide.md#automatic-updates`]);
 });
 
 test('only VRChat pages can ask for updates', async () => {

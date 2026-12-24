@@ -310,7 +310,7 @@ async function openUpdatePage() {
     const page = `update.html?folder=${browserFolder()}&version=${version || ''}`;
     // Firefox lets no extension write to a folder.
     const url = IS_FIREFOX
-        ? `https://github.com/${REPOSITORY}#automatic-updates`
+        ? `https://github.com/${REPOSITORY}/blob/main/docs/guide.md#automatic-updates`
         : chrome.runtime.getURL(page);
     await chrome.tabs.create({ url });
     return { ok: true };

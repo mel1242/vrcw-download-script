@@ -49,6 +49,17 @@ test('English is the default language of the interface and documentation', () =>
     assert.match(userscript, /download: extension => `Download/);
     assert.match(userscript, /loginShort: 'Log in first'/);
     assert.match(read('README.md'), /^# VRChat Authorized Asset Downloader\n\nA Manifest V3/m);
+    // Firefox opens this section of the guide.
+    assert.match(read(path.join('docs', 'guide.md')), /^## Automatic updates$/m);
+});
+
+test('links between the documents lead to existing files', () => {
+    for (const file of ['README.md', 'item.md', 'docs/guide.md', 'docs/development.md']) {
+        for (const [, target] of read(file).matchAll(/(?:\]\(|src=")([^)"#]+)/g)) {
+            if (/^https?:/.test(target)) continue;
+            assert.ok(fs.existsSync(path.join(root, path.dirname(file), target)), `${file}: ${target}`);
+        }
+    }
 });
 
 test('cache conversion and local identifying artifacts are absent', () => {
@@ -70,6 +81,9 @@ test('cache conversion and local identifying artifacts are absent', () => {
 
     const allText = [
         read('README.md'),
+        read('item.md'),
+        read(path.join('docs', 'guide.md')),
+        read(path.join('docs', 'development.md')),
         read(path.join('src', 'background.js')),
         popupHtml,
         popupJs,
