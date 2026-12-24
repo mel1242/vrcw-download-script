@@ -212,7 +212,9 @@ The extension does not request or store passwords, authentication tokens, two-fa
 | `src/card-ids.js` | Tells the content script which item an inventory card shows. Tampermonkey does not need it. |
 | `src/popup.html`, `src/popup.css`, `src/popup.js` | Extension status and quick links. |
 | `src/_locales/` | Translations of the popup and the extension description. Website controls are translated in `vrcwDownloader.user.js`. |
-| `src/icons/` | Extension icons, drawn from `tools/icon.svg`. |
+| `icons/chrome/`, `icons/edge/`, `icons/firefox/`, `icons/opera/` | Extension icon of each browser. |
+| `icons/tampermonkey.png` | Icon that Tampermonkey shows for the script. |
+| `icons/store/` | Images to upload in the extension stores. They are not part of the packages. |
 | `tools/build.cjs` | Generates the browser folders and packages, including the settings that differ between browsers. |
 | `tests/` | Permission, package-selection, version-history, inventory, localization, packaging, update, security, and public-surface tests. |
 
@@ -234,6 +236,19 @@ Tampermonkey installs a change only when the version number is higher. For every
 2. Add an entry for that version at the top of `RELEASE_NOTES`, in every language. Users see this text after the update.
 3. Run `npm run build` and `npm run verify`. The tests fail if a step was missed.
 4. Merge into `main`. This publishes the version to everyone who uses the Tampermonkey version.
+
+### Icons and store images
+
+To change an icon, replace the PNG files in `icons/` with files of the same names and sizes and run `npm run build`. Tampermonkey loads its icon from the `main` branch.
+
+The store thumbnails are uploaded by hand in each store's developer dashboard:
+
+| Store | Icon | Thumbnail |
+| --- | --- | --- |
+| Chrome Web Store | `icons/store/icon-128x128.png` | `icons/store/tile-440x280.png` |
+| Microsoft Edge Add-ons | `icons/store/icon-300x300.png` | `icons/store/tile-440x280.png` |
+| Firefox Add-ons | `icons/store/icon-128x128.png` | None |
+| Opera Add-ons | `icons/store/icon-128x128.png` | `icons/store/tile-440x280.png`; check the size that the upload form asks for |
 
 ### Install page
 

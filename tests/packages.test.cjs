@@ -51,13 +51,44 @@ test('every package requires Chromium 150 or Firefox 150', () => {
     assert.equal(manifestOf('firefox').browser_specific_settings.gecko.strict_min_version, '150.0');
 });
 
-test('packages differ only in their manifest and contain every referenced file', () => {
+function pngSize(content) {
+    assert.equal(content.toString('latin1', 1, 4), 'PNG');
+    return [content.readUInt32BE(16), content.readUInt32BE(20)];
+}
+
+test('every browser and Tampermonkey have their own icon in the declared sizes', () => {
+    const largest = new Set();
+    for (const browser of Object.keys(BROWSERS)) {
+        const files = buildFiles(browser);
+        const { action, icons } = manifestOf(browser);
+        for (const [size, name] of [...Object.entries(icons), ...Object.entries(action.default_icon)]) {
+            assert.deepEqual(pngSize(files.get(name)), [Number(size), Number(size)], `${browser}/${name}`);
+        }
+        largest.add(files.get(icons[128]).toString('base64'));
+    }
+    assert.equal(largest.size, Object.keys(BROWSERS).length);
+
+    const icon = fs.readFileSync(path.join(root, 'vrcwDownloader.user.js'), 'utf8').match(/^\/\/ @icon\s+(\S+)$/m)[1];
+    const base = 'https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/';
+    assert.ok(icon.startsWith(base));
+    assert.deepEqual(pngSize(fs.readFileSync(path.join(root, icon.slice(base.length)))), [128, 128]);
+});
+
+test('store images have the sizes in their names', () => {
+    const directory = path.join(root, 'icons', 'store');
+    for (const name of fs.readdirSync(directory)) {
+        const size = name.match(/-(\d+)x(\d+)\.png$/).slice(1).map(Number);
+        assert.deepEqual(pngSize(fs.readFileSync(path.join(directory, name))), size, name);
+    }
+});
+
+test('packages differ only in their manifest and icons, and contain every referenced file', () => {
     const chrome = buildFiles('chrome');
     for (const browser of Object.keys(BROWSERS)) {
         const files = buildFiles(browser);
         assert.deepEqual([...files.keys()], [...chrome.keys()], browser);
         for (const [name, content] of files) {
-            if (name !== 'manifest.json') assert.ok(content.equals(chrome.get(name)), `${browser}/${name}`);
+            if (name !== 'manifest.json' && !name.startsWith('icons/')) assert.ok(content.equals(chrome.get(name)), `${browser}/${name}`);
         }
         const manifest = manifestOf(browser);
         const referenced = [

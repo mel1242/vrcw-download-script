@@ -1,7 +1,7 @@
 'use strict';
 
-// Builds one ready-to-load extension folder per browser from src/ and the
-// Tampermonkey userscript in the repository root.
+// Builds one ready-to-load extension folder per browser from src/, the icons of
+// that browser, and the Tampermonkey userscript in the repository root.
 //
 //   node tools/build.cjs            write chrome/, edge/, firefox/, and opera/
 //   node tools/build.cjs --check    fail if a folder is out of date
@@ -13,6 +13,7 @@ const zlib = require('node:zlib');
 
 const root = path.join(__dirname, '..');
 const sourceDir = path.join(root, 'src');
+const iconDir = path.join(root, 'icons');
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
 // Oldest supported browsers. Opera numbers its versions differently: Opera and
@@ -57,6 +58,9 @@ function buildFiles(browser) {
     const files = new Map();
     for (const name of listFiles(sourceDir)) {
         files.set(name, fs.readFileSync(path.join(sourceDir, name)));
+    }
+    for (const name of listFiles(path.join(iconDir, browser))) {
+        files.set(`icons/${name}`, fs.readFileSync(path.join(iconDir, browser, name)));
     }
     files.set('content.js', fs.readFileSync(path.join(root, 'vrcwDownloader.user.js')));
     files.set('LICENSE', fs.readFileSync(path.join(root, 'LICENSE')));

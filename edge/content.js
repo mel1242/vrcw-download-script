@@ -11,6 +11,7 @@
 // @homepageURL  https://github.com/maikyes/vrchat-authorized-asset-downloader
 // @supportURL   https://github.com/maikyes/vrchat-authorized-asset-downloader/issues
 // @source       https://github.com/VRCUploader/vrcw-download-script
+// @icon         https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/icons/tampermonkey.png
 // @updateURL    https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js
 // @downloadURL  https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js
 // @match        https://vrchat.com/*
