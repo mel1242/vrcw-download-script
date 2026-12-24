@@ -100,20 +100,31 @@ Firefox removes a temporary add-on when it closes. A permanent installation in t
 
 The userscript is in the root of the repository and has the same features as the extensions. Use one or the other, not both.
 
+**Direct install link:** <https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js>
+
+With Tampermonkey set up (steps 1 and 2), opening this link shows Tampermonkey's installation page.
+
 1. Install Tampermonkey from its official website or your browser's extension store.
 2. In Opera, Opera GX, Chrome, and other Chromium browsers, open the extensions page (`opera://extensions`, `chrome://extensions`), select **Details** for Tampermonkey, and turn on **Allow User Scripts**. In versions without that switch, enable **Developer mode** instead.
-3. Open [vrcwDownloader.user.js](https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js) and confirm the installation in Tampermonkey.
+3. Open the direct install link above and select **Install** (or **Update**) in Tampermonkey.
 4. Sign in to `vrchat.com` and reload the page.
 
 **Nothing appears on VRChat?** Step 2 is missing: without that switch Tampermonkey installs the script but the browser never runs it, and the script cannot show a message about it.
 
 Downloads need no further settings. Tampermonkey refuses to save file extensions that it does not know, so the script then loads the file itself and saves it from the page. For very large files, you can let Tampermonkey save them directly: set **Config mode** to **Advanced** and add `vrcw`, `vrca`, and `vrcp` to **Whitelisted File Extensions** in its settings.
 
+### Switching from an older repository
+
+Copies installed from `maikyes/vrchat-authorized-asset-downloader` or `VRCUploader/vrcw-download-script` do not receive updates from this repository. Open the direct install link above once; from then on the script updates itself from here.
+
+- **VRChat Authorized Asset Downloader** (maikyes) is replaced by the new version.
+- **VRChat World Downloader** (VRCUploader) has a different name and stays installed next to the new script. Delete it in the Tampermonkey dashboard.
+
 ### Automatic updates
 
 Tampermonkey checks this repository's `main` branch once a day by default and installs a higher version by itself. The next time you open or reload VRChat, the script says that it was updated and lists the changes, on the page and as a desktop notification. To check immediately, open the Tampermonkey menu on any page and select **Utilities > Check for userscript updates**.
 
-- Versions before 5.5.0 contain no update address. If yours came from a local file, install the current version once from the link in step 3; from then on it updates itself, wherever it was installed from.
+- Versions before 5.5.0 contain no update address. If yours came from a local file, install the current version once from the direct install link above; from then on it updates itself, wherever it was installed from.
 - Tampermonkey asks for confirmation when a new version needs access to more sites, and does not update a script that you have edited.
 - The browser extensions are loaded from a folder and do not update themselves.
 
