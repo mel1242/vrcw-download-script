@@ -118,7 +118,7 @@ test('repeats only the read-only API requests that the controls need', async () 
     const base = 'https://vrchat.com/api/1/';
     const allowed = [
         'auth/user', `worlds/wrld_${uuid}`, `worlds/wrld_${uuid}/files`, `avatars/avtr_${uuid}`,
-        `props/prop_${uuid}`, `file/file_${uuid}`, `analysis/file_${uuid}/12/security`,
+        `props/prop_${uuid}`, `avatarparts/avp_${uuid}`, `adminassetbundles/aab_${uuid}`, `file/file_${uuid}`, `analysis/file_${uuid}/12/security`,
         'inventory?n=100&offset=0&types=prop&archived=false', 'inventory/global', `inventory/inv_${uuid}`,
     ];
     for (const path of allowed) {
@@ -149,11 +149,13 @@ test('reads only the first bytes of a file and then drops the connection', async
                 reads++;
                 return { done: false, value: new Uint8Array(4096).fill(65) };
             };
-            return { ok: true, status: 200, body: { getReader: () => ({ read }) } };
+            const headers = new Headers({ 'content-length': '123456' });
+            return { ok: true, status: 200, headers, body: { getReader: () => ({ read }) } };
         },
     });
     const response = await request(messageListener, { type: 'VRCHAT_ASSET_HEADER', url: fileUrl });
     assert.equal(response.header, 'A'.repeat(16));
+    assert.equal(response.size, '123456');
     assert.equal(range, 'bytes=0-15');
     assert.equal(reads, 1);
     assert.equal(signal.aborted, true);
@@ -181,4 +183,43 @@ test('uses the private session only where the browser supports the option', asyn
     const chromium = harness();
     await request(chromium.messageListener, message, sender);
     assert.equal('incognito' in chromium.downloads[0], false);
+});
+
+test('reports the size of the whole file, not of the part that was read', async () => {
+    const { messageListener } = harness({
+        async fetch() {
+            const headers = new Headers({ 'content-length': '16', 'content-range': 'bytes 0-15/987654' });
+            const read = async () => ({ done: false, value: new Uint8Array(16) });
+            return { ok: true, status: 206, headers, body: { getReader: () => ({ read }) } };
+        },
+    });
+    const response = await request(messageListener, { type: 'VRCHAT_ASSET_HEADER', url: fileUrl });
+    assert.equal(response.size, '987654');
+});
+
+test('accepts the other inventory kinds only with their own host, ID, and name', async () => {
+    const { downloads, messageListener } = harness();
+    const bundleUrl = 'https://assets.vrchat.com/adminfiles/adfl_11111111-2222-3333-4444-555555555555_a_standalonewindows';
+    const ask = change => request(messageListener, {
+        type: 'VRCHAT_ASSET_DOWNLOAD', requestId: 'request_inventory', ...change,
+    });
+    const cosmetic = { url: bundleUrl, assetKind: 'cosmetic', entityId: `aab_${uuid}`, filename: `aab_${uuid}_PC_v4.assetbundle` };
+    const accessory = { url: fileUrl, assetKind: 'accessory', entityId: `avp_${uuid}`, filename: `avp_${uuid}_iOS_v7.vrcx` };
+    const image = { url: fileUrl, assetKind: 'image', entityId: `file_${uuid}`, filename: `file_${uuid}_Image_v1.png` };
+    for (const message of [cosmetic, accessory, image]) {
+        assert.equal((await ask(message)).ok, true, message.assetKind);
+    }
+    for (const message of [
+        { ...cosmetic, url: 'https://assets.vrchat.com/www/app.js' },
+        { ...cosmetic, url: bundleUrl.replace('adminfiles/', 'adminfiles/x/') },
+        { ...cosmetic, url: bundleUrl.replace('assets.vrchat.com', 'vrchat.com') },
+        { ...cosmetic, url: bundleUrl.replace('https:', 'http:') },
+        { ...cosmetic, filename: `aab_${uuid}_PC_v4.exe` },
+        { ...accessory, filename: `avp_${uuid}_Image_v7.vrcx` },
+        { ...accessory, filename: `avp_${uuid}_iOS_v7.vrcx.exe` },
+        { ...image, filename: `file_${uuid}_PC_v1.png` },
+        { ...image, filename: `file_${uuid}_Image_v1.svg` },
+        { ...image, url: fileUrl.replace('vrchat.com', 'assets.vrchat.com') },
+    ]) assert.equal((await ask(message)).ok, false, JSON.stringify(message));
+    assert.equal(downloads.length, 3);
 });

@@ -5,6 +5,7 @@ A Manifest V3 browser extension for Chrome, Edge, Firefox, and Opera / Opera GX,
 - `.vrcw` world packages when the current session can access them;
 - `.vrca` avatar packages only when the signed-in account is the uploader;
 - `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
+- the emojis, stickers, cosmetics (drones, portals, warp effects, and loading screens), and accessories in that inventory, including archived ones;
 - PC, Android, and iOS platform selection;
 - the size of the latest package on every control, and a version menu that lists the **version, size, and date** of every package exposed by VRChat, including older uploads kept in separate files;
 - a **🔓︎** mark in that menu on files confirmed to be unencrypted;
@@ -45,7 +46,7 @@ The script runs only on `vrchat.com`. It detects world and avatar pages or cards
 
 Before downloading a VRCA, it checks twice that the returned `authorId` matches the signed-in account: once while loading the package and again when the download button is clicked. This second check protects against account changes between opening the version menu and starting the download.
 
-Before downloading a VRCP, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Item packages are not limited to items you uploaded, so make sure you have permission to use the file.
+Before downloading anything from the inventory, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Items are not limited to those you uploaded, so make sure you have permission to use the file.
 
 Sizes and dates come from VRChat's file metadata; a size is the size of the download, and a date is the local date on which that version was created. While the newest version is selected, the control shows its size, for example **Latest 76.3 MB**; an older version is shown with its version number, size, and date. `—` means that VRChat does not expose the value to your account, which is always the case for avatars uploaded by someone else.
 
@@ -58,6 +59,22 @@ Opening the version menu also searches for older versions. A package made with a
 For the versions visible in the menu, the first 16 bytes of each file are read, never the whole file. 🔓︎ appears when they are the header of a standard Unity bundle, which means that the file is not encrypted. No mark means that the header is different or that VRChat did not allow the file to be read, as is usual for avatars.
 
 The mark describes the header only. It does not prove that the file is complete or that a particular program can open it. VRChat staff have stated that world files are encrypted only in the local cache and are always served unencrypted, so expect the mark on most worlds. Nothing is ever decrypted, and VRChat's encryption keys are never read.
+
+### Inventory items
+
+What can be downloaded depends on the kind of item:
+
+| Inventory page | Download | Platforms and versions |
+| --- | --- | --- |
+| Items | `.vrcp` package | PC, Android, and iOS; all versions that VRChat lists |
+| Emojis, Stickers | The original image, usually `.png`. An animated one is a single image that contains all frames. | One image for every platform |
+| Emojis with special effects | The image, or the effect: select **Image** or a platform in the platform menu | PC, Android, and iOS for the effect |
+| Cosmetics | Unity bundle | PC, Android, and iOS; only the current version |
+| Accessories | Unity bundle | PC, Android, and iOS; all versions that VRChat lists to your account |
+
+VRChat gives no file type for cosmetics, and none is documented for accessories. Unless VRChat reports one, these bundles are saved as `.assetbundle`. VRChat may refuse some of these files outside its own client; the control then says so.
+
+Emoji and sticker cards are drawn without a name or an image address, so a card is matched with the item ID that VRChat's own page code keeps for it. That ID is only used to find the item in the signed-in account's inventory.
 
 ### Content blockers
 
@@ -72,6 +89,11 @@ Files are named `ID_platform_version`, with the complete ID of the world, avatar
 | World | `wrld_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v12.vrcw` |
 | Avatar | `avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_Android_v3.vrca` |
 | Inventory item | `prop_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_iOS_v2.vrcp` |
+| Emoji, sticker | `file_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_Image_v1.png` |
+| Cosmetic, emoji effect | `aab_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v4.assetbundle` |
+| Accessory | `avp_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v9.assetbundle` |
+
+An image is the same on every platform, so `Image` takes the place of the platform. VRChat keeps no file versions of cosmetics; their number is the version that VRChat gives the bundle.
 
 ### Download checks
 
@@ -148,12 +170,12 @@ Controls and messages are named in English in this document.
 
 ## Usage
 
-1. Open a world, a world list, one of your own avatars, your favorite avatars, or **Inventory > Items** on the VRChat website.
-2. Find the added **Download VRCW**, **Download VRCA**, or **VRCP** control. Cards use a shorter label, and inventory controls appear below each item.
+1. Open a world, a world list, one of your own avatars, your favorite avatars, or your **Inventory** on the VRChat website.
+2. Find the added **Download VRCW**, **Download VRCA**, or **VRCP** control. Cards use a shorter label, tiles in the world lists only the download icon. Inventory controls appear below each item and are named **VRCP**, **Image**, or **BUNDLE**.
 3. Choose a platform and, when available, a package version by its version, size, and date.
 4. Select the download button.
 
-Inventory controls appear only for entries that VRChat links to a downloadable item. Emojis, stickers, cosmetics, and photos have no such package. Two different items with the same name and image cannot be told apart on the page, so they get no controls.
+The photo gallery and prints have no controls.
 
 If an avatar was uploaded by another account you own, first switch to the browser profile signed in with that uploader account. An avatar URL alone does not grant access across accounts.
 
@@ -164,7 +186,7 @@ If an avatar was uploaded by another account you own, first switch to the browse
 - **Access denied**: the current session cannot access that resource.
 - **URL hidden**: a package exists for the selected platform, but VRChat did not expose its download URL.
 - **Not in inventory**: the item is no longer in the signed-in account's inventory.
-- **VRChat blocked VRCW / VRCA / VRCP**: the server requires a verified client or rejected the request with `403`.
+- **VRChat blocked VRCW / VRCA / VRCP / BUNDLE**: the server requires a verified client or rejected the request with `403`.
 - **Allow .vrcp**: Tampermonkey does not accept that extension and the script could not load the file itself; add the extension to **Whitelisted File Extensions**.
 - **Some older versions could not be loaded**: select the message at the bottom of the version menu to try again.
 - **No bundles / No platform**: the API did not expose a compatible package.
@@ -175,7 +197,7 @@ The extension does not request or store passwords, authentication tokens, two-fa
 
 | Permission | Purpose |
 | --- | --- |
-| `downloads` | Save an authorized VRCW, VRCA, or VRCP package. |
+| `downloads` | Save an authorized package or image. |
 | `storage` | Temporarily track download status and progress. |
 | VRChat domain access | Read package metadata and file headers, and download only from allowed official hosts. |
 
@@ -187,6 +209,7 @@ The extension does not request or store passwords, authentication tokens, two-fa
 | `chrome/`, `edge/`, `firefox/`, `opera/` | Ready-to-load extension for each browser. These folders are generated; do not edit them. |
 | `src/manifest.json` | Shared part of the extension manifests. |
 | `src/background.js` | Browser downloads, progress tracking, and requests outside the page, with additional validation. |
+| `src/card-ids.js` | Tells the content script which item an inventory card shows. Tampermonkey does not need it. |
 | `src/popup.html`, `src/popup.css`, `src/popup.js` | Extension status and quick links. |
 | `src/_locales/` | Translations of the popup and the extension description. Website controls are translated in `vrcwDownloader.user.js`. |
 | `src/icons/` | Extension icons, drawn from `tools/icon.svg`. |

@@ -16,6 +16,8 @@ const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_
         downloadBundle,
         fetchInventoryItems,
         findInventoryAsset,
+        getHistory,
+        readCardItemId,
         formatFileSize,
         formatVersionDate,
         indexInventoryItems,
@@ -74,7 +76,7 @@ function propEntity() {
 }
 
 // routes: { '/path?query': body | Error status number }
-function createHarness(routes) {
+function createHarness(routes, globals = {}) {
     const requests = [];
     const gmDownloads = [];
     const context = {
@@ -104,6 +106,7 @@ function createHarness(routes) {
         },
         location: { origin: 'https://vrchat.com', pathname: '/' },
         setTimeout,
+        ...globals,
     };
     vm.runInNewContext(instrumented, context, { filename: scriptPath });
     return { api: context.__VRCW_TEST_API__, gmDownloads, requests };
@@ -111,7 +114,7 @@ function createHarness(routes) {
 
 function inventoryAsset(api, items = [inventoryItem()]) {
     const index = api.indexInventoryItems(new Map(), items);
-    return api.findInventoryAsset(index, imageUrl, 'Party Popper');
+    return api.findInventoryAsset(index, { imageUrl, name: 'Party Popper' });
 }
 
 test('formats a version as version, size and date', () => {
@@ -207,7 +210,6 @@ test('matches inventory cards by image and name without guessing', () => {
         inventoryItem(),
         inventoryItem({ id: 'inv_other', metadata: { propId: otherPropId, imageUrl } }),
     ]), null);
-    assert.equal(inventoryAsset(api, [inventoryItem({ metadata: { imageUrl } })]), null);
     assert.equal(inventoryAsset(api, [inventoryItem({ name: 'Mug' })]), null);
 });
 
@@ -277,4 +279,208 @@ test('verifies global items against the global inventory', async () => {
     };
     assert.equal(await attempt([globalItem]), 1);
     await assert.rejects(attempt([]), error => error?.code === 'not_in_inventory');
+});
+
+test('adds the items of several types for one page', async () => {
+    const { api, requests } = createHarness({
+        '/inventory': { data: [{ id: 'inv_1', itemType: 'droneskin' }], totalCount: 1 },
+        '/inventory/global': [
+            { id: 'invt_1', itemType: 'loadingscreen' },
+            { id: 'invt_2', itemType: 'emoji' },
+        ],
+    });
+    const items = await api.fetchInventoryItems({ type: 'droneskin,loadingscreen', archived: false });
+    assert.deepEqual(Array.from(items, item => item.id), ['inv_1', 'invt_1']);
+    assert.match(requests[0], /types=droneskin%2Cloadingscreen/);
+});
+
+const accessoryId = 'avp_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const cosmeticId = 'aab_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const pictureId = 'file_99999999-2222-3333-4444-555555555555';
+const pictureUrl = `https://api.vrchat.cloud/api/1/file/${pictureId}/2/file`;
+const cosmeticUrl = platform => `https://assets.vrchat.com/adminfiles/adfl_11111111-2222-3333-4444-555555555555_x_${platform}`;
+
+function findById(api, item) {
+    return api.findInventoryAsset(api.indexInventoryItems(new Map(), [item]), { itemId: item.id });
+}
+
+// Loads the versions of an item, downloads one, and returns its URL and name.
+async function downloadItem(item, platform, routes, pick = asset => asset) {
+    const harness = createHarness({
+        '/auth/user': { id: ownerId },
+        [`/inventory/${item.id}`]: item,
+        ...routes,
+    });
+    const asset = pick(findById(harness.api, item));
+    const versions = await harness.api.loadVersions(asset, platform);
+    await harness.api.downloadBundle(versions[0], asset, platform);
+    const [{ url, name }] = harness.gmDownloads;
+    return { ...harness, asset, versions, url, name };
+}
+
+test('downloads the original picture of an emoji or a sticker', async () => {
+    for (const itemType of ['emoji', 'sticker']) {
+        const item = inventoryItem({ itemType, metadata: { imageUrl: pictureUrl, animated: true } });
+        const { asset, versions, url, name } = await downloadItem(item, 'image', {
+            [`/file/${pictureId}`]: {
+                extension: '.png',
+                mimeType: 'image/png',
+                versions: [{
+                    version: 2,
+                    status: 'complete',
+                    created_at: '2025-03-01T00:00:00Z',
+                    file: { status: 'complete', url: pictureUrl, sizeInBytes: 4096 },
+                }],
+            },
+        });
+        assert.equal(asset.kind, 'image');
+        assert.deepEqual([versions[0].sizeBytes, versions[0].createdAt], [4096, '2025-03-01T00:00:00Z']);
+        assert.equal(url, pictureUrl.replace('api.vrchat.cloud', 'vrchat.com'));
+        assert.equal(name, `${pictureId}_Image_v2.png`);
+    }
+});
+
+test('takes the original instead of the reduced picture, and only from VRChat', () => {
+    const { api } = createHarness({});
+    const picture = url => findById(api, inventoryItem({ itemType: 'sticker', imageUrl: url, metadata: {} }));
+    assert.equal(
+        picture(`https://api.vrchat.cloud/api/1/image/${pictureId}/3/256`).url,
+        `https://vrchat.com/api/1/file/${pictureId}/3/file`,
+    );
+    assert.equal(picture(pictureUrl.replace('api.vrchat.cloud', 'example.com')), null);
+    assert.equal(picture('https://api.vrchat.cloud/api/1/auth/user'), null);
+    assert.equal(picture(undefined), null);
+});
+
+test('offers the effect of an emoji next to its picture', async () => {
+    const item = inventoryItem({ itemType: 'emoji', metadata: { imageUrl: pictureUrl, assetBundleId: cosmeticId } });
+    const { api } = createHarness({});
+    assert.equal(findById(api, item).kind, 'image');
+    const { name } = await downloadItem(item, 'android', {
+        [`/adminassetbundles/${cosmeticId}`]: {
+            unityPackages: [{ platform: 'android', assetUrl: cosmeticUrl('android'), assetVersion: 4 }],
+        },
+    }, asset => asset.effect);
+    assert.equal(name, `${cosmeticId}_Android_v4.assetbundle`);
+});
+
+test('downloads a cosmetic from the host of its bundles', async () => {
+    for (const itemType of ['droneskin', 'portalskin', 'warpeffect', 'loadingscreen']) {
+        const item = inventoryItem({ itemType, metadata: { imageUrl: pictureUrl, assetBundleId: cosmeticId } });
+        const { api, asset, requests, versions, url, name } = await downloadItem(item, 'standalonewindows', {
+            [`/adminassetbundles/${cosmeticId}`]: {
+                _updated_at: '2025-04-01T00:00:00Z',
+                unityPackages: ['standalonewindows', 'android', 'ios'].map(platform => ({
+                    platform, assetUrl: cosmeticUrl(platform), assetVersion: 4, unityVersion: '2022.3.22f1-DWR', variant: 'standard',
+                })),
+            },
+        });
+        assert.equal(asset.kind, 'cosmetic');
+        assert.equal(versions.length, 1);
+        assert.equal(versions[0].createdAt, '2025-04-01T00:00:00Z');
+        assert.equal(url, cosmeticUrl('standalonewindows'));
+        assert.equal(name, `${cosmeticId}_PC_v4.assetbundle`);
+        // These files have no record that could be asked for.
+        assert.ok(!requests.some(request => /^\/(?:file|analysis)\//.test(request)));
+        assert.equal((await api.getHistory(asset, 'ios')).complete, true);
+    }
+});
+
+test('downloads an accessory and keeps the file type that VRChat reports', async () => {
+    const item = inventoryItem({ itemType: 'accessory', metadata: { imageUrl: pictureUrl, avatarpartId: accessoryId } });
+    const names = [];
+    for (const file of [403, { extension: '.vrcx' }, { extension: '.exe' }]) {
+        const { name, url } = await downloadItem(item, 'ios', {
+            [`/avatarparts/${accessoryId}`]: {
+                unityPackages: [{ platform: 'ios', assetUrl: bundleUrl(9), assetVersion: 1, variant: 'standard' }],
+            },
+            [`/file/${fileId}`]: file,
+        });
+        assert.equal(url, bundleUrl(9).replace('api.vrchat.cloud', 'vrchat.com'));
+        names.push(name);
+    }
+    assert.deepEqual(names, [
+        `${accessoryId}_iOS_v9.assetbundle`, `${accessoryId}_iOS_v9.vrcx`, `${accessoryId}_iOS_v9.assetbundle`,
+    ]);
+});
+
+test('offers the picture of an item for which VRChat names no bundle', () => {
+    const { api } = createHarness({});
+    assert.equal(findById(api, inventoryItem({ itemType: 'portalskin', metadata: { imageUrl: pictureUrl } })).kind, 'image');
+});
+
+test('blocks every new kind once the item left the inventory', async () => {
+    for (const [itemType, metadata] of [
+        ['sticker', { imageUrl: pictureUrl }],
+        ['accessory', { avatarpartId: accessoryId }],
+        ['warpeffect', { assetBundleId: cosmeticId }],
+    ]) {
+        const item = inventoryItem({ itemType, metadata });
+        for (const answer of [404, { ...item, holderId: otherId }]) {
+            const { api, gmDownloads } = createHarness({
+                '/auth/user': { id: ownerId },
+                [`/inventory/${item.id}`]: answer,
+            });
+            await assert.rejects(
+                api.downloadBundle({ version: 1, url: bundleUrl(1) }, findById(api, item), 'standalonewindows'),
+                error => error?.code === 'not_in_inventory',
+            );
+            assert.equal(gmDownloads.length, 0);
+        }
+    }
+});
+
+test('reads the item of a card in the same way in Tampermonkey and in the extensions', () => {
+    let listener;
+    class Element {
+        constructor(...keys) {
+            this.attributes = {};
+            // The card itself, then the components around it.
+            this.__reactFiber$abc = keys.reduceRight((parent, key) => ({ key, return: parent }), null);
+        }
+        setAttribute(name, value) { this.attributes[name] = value; }
+    }
+    vm.runInNewContext(
+        fs.readFileSync(path.join(__dirname, '..', 'src', 'card-ids.js'), 'utf8'),
+        { document: { addEventListener(type, handler) { listener = [type, handler]; } }, Element, Object },
+    );
+    assert.ok(source.includes(`const IDENTIFY_EVENT = '${listener[0]}';`));
+
+    const { api } = createHarness({});
+    const templateId = itemId.replace('inv_', 'invt_');
+    for (const [card, expected] of [
+        [new Element(null, itemId), itemId],
+        [new Element(null, templateId, itemId), templateId],
+        [new Element(null, '0', 'usr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'), ''],
+        [new Element(null, null, null, null, itemId), ''],
+    ]) {
+        assert.equal(api.readCardItemId(card), expected);
+        listener[1]({ target: card });
+        assert.equal(card.attributes['data-vrcw-item'] || '', expected);
+    }
+    assert.equal(api.readCardItemId({}), '');
+});
+
+test('saves pictures without the extra permission that Tampermonkey asks for', async () => {
+    const item = inventoryItem({ itemType: 'sticker', metadata: { imageUrl: pictureUrl } });
+    const attempt = async respond => {
+        const requests = [];
+        const { api, gmDownloads } = createHarness({
+            '/auth/user': { id: ownerId },
+            [`/inventory/${item.id}`]: item,
+        }, {
+            GM_xmlhttpRequest(options) {
+                requests.push(options);
+                respond(options);
+            },
+            navigator: { languages: ['en'], userActivation: { isActive: false } },
+        });
+        const asset = findById(api, item);
+        const error = await api.downloadBundle({ version: 2, url: asset.url }, asset, 'image').catch(reason => reason);
+        assert.deepEqual([requests.length, gmDownloads.length], [1, 0]);
+        assert.equal(requests[0].url, asset.url);
+        return error;
+    };
+    assert.equal((await attempt(({ onload }) => onload({ status: 403 }))).details.status, 403);
+    assert.equal((await attempt(({ onerror }) => onerror({ error: 'offline' }))).code, 'download_failed');
 });

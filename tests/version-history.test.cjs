@@ -240,3 +240,21 @@ test('pauses background requests when a header check hits the rate limit', async
     assert.equal(await tampermonkey.api.isUnencrypted({ url: bundleUrl(currentFile, 1) }), null);
     assert.equal(tampermonkey.api.isPaused(), true);
 });
+
+test('takes the size of a file without a record from the answer of its host', async () => {
+    const image = 'file_33333333-2222-3333-4444-555555555555';
+    const sizeWith = async response => {
+        const { api } = createHarness({ [`/file/${image}`]: 403 }, {
+            GM_xmlhttpRequest: options => {
+                options.onload({ response: new Uint8Array(16).buffer, ...response });
+                return { abort() {} };
+            },
+        });
+        const asset = { ...api.makeAsset(api.specs.image, image), url: `https://vrchat.com/api/1/file/${image}/1/file` };
+        return (await api.loadVersions(asset, 'image'))[0].sizeBytes;
+    };
+    assert.equal(await sizeWith({ status: 206, responseHeaders: 'Content-Type: image/png\r\nContent-Range: bytes 0-15/2048\r\n' }), 2048);
+    assert.equal(await sizeWith({ status: 200, responseHeaders: '' }), 16);
+    assert.equal(await sizeWith({ status: 206, responseHeaders: '' }), null);
+    assert.equal(await sizeWith({ status: 403 }), null);
+});

@@ -9,6 +9,9 @@ const STORAGE_PREFIX = 'vrcwDownload:';
 const HEADER_BYTES = 16;
 const REQUEST_TIMEOUT_MS = 18000;
 const FILE_PATH_RE = /^\/api\/1\/file\/file_[0-9a-zA-Z-]+\/\d+\/file(?:\/variant\/[a-z0-9_-]+)?\/?$/i;
+// VRChat keeps the bundles of cosmetics on a host of their own.
+const COSMETIC_HOST = 'assets.vrchat.com';
+const COSMETIC_PATH_RE = /^\/adminfiles\/adfl_[^/]+$/;
 const pendingDownloads = new Map();
 const IS_FIREFOX = chrome.runtime.getURL('').startsWith('moz-extension:');
 
@@ -26,6 +29,9 @@ function isAllowedDownload(value) {
     try {
         const url = new URL(value);
         const host = url.hostname.toLowerCase();
+        if (url.protocol === 'https:' && host === COSMETIC_HOST) {
+            return COSMETIC_PATH_RE.test(url.pathname);
+        }
         const allowedHost = host === 'vrchat.com' ||
             host === 'www.vrchat.com' ||
             host === 'api.vrchat.cloud' ||
@@ -37,10 +43,18 @@ function isAllowedDownload(value) {
 }
 
 const UUID_PATTERN = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+const PLATFORM_NAMES = 'PC|Android|iOS';
+function assetRule(prefix, extension, platforms = PLATFORM_NAMES) {
+    const idPattern = new RegExp(`^${prefix}_${UUID_PATTERN}$`);
+    return Object.freeze({ idPattern, extension, platforms });
+}
 const ASSET_RULES = Object.freeze({
-    world: Object.freeze({ idPattern: new RegExp(`^wrld_${UUID_PATTERN}$`), extension: 'vrcw' }),
-    avatar: Object.freeze({ idPattern: new RegExp(`^avtr_${UUID_PATTERN}$`), extension: 'vrca' }),
-    prop: Object.freeze({ idPattern: new RegExp(`^prop_${UUID_PATTERN}$`), extension: 'vrcp' }),
+    world: assetRule('wrld', 'vrcw'),
+    avatar: assetRule('avtr', 'vrca'),
+    prop: assetRule('prop', 'vrcp'),
+    accessory: assetRule('avp', 'assetbundle|vrc[a-z0-9]{1,3}'),
+    cosmetic: assetRule('aab', 'assetbundle|vrc[a-z0-9]{1,3}'),
+    image: assetRule('file', 'png|jpe?g|gif|webp', 'Image'),
 });
 
 // The only read-only endpoints the website controls need.
@@ -49,6 +63,8 @@ const API_PATH_RE = new RegExp(`^/api/1/(?:${[
     `worlds/wrld_${UUID_PATTERN}(?:/files)?`,
     `avatars/avtr_${UUID_PATTERN}`,
     `props/prop_${UUID_PATTERN}`,
+    `avatarparts/avp_${UUID_PATTERN}`,
+    `adminassetbundles/aab_${UUID_PATTERN}`,
     'file/file_[0-9a-zA-Z-]+',
     'analysis/file_[0-9a-zA-Z-]+/\\d+/(?:standard|security)',
     `inventory(?:/global|/inv_${UUID_PATTERN})?`,
@@ -84,6 +100,9 @@ async function readHeader(url) {
             signal: controller.signal,
         });
         if (!response.ok) return { ok: false, error: `HTTP ${response.status}` };
+        // A server that ignores the range answers 200 with the whole file.
+        const size = response.headers.get('content-range')?.split('/')[1] ||
+            (response.status === 200 ? response.headers.get('content-length') : null);
         const reader = response.body.getReader();
         let header = '';
         while (header.length < HEADER_BYTES) {
@@ -91,7 +110,7 @@ async function readHeader(url) {
             if (done) break;
             header += String.fromCharCode(...value.subarray(0, HEADER_BYTES - header.length));
         }
-        return { ok: true, header };
+        return { ok: true, header, size };
     } finally {
         clearTimeout(timeout);
         controller.abort();
@@ -115,7 +134,7 @@ function isAllowedFilename(value, assetKind, entityId) {
     if (!rule || !rule.idPattern.test(entityId || '')) return false;
     // ID_platform_version. The pattern above allows only safe characters in the ID.
     return new RegExp(
-        `^${entityId}_(?:PC|Android|iOS)_v\\d+\\.${rule.extension}$`,
+        `^${entityId}_(?:${rule.platforms})_v\\d+\\.(?:${rule.extension})$`,
     ).test(value);
 }
 
