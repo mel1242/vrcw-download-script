@@ -574,7 +574,7 @@
         .vrcw-overlay[data-asset-kind="avatar"] { max-width: calc(100% - 44px); }
         /* On the same line as the unfavorite button, 34px by 32px, in the top
            right corner of a favorite world. */
-        button ~ .vrcw-row.vrcw-overlay { top: 2px; left: 4px; max-width: calc(100% - 41px); }
+        button ~ .vrcw-row.vrcw-overlay { top: 2px; left: 4px; max-width: calc(100% - 40px); }
         .vrcw-overlay .vrcw-dl-btn,
         .vrcw-overlay .vrcw-ver-trigger { padding: 3px 4px; gap: 3px; font-size: 11.5px; }
         /* Without enough space, the arrow wraps onto a second line, which is cut
@@ -816,10 +816,22 @@
     const RELEASE_NOTES = Object.freeze([
         {
             version: '5.6.1',
-            en: ['On favorite worlds in the world lists, the controls are now on the same line as the trash button. If space runs out, the menu arrows (▼) are left out.'],
-            ja: ['ワールド一覧のお気に入りワールドで、操作ボタンがごみ箱ボタンと同じ1行に収まるようになりました。幅が足りない場合は、メニューの▼を省略します。'],
-            zh: ['在世界列表的收藏世界上，控件现在与垃圾桶按钮显示在同一行。空间不足时会省略菜单箭头（▼）。'],
-            ru: ['На избранных мирах в списках кнопки теперь находятся в одной строке с корзиной. Если места не хватает, стрелки меню (▼) скрываются.'],
+            en: [
+                'On favorite worlds in the world lists, the controls are now on the same line as the trash button. If space runs out, the menu arrows (▼) are left out.',
+                'File sizes are now shorter, for example 76.3MB instead of 76.3 MB.',
+            ],
+            ja: [
+                'ワールド一覧のお気に入りワールドで、操作ボタンがごみ箱ボタンと同じ1行に収まるようになりました。幅が足りない場合は、メニューの▼を省略します。',
+                'ファイルサイズの数字と単位の間の空白をなくしました（例：76.3MB）。',
+            ],
+            zh: [
+                '在世界列表的收藏世界上，控件现在与垃圾桶按钮显示在同一行。空间不足时会省略菜单箭头（▼）。',
+                '文件大小的数字与单位之间不再有空格（例如 76.3MB）。',
+            ],
+            ru: [
+                'На избранных мирах в списках кнопки теперь находятся в одной строке с корзиной. Если места не хватает, стрелки меню (▼) скрываются.',
+                'Размер файлов теперь пишется без пробела, например 76.3MB.',
+            ],
         },
         {
             version: '5.6.0',
@@ -1351,7 +1363,7 @@
             unit++;
         }
         const decimals = unit === 0 ? 0 : unit === 1 ? 1 : 2;
-        return `${size.toFixed(decimals)} ${units[unit]}`;
+        return `${size.toFixed(decimals)}${units[unit]}`;
     }
 
     function formatVersionDate(value) {
@@ -2346,7 +2358,7 @@
             return failure && failure.expiresAt > Date.now() ? failure : null;
         }
 
-        // Newest version: "Latest 76.3 MB". Any other: "v9 · 66.4 MB · 2025-04-27".
+        // Newest version: "Latest 76.3MB". Any other: "v9 · 66.4MB · 2025-04-27".
         function refreshVersionTrigger() {
             const list = readLocalVersions(platform);
             const entry = selected || list?.[0] || null;

@@ -121,11 +121,11 @@ test('formats a version as version, size and date', () => {
     const { api } = createHarness({});
     assert.equal(
         api.describeVersion({ version: 12, sizeBytes: 45.3 * MB, createdAt: '2025-06-13T12:00:00' }),
-        'v12 · 45.3 MB · 2025-06-13',
+        'v12 · 45.3MB · 2025-06-13',
     );
     assert.equal(api.describeVersion({ version: 3, sizeBytes: null, createdAt: null }), 'v3');
-    assert.equal(api.formatFileSize(512 * 1024), '512 KB');
-    assert.equal(api.formatFileSize(1.5 * 1024 * MB), '1.50 GB');
+    assert.equal(api.formatFileSize(512 * 1024), '512KB');
+    assert.equal(api.formatFileSize(1.5 * 1024 * MB), '1.50GB');
     assert.equal(api.formatFileSize(0), '');
     assert.equal(api.formatVersionDate('not a date'), '');
 });
