@@ -57,6 +57,10 @@ const BROWSERS = {
 // Stores update their extensions themselves and do not accept another way.
 const FOLDER_ONLY = ['update.html', 'update.js'];
 
+// The name in the extension stores. The folders keep theirs: update.js of
+// earlier versions refuses files of an extension with another name.
+const STORE_NAME = 'PROPS&VRCW DL';
+
 // Browsers and file managers may leave these in a loaded folder.
 const IGNORED = new Set(['_metadata', '.DS_Store', 'Thumbs.db']);
 
@@ -125,6 +129,14 @@ function buildFiles(browser) {
     const manifest = { manifest_version, name, version, ...shared, ...BROWSERS[browser].manifest };
     files.set('manifest.json', Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`));
     return new Map([...files].sort(([left], [right]) => (left < right ? -1 : 1)));
+}
+
+function toStoreFiles(files) {
+    const store = new Map([...files].filter(([name]) => !FOLDER_ONLY.includes(name)));
+    const manifest = JSON.parse(store.get('manifest.json'));
+    manifest.name = STORE_NAME;
+    manifest.action.default_title = STORE_NAME;
+    return store.set('manifest.json', Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`));
 }
 
 function differences(browser, files) {
@@ -253,9 +265,9 @@ function main(options) {
         console.log(`${browser}/: ${writeFolder(browser, files)} file(s) updated`);
         if (options.includes('--package')) {
             const { archive: type, folderOnly } = BROWSERS[browser];
-            if (!folderOnly) for (const name of FOLDER_ONLY) files.delete(name);
+            const zip = createZip(folderOnly ? files : toStoreFiles(files));
             const archive = `vrchat-asset-downloader-${version}-${browser}.${type}`;
-            const content = type === 'nex' ? createNex(createZip(files), readSigningKey()) : createZip(files);
+            const content = type === 'nex' ? createNex(zip, readSigningKey()) : zip;
             fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
             fs.writeFileSync(path.join(root, 'dist', archive), content);
             console.log(`dist/${archive}`);
@@ -267,5 +279,5 @@ function main(options) {
     }
 }
 
-module.exports = { BROWSERS, FOLDER_ONLY, buildFiles, createNex, createZip, differences };
+module.exports = { BROWSERS, FOLDER_ONLY, STORE_NAME, buildFiles, createNex, createZip, differences, toStoreFiles };
 if (require.main === module) main(process.argv.slice(2));

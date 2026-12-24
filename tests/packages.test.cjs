@@ -8,7 +8,9 @@ const test = require('node:test');
 const vm = require('node:vm');
 const zlib = require('node:zlib');
 
-const { BROWSERS, FOLDER_ONLY, buildFiles, createNex, createZip, differences } = require('../tools/build.cjs');
+const {
+    BROWSERS, FOLDER_ONLY, STORE_NAME, buildFiles, createNex, createZip, differences, toStoreFiles,
+} = require('../tools/build.cjs');
 const root = path.join(__dirname, '..');
 const manifestOf = browser => JSON.parse(buildFiles(browser).get('manifest.json'));
 
@@ -187,6 +189,24 @@ test('store archives leave out the page that updates a folder', () => {
     const manifest = files.get('manifest.json').toString();
     for (const name of FOLDER_ONLY) assert.equal(manifest.includes(name), false, name);
     assert.match(files.get('background.js').toString(), /isUnpacked && isNewer/);
+});
+
+test('store archives differ from the folders only in their name and the update page', () => {
+    assert.equal(STORE_NAME, 'PROPS&VRCW DL');
+    for (const browser of ['chrome', 'edge', 'opera', 'firefox']) {
+        const folder = buildFiles(browser);
+        const store = toStoreFiles(folder);
+        assert.deepEqual([...store.keys()], [...folder.keys()].filter(name => !FOLDER_ONLY.includes(name)), browser);
+        for (const [name, content] of store) {
+            if (name !== 'manifest.json') assert.ok(content.equals(folder.get(name)), `${browser}/${name}`);
+        }
+        const expected = manifestOf(browser);
+        // Versions before this one update a folder only from an extension of the same name.
+        assert.equal(expected.name, 'VRChat Authorized Asset Downloader');
+        expected.name = STORE_NAME;
+        expected.action.default_title = STORE_NAME;
+        assert.deepEqual(JSON.parse(store.get('manifest.json')), expected, browser);
+    }
 });
 
 test('archives are valid, reproducible ZIP files', () => {

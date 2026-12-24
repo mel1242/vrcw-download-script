@@ -56,6 +56,8 @@ Users receive a change only when the version number is higher. For every change 
 | `…-firefox.xpi` | V3 | Firefox Add-ons, which signs it |
 | `…-mv2.zip` | V2 | GitHub releases, as a pre-release. Not for the stores. |
 
+In the stores, the extension is called **PROPS&VRCW DL**; `STORE_NAME` in `tools/build.cjs` sets that name. The folders and the Manifest V2 package keep the name VRChat Authorized Asset Downloader, because installed versions update themselves only from an extension of the same name.
+
 The `.nex` file is signed with `secrets/opera.pem`. The first run creates that key. Keep a private copy and use it for every version: a package signed with another key is a different extension. Git ignores the file; never publish it.
 
 The Opera manifest does not contain `"world": "MAIN"`, because developers [report](https://forums.opera.com/topic/82899/unable-to-upload-manifest-v3-world-was-unexpected-in-add-ons-management-panel/) that the store refuses it. `src/background.js` registers `card-ids.js` instead.
