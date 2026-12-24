@@ -1,6 +1,6 @@
 {
   "extensionDescription": {
-    "message": "VRChatがアクセスを許可したVRCWワールド、自分がアップロードしたVRCAアバター、所持しているアイテムをダウンロードします。"
+    "message": "VRChatがアクセスを許可したVRCWワールド、VRCAアバター、所持しているアイテムをダウンロードします。"
   },
   "active": {
     "message": "拡張機能は有効です"

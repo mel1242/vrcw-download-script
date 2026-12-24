@@ -1,6 +1,6 @@
 {
   "extensionDescription": {
-    "message": "Downloads VRCW world, owner-authorized VRCA avatar, and own-inventory item packages when VRChat grants access."
+    "message": "Downloads VRCW world, VRCA avatar, and own-inventory item packages when VRChat grants access."
   },
   "active": {
     "message": "Extension active"

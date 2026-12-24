@@ -32,14 +32,13 @@ test('public versions stay synchronized', () => {
 test('extension keeps only the permissions required for downloads', () => {
     assert.deepEqual(manifest.permissions, ['downloads', 'storage']);
     assert.equal(manifest.permissions.includes('nativeMessaging'), false);
-    assert.match(userscript, /requiresOwnership:\s*true/);
     assert.match(userscript, /requiresInventory:\s*true/);
     assert.doesNotMatch(userscript, /amazonaws|cloudfront/i);
 });
 
 test('English is the default language of the interface and documentation', () => {
     assert.equal(manifest.description, '__MSG_extensionDescription__');
-    assert.match(englishMessages.extensionDescription.message, /^Downloads VRCW world, owner-authorized VRCA avatar, and own-inventory item packages/);
+    assert.match(englishMessages.extensionDescription.message, /^Downloads VRCW world, VRCA avatar, and own-inventory item packages/);
     assert.match(popupHtml, /<html lang="en">/);
     assert.match(popupHtml, /Extension active/);
     assert.match(popupHtml, /Open worlds/);
