@@ -588,7 +588,16 @@
             gap: 0 2px;
             overflow: hidden;
         }
-        .vrcw-overlay .vrcw-ver-trigger .vrcw-lbl { line-height: 26px; }
+        /* Centers the capital letters themselves. With the line height alone,
+           Chromium draws them more than 1px above the middle. */
+        .vrcw-overlay .vrcw-dl-btn { padding-block: 0; }
+        .vrcw-overlay .vrcw-lbl { line-height: 26px; }
+        @supports (text-box: trim-both cap alphabetic) {
+            .vrcw-overlay .vrcw-lbl {
+                text-box: trim-both cap alphabetic;
+                padding-block: calc((26px - 1cap) / 2);
+            }
+        }
         /* The platform is about half as wide: let both lose the same width, but
            only the version is ever shortened. */
         .vrcw-overlay .vrcw-ver:not(:last-child) { flex-shrink: 1.8; min-width: min-content; }
