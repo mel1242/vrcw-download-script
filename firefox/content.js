@@ -577,14 +577,15 @@
         button ~ .vrcw-row.vrcw-overlay { top: 2px; left: 4px; max-width: calc(100% - 40px); }
         .vrcw-overlay .vrcw-dl-btn,
         .vrcw-overlay .vrcw-ver-trigger { padding: 3px 4px; gap: 3px; font-size: 11.5px; }
-        /* Without enough space, the arrow wraps onto a second line, which is cut
-           off. The text keeps its full width as long as possible. */
+        /* No space around the text, as the tiles are narrow. If it is still not
+           enough, the arrow wraps onto a second line, which is cut off. */
         .vrcw-overlay .vrcw-ver-trigger {
             flex-wrap: wrap;
             align-content: flex-start;
+            justify-content: flex-start;
             height: 28px;
-            padding-block: 0;
-            row-gap: 0;
+            padding: 0;
+            gap: 0 2px;
             overflow: hidden;
         }
         .vrcw-overlay .vrcw-ver-trigger .vrcw-lbl { line-height: 26px; }
@@ -817,19 +818,19 @@
         {
             version: '5.6.1',
             en: [
-                'On favorite worlds in the world lists, the controls are now on the same line as the trash button. If space runs out, the menu arrows (▼) are left out.',
+                'On favorite worlds in the world lists, the controls are now on the same line as the trash button, and there is less empty space around their text.',
                 'File sizes are now shorter, for example 76.3MB instead of 76.3 MB.',
             ],
             ja: [
-                'ワールド一覧のお気に入りワールドで、操作ボタンがごみ箱ボタンと同じ1行に収まるようになりました。幅が足りない場合は、メニューの▼を省略します。',
+                'ワールド一覧のお気に入りワールドで、操作ボタンがごみ箱ボタンと同じ1行に収まるようになりました。一覧のボタンは左寄せにし、文字の左右の余白をなくしました。',
                 'ファイルサイズの数字と単位の間の空白をなくしました（例：76.3MB）。',
             ],
             zh: [
-                '在世界列表的收藏世界上，控件现在与垃圾桶按钮显示在同一行。空间不足时会省略菜单箭头（▼）。',
+                '在世界列表的收藏世界上，控件现在与垃圾桶按钮显示在同一行，并去掉了文字两侧的空白。',
                 '文件大小的数字与单位之间不再有空格（例如 76.3MB）。',
             ],
             ru: [
-                'На избранных мирах в списках кнопки теперь находятся в одной строке с корзиной. Если места не хватает, стрелки меню (▼) скрываются.',
+                'На избранных мирах в списках кнопки теперь находятся в одной строке с корзиной, а пустое место вокруг их текста убрано.',
                 'Размер файлов теперь пишется без пробела, например 76.3MB.',
             ],
         },
