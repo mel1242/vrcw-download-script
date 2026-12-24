@@ -1,12 +1,13 @@
 # VRChat Authorized Asset Downloader
 
-A Manifest V3 browser extension and Tampermonkey userscript that add authorized VRChat package download controls to the VRChat website:
+A Manifest V3 browser extension for Chrome, Edge, Firefox, and Opera / Opera GX, and a Tampermonkey userscript, that add authorized VRChat package download controls to the VRChat website:
 
 - `.vrcw` world packages when the current session can access them;
 - `.vrca` avatar packages only when the signed-in account is the uploader;
 - `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
 - PC, Android, and iOS platform selection;
-- the size of the latest package on every control, and a version menu that lists the **version, size, and date** of every package exposed by VRChat;
+- the size of the latest package on every control, and a version menu that lists the **version, size, and date** of every package exposed by VRChat, including older uploads kept in separate files;
+- a **🔓︎** mark in that menu on files confirmed to be unencrypted;
 - an interface in English, Japanese, Simplified Chinese, and Russian that follows the browser's language;
 - strict validation of hosts, paths, file types, identifiers, and output filenames before a download begins.
 
@@ -16,7 +17,7 @@ The public release **does not convert `__data` cache files**, install native exe
 
 ## Interface preview
 
-These screenshots show the v5.3.0 extension running on VRChat's website code with sample data. The names, versions, sizes, and dates are not real assets.
+These screenshots show the v5.4.0 extension running on VRChat's website code with sample data. The names, versions, sizes, and dates are not real assets.
 
 ### Extension popup
 
@@ -36,7 +37,7 @@ These screenshots show the v5.3.0 extension running on VRChat's website code wit
 
 | Version menu | Inventory card |
 | --- | --- |
-| <img src="docs/images/version-menu.png" alt="Version menu listing version, size, and date" width="338"> | <img src="docs/images/inventory-controls.png" alt="VRCP download, platform, and version controls below an inventory card" width="256"> |
+| <img src="docs/images/version-menu.png" alt="Version menu listing version, size, date, and a mark on unencrypted files" width="370"> | <img src="docs/images/inventory-controls.png" alt="VRCP download, platform, and version controls below an inventory card" width="251"> |
 
 ## How it works
 
@@ -50,30 +51,61 @@ Sizes and dates come from VRChat's file metadata; a size is the size of the down
 
 Loading a size takes up to two API requests per asset. Cards therefore load it only when they come into view, two at a time, and loading pauses for a minute if VRChat reports a rate limit.
 
-Downloads are accepted only over HTTPS and from allowed VRChat domains. The extension service worker also validates the asset UUID, official file path, expected extension, request identifier, and safe output filename.
+Opening the version menu also searches for older versions. A package made with another Unity version is a separate file on VRChat with its own numbering, so the menu combines the histories of all such files for the selected platform. Versions from another file are tagged with their Unity version, for example **v6 Unity 2019**. The newest version comes first and the rest are sorted by date. Only versions that VRChat still lists can appear; versions that were deleted, or whose package VRChat no longer mentions, cannot be found.
+
+### The 🔓︎ mark
+
+For the versions visible in the menu, the first 16 bytes of each file are read, never the whole file. 🔓︎ appears when they are the header of a standard Unity bundle, which means that the file is not encrypted. No mark means that the header is different or that VRChat did not allow the file to be read, as is usual for avatars.
+
+The mark describes the header only. It does not prove that the file is complete or that a particular program can open it. VRChat staff have stated that world files are encrypted only in the local cache and are always served unencrypted, so expect the mark on most worlds. Nothing is ever decrypted, and VRChat's encryption keys are never read.
+
+### Content blockers
+
+The controls contain no ads or trackers and do not disable or evade your content blocker. If a blocker stops one of the page's requests to the VRChat API, the extension or Tampermonkey repeats that request outside the page, and controls that are removed from the page are added again.
+
+### Download checks
+
+Downloads are accepted only over HTTPS and from allowed VRChat domains. The extension's background script also validates the asset UUID, official file path, expected extension, request identifier, and safe output filename.
 
 VRChat always makes the final access decision. If the API hides a package URL or returns `403`, the extension reports the condition and does not attempt to bypass it.
 
-## Install as an Opera GX extension
+## Install as a browser extension
 
-1. On GitHub, select **Code > Download ZIP** and extract the ZIP to a permanent folder.
-2. Open `opera://extensions`.
-3. Enable **Developer mode**.
-4. Select **Load unpacked**.
-5. Choose the folder that contains `manifest.json`.
-6. Open `https://vrchat.com/home`, sign in, and reload the page.
+On GitHub, select **Code > Download ZIP** and extract the ZIP to a permanent folder. Each browser has its own ready-to-use folder:
 
-The same unpacked-extension process works in other Chromium browsers through `chrome://extensions` or `edge://extensions`.
+| Browser | Folder | Extensions page | Minimum version |
+| --- | --- | --- | --- |
+| Google Chrome | `chrome` | `chrome://extensions` | 103 |
+| Microsoft Edge | `edge` | `edge://extensions` | 103 |
+| Opera and Opera GX | `opera` | `opera://extensions` | 89 |
+| Firefox | `firefox` | `about:debugging#/runtime/this-firefox` | 140 |
+
+**Chrome, Edge, Opera, and Opera GX**
+
+1. Open the extensions page and enable **Developer mode**.
+2. Select **Load unpacked** and choose the folder for your browser.
+3. Open `https://vrchat.com/home`, sign in, and reload the page.
+
+**Firefox**
+
+1. Open `about:debugging#/runtime/this-firefox` and select **Load Temporary Add-on**.
+2. Choose `manifest.json` in the `firefox` folder.
+3. Open `https://vrchat.com/home`, sign in, and reload the page.
+
+Firefox removes a temporary add-on when it closes. A permanent installation in the regular Firefox release needs a package signed by Mozilla, for example through your own [addons.mozilla.org](https://addons.mozilla.org/developers/) account; `npm run package` creates the `.xpi` file to submit. The Tampermonkey version below stays installed without this step.
+
+**Updating from 5.3.0 or older:** the repository's root folder can no longer be loaded as an extension. Remove the old entry from the extensions page and load the folder for your browser.
 
 ## Install with Tampermonkey
 
-1. Install Tampermonkey from its official website or your browser's extension store.
-2. Open [vrcwDownloader.user.js](https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js). Tampermonkey should display its installation screen.
-3. Confirm the userscript installation.
-4. If Tampermonkey asks, enable browser downloads and add `vrcw`, `vrca`, and `vrcp` to **Whitelisted File Extensions**.
-5. Sign in to `vrchat.com` and reload the page.
+The userscript is in the root of the repository and has the same features as the extensions. Use one or the other, not both.
 
-The native extension and userscript provide the same main download interface. You do not need to install both.
+1. Install Tampermonkey from its official website or your browser's extension store.
+2. In Chrome and other Chromium browsers, open the details of Tampermonkey on the extensions page and enable **Allow User Scripts**. In versions without that switch, enable **Developer mode** instead.
+3. Open [vrcwDownloader.user.js](https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js). Tampermonkey should display its installation screen.
+4. Confirm the userscript installation.
+5. If a download button shows **Allow .vrcw**, open the Tampermonkey settings, enable browser downloads, and add `vrcw`, `vrca`, and `vrcp` to **Whitelisted File Extensions**.
+6. Sign in to `vrchat.com` and reload the page.
 
 ## Language
 
@@ -101,6 +133,7 @@ If an avatar was uploaded by another account you own, first switch to the browse
 - **Not in inventory**: the item is no longer in the signed-in account's inventory.
 - **VRChat blocked VRCW / VRCA / VRCP**: the server requires a verified client or rejected the request with `403`.
 - **Allow .vrcp**: Tampermonkey does not accept that extension yet; add it to **Whitelisted File Extensions**.
+- **Some older versions could not be loaded**: select the message at the bottom of the version menu to try again.
 - **No bundles / No platform**: the API did not expose a compatible package.
 
 ## Privacy and permissions
@@ -111,28 +144,31 @@ The extension does not request or store passwords, authentication tokens, two-fa
 | --- | --- |
 | `downloads` | Save an authorized VRCW, VRCA, or VRCP package. |
 | `storage` | Temporarily track download status and progress. |
-| VRChat domain access | Read package metadata and download only from allowed official hosts. |
+| VRChat domain access | Read package metadata and file headers, and download only from allowed official hosts. |
 
 ## Project structure
 
 | File | Purpose |
 | --- | --- |
-| `manifest.json` | Manifest V3 extension configuration. |
-| `vrcwDownloader.user.js` | Asset detection, interface, ownership and inventory validation, and package selection. |
-| `background.js` | Native browser downloads and progress tracking with additional validation. |
-| `popup.html`, `popup.css`, `popup.js` | Extension status and quick links. |
-| `_locales/` | Translations of the popup and the extension description. Website controls are translated in `vrcwDownloader.user.js`. |
-| `tests/` | Permission, package-selection, inventory, localization, security, and public-surface tests. |
+| `vrcwDownloader.user.js` | Tampermonkey version, also used as the extensions' content script: asset detection, interface, ownership and inventory validation, and package selection. |
+| `chrome/`, `edge/`, `firefox/`, `opera/` | Ready-to-load extension for each browser. These folders are generated; do not edit them. |
+| `src/manifest.json` | Shared part of the extension manifests. |
+| `src/background.js` | Browser downloads, progress tracking, and requests outside the page, with additional validation. |
+| `src/popup.html`, `src/popup.css`, `src/popup.js` | Extension status and quick links. |
+| `src/_locales/` | Translations of the popup and the extension description. Website controls are translated in `vrcwDownloader.user.js`. |
+| `src/icons/` | Extension icons, drawn from `tools/icon.svg`. |
+| `tools/build.cjs` | Generates the browser folders and packages, including the settings that differ between browsers. |
+| `tests/` | Permission, package-selection, version-history, inventory, localization, packaging, security, and public-surface tests. |
 
 ## Development and testing
 
 Node.js 18 or newer is required. The project has no runtime dependencies or third-party packages to install.
 
-```powershell
-npm run verify
-```
-
-This command checks JavaScript syntax and runs the complete test suite with the built-in Node.js test runner.
+| Command | Purpose |
+| --- | --- |
+| `npm run build` | Update the four browser folders after a change to `src/` or `vrcwDownloader.user.js`. |
+| `npm run package` | Also write a `.zip` or `.xpi` package for each browser to `dist/`. |
+| `npm run verify` | Check JavaScript syntax and that the browser folders are up to date, then run all tests with the built-in Node.js test runner. |
 
 ## License
 

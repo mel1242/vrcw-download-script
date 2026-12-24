@@ -1,0 +1,23 @@
+{
+  "extensionDescription": {
+    "message": "在 VRChat 授予访问权限时，下载 VRCW 世界、本人上传的 VRCA 虚拟形象以及本人库存中的物品。"
+  },
+  "active": {
+    "message": "扩展已启用"
+  },
+  "intro": {
+    "message": "打开世界、你自己的虚拟形象或库存物品，仅下载 VRChat 允许当前账号访问的资源包。"
+  },
+  "openWorlds": {
+    "message": "打开世界"
+  },
+  "openAvatars": {
+    "message": "打开收藏的虚拟形象"
+  },
+  "openInventory": {
+    "message": "打开库存物品"
+  },
+  "version": {
+    "message": "版本"
+  }
+}

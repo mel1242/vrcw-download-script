@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      5.3.0
-// @description  Adds VRCW world, owner-authorized VRCA, and own-inventory VRCP download controls to VRChat. Compatible with Opera GX, Chromium browsers, and Tampermonkey.
+// @version      5.4.0
+// @description  Adds VRCW world, owner-authorized VRCA, and own-inventory VRCP download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、自分がアップロードしたVRCAアバター、所持しているVRCPアイテムのダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、本人上传的 VRCA 虚拟形象以及本人库存中 VRCP 物品的下载控件。
 // @description:ru     Добавляет на сайт VRChat кнопки скачивания миров VRCW, загруженных вами аватаров VRCA и предметов VRCP из вашего инвентаря.
@@ -20,13 +20,13 @@
 // @connect      vrchat.com
 // @connect      www.vrchat.com
 // @connect      api.vrchat.cloud
-// @connect      *.vrchat.cloud
+// @connect      vrchat.cloud
 // ==/UserScript==
 
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '5.3.0';
+    const SCRIPT_VERSION = '5.4.0';
     const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const STYLE_ID = 'vrcw-downloader-style';
@@ -92,6 +92,7 @@
     const CACHE_LIMIT = 120;
     const API_PAUSE_MS = 60 * 1000;
     const PRELOAD_CONCURRENCY = 2;
+    const HEADER_BYTES = 16;
     const PLATFORM_STORAGE_KEY = 'vrcwDownloader.preferredPlatform';
 
     // Stop an older copy if the script/extension is re-injected without a reload.
@@ -154,6 +155,10 @@
             generic: 'The download could not be completed. Open the console for details.',
             latest: 'Latest',
             versionColumns: ['Version', 'Size', 'Date'],
+            versionCount: count => `Versions: ${count}`,
+            searchingOlder: 'Searching for older versions…',
+            olderFailed: 'Some older versions could not be loaded. Click to retry.',
+            notEncrypted: 'Not encrypted',
             loading: 'Loading…',
             platformPicker: 'Choose platform',
             versionPicker: 'Choose version',
@@ -207,6 +212,10 @@
             generic: 'ダウンロードを完了できませんでした。詳しくはコンソールを確認してください。',
             latest: '最新',
             versionColumns: ['バージョン', 'サイズ', '日付'],
+            versionCount: count => `${count}件のバージョン`,
+            searchingOlder: '過去のバージョンを検索中…',
+            olderFailed: '一部の過去バージョンを読み込めませんでした。クリックで再試行します。',
+            notEncrypted: '暗号化なし',
             loading: '読み込み中…',
             platformPicker: 'プラットフォームを選択',
             versionPicker: 'バージョンを選択',
@@ -260,6 +269,10 @@
             generic: '下载未能完成，详情请查看控制台。',
             latest: '最新',
             versionColumns: ['版本', '大小', '日期'],
+            versionCount: count => `共 ${count} 个版本`,
+            searchingOlder: '正在查找旧版本…',
+            olderFailed: '部分旧版本加载失败，点击重试。',
+            notEncrypted: '未加密',
             loading: '正在加载…',
             platformPicker: '选择平台',
             versionPicker: '选择版本',
@@ -314,6 +327,10 @@
             generic: 'Не удалось завершить скачивание. Подробности см. в консоли.',
             latest: 'Последняя',
             versionColumns: ['Версия', 'Размер', 'Дата'],
+            versionCount: count => `Версий: ${count}`,
+            searchingOlder: 'Поиск старых версий…',
+            olderFailed: 'Не удалось загрузить часть старых версий. Нажмите, чтобы повторить.',
+            notEncrypted: 'Без шифрования',
             loading: 'Загрузка…',
             platformPicker: 'Выбрать платформу',
             versionPicker: 'Выбрать версию',
@@ -322,6 +339,7 @@
     });
     const UNKNOWN_VALUE = '—';
     const PENDING_VALUE = '…';
+    const UNLOCKED_MARK = '\u{1F513}\uFE0E';
 
     // The first of the browser's preferred languages that has a translation.
     function pickLocale(languages) {
@@ -487,7 +505,7 @@
             position: fixed;
             min-width: 145px;
             max-width: calc(100vw - 16px);
-            max-height: min(320px, calc(100vh - 16px));
+            max-height: min(480px, calc(100vh - 16px));
             overflow-y: auto;
             overscroll-behavior: contain;
             color: #fff;
@@ -523,7 +541,7 @@
         .vrcw-ver-head,
         .vrcw-ver-entry {
             display: grid;
-            grid-template-columns: minmax(104px, 1fr) 76px 96px;
+            grid-template-columns: minmax(112px, 1fr) 74px 92px 20px;
             gap: 12px;
             align-items: center;
             font-variant-numeric: tabular-nums;
@@ -539,6 +557,42 @@
         }
         .vrcw-ver-head > :nth-child(n+2),
         .vrcw-ver-entry > :nth-child(n+2) { text-align: right; }
+        .vrcw-ver-entry > :last-child {
+            color: #6ae3f9;
+            font-size: 18px;
+            line-height: 17px;
+        }
+        @media (max-width: 400px) {
+            .vrcw-ver-head,
+            .vrcw-ver-entry {
+                grid-template-columns: minmax(88px, 1fr) 64px 92px 18px;
+                gap: 6px;
+                padding-right: 8px;
+                padding-left: 8px;
+            }
+        }
+        .vrcw-ver-foot {
+            position: sticky;
+            bottom: 0;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 4px 12px;
+            box-sizing: border-box;
+            width: 100%;
+            padding: 7px 12px;
+            color: #9c9c9c;
+            background: #181b1f;
+            border-top: 1px solid #464646;
+            font-size: 12px;
+        }
+        button.vrcw-ver-foot {
+            border-width: 1px 0 0;
+            color: #ff9a9a;
+            font-family: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
         .vrcw-ver-tag {
             margin-left: 6px;
             padding: 1px 6px;
@@ -547,6 +601,7 @@
             border-radius: 999px;
             font-size: 11px;
         }
+        .vrcw-ver-tag.vrcw-ver-unity { color: #d0d0d0; background: #464646; }
         .vrcw-dl-btn:focus-visible,
         .vrcw-ver-trigger:focus-visible,
         .vrcw-ver-item:focus-visible,
@@ -564,18 +619,22 @@
     const packageCache = new Map();
     const fileCache = new Map();
     const versionCache = new Map();
+    const historyCache = new Map();
+    const encryptionCache = new Map();
     const currentUserCache = new Map();
 
     // Showing a size takes up to two requests per asset. Background loading is
     // therefore queued, and it stops for a while once VRChat answers with 429.
     // Requests the user starts by clicking never wait in this queue.
     const preloadQueue = new Map();
+    // Checks for the open version menu; these run before card preloads.
+    const menuQueue = new Map();
     let preloadsRunning = 0;
     let preloadTimer = null;
     let apiPausedUntil = 0;
 
-    function queuePreload(key, load) {
-        preloadQueue.set(key, load);
+    function queuePreload(key, load, queue = preloadQueue) {
+        queue.set(key, load);
         runPreloads();
     }
 
@@ -583,12 +642,13 @@
         clearTimeout(preloadTimer);
         const pause = apiPausedUntil - Date.now();
         if (pause > 0) {
-            if (preloadQueue.size) preloadTimer = setTimeout(runPreloads, pause);
+            if (menuQueue.size || preloadQueue.size) preloadTimer = setTimeout(runPreloads, pause);
             return;
         }
-        while (preloadsRunning < PRELOAD_CONCURRENCY && preloadQueue.size) {
-            const [key, load] = preloadQueue.entries().next().value;
-            preloadQueue.delete(key);
+        while (preloadsRunning < PRELOAD_CONCURRENCY && (menuQueue.size || preloadQueue.size)) {
+            const queue = menuQueue.size ? menuQueue : preloadQueue;
+            const [key, load] = queue.entries().next().value;
+            queue.delete(key);
             preloadsRunning++;
             Promise.resolve().then(load).catch(error => {
                 console.debug('[VRChat Assets] Preload failed:', error);
@@ -694,13 +754,48 @@
         });
     }
 
+    function askExtension(message) {
+        const runtime = extensionRuntime();
+        if (!runtime) return Promise.reject(new VrcwError('network', 'No extension context'));
+        return new Promise((resolve, reject) => {
+            const fail = reason => reject(new VrcwError('network', 'Extension request failed', {
+                details: reason,
+            }));
+            try {
+                runtime.sendMessage(message, response => {
+                    const runtimeError = globalThis.chrome?.runtime?.lastError;
+                    if (runtimeError || !response?.ok) fail(runtimeError || response?.error);
+                    else resolve(response);
+                });
+            } catch (error) {
+                fail(error);
+            }
+        });
+    }
+
+    async function requestJsonWithExtension(url) {
+        const { status, data } = await askExtension({ type: 'VRCHAT_API_GET', url });
+        if (status < 200 || status >= 300) {
+            throw new VrcwError('http', `VRChat API returned HTTP ${status}`, { status });
+        }
+        return data;
+    }
+
+    // Content blockers act on requests made by the page. When one of those
+    // fails without an answer from VRChat, repeat it outside the page.
     async function requestJson(url) {
         try {
-            return await requestJsonNative(url);
+            try {
+                return await requestJsonNative(url);
+            } catch (error) {
+                if (!['network', 'timeout'].includes(error?.code)) throw error;
+                if (gmRequestFunction()) return await requestJsonWithGM(url);
+                if (extensionRuntime()) return await requestJsonWithExtension(url);
+                throw error;
+            }
         } catch (error) {
             if (error?.status === 429) apiPausedUntil = Date.now() + API_PAUSE_MS;
-            if (!['network', 'timeout'].includes(error?.code) || !gmRequestFunction()) throw error;
-            return requestJsonWithGM(url);
+            throw error;
         }
     }
 
@@ -961,6 +1056,7 @@
             variantSuffix: pathVariant ? `/variant/${pathVariant}` : '',
             assetVersion: Number(pkg.assetVersion || 0),
             createdAt: pkg.created_at || null,
+            unityVersion: String(pkg.unityVersion || ''),
         };
     }
 
@@ -1004,14 +1100,13 @@
         return versionValues(entry).join(VALUE_SEPARATOR);
     }
 
-    function selectCanonicalPackage(packages, platform) {
+    // Every usable package of a platform; the first one is the current version.
+    function rankPackages(packages, platform) {
         const requestedPlatform = normalizePlatformId(platform);
         const candidates = packages
             .filter(pkg => normalizePlatformId(pkg?.platform) === requestedPlatform)
             .map(parsePackageAsset)
             .filter(Boolean);
-        if (!candidates.length) return null;
-
         const knownCandidates = candidates.filter(candidate =>
             ['standard', 'security'].includes(candidate.variant));
         const eligible = knownCandidates.length ? knownCandidates : candidates;
@@ -1025,7 +1120,15 @@
             right.assetVersion - left.assetVersion ||
             variantPriority(left.variant) - variantPriority(right.variant) ||
             right.version - left.version);
-        return eligible[0];
+        return eligible;
+    }
+
+    function selectCanonicalPackage(packages, platform) {
+        return rankPackages(packages, platform)[0] || null;
+    }
+
+    function versionKey(entry) {
+        return `${entry.fileId}:${entry.version}`;
     }
 
     function readFileVersions(data, fileId) {
@@ -1136,6 +1239,7 @@
                 variant: canonical.variant,
                 sizeBytes: null,
                 createdAt: canonical.createdAt,
+                unityVersion: canonical.unityVersion,
                 verified: true,
                 source: asset.spec.source,
             },
@@ -1165,13 +1269,15 @@
                 }
             }
 
-            if (!canonical.variantSuffix) {
-                for (const entry of verifiedVersions) {
-                    versions.set(entry.version, {
-                        ...entry,
-                        variant: canonical.variant,
-                    });
-                }
+            for (const entry of verifiedVersions) {
+                // A variant package exists only for the current version. Keep
+                // it, and add the older versions that the file itself lists.
+                if (canonical.variantSuffix && entry.version >= canonical.version) continue;
+                versions.set(entry.version, {
+                    ...entry,
+                    variant: canonical.variantSuffix ? 'standard' : canonical.variant,
+                    unityVersion: canonical.unityVersion,
+                });
             }
         } catch (error) {
             if (error?.code === 'wrong_file_type') throw error;
@@ -1193,6 +1299,116 @@
     function getVersions(asset, platform) {
         return memoized(versionCache, `${assetKey(asset)}:${platform}`, () =>
             loadVersions(asset, platform));
+    }
+
+    // An upload made with another Unity version is a separate file with its own
+    // history, so older versions are often spread over several files.
+    async function loadHistory(asset, platform) {
+        const versions = await getVersions(asset, platform);
+        const found = new Map(versions.map(entry => [versionKey(entry), entry]));
+        const others = new Map();
+        for (const pkg of rankPackages(await getPackages(asset), platform)) {
+            if (pkg.fileId === versions[0].fileId) continue;
+            if (!others.has(pkg.fileId)) others.set(pkg.fileId, []);
+            others.get(pkg.fileId).push(pkg);
+        }
+
+        let complete = true;
+        for (const [fileId, packages] of others) {
+            const { unityVersion } = packages[0];
+            try {
+                const metadata = await getFileMetadata(fileId);
+                validateFileType(asset, metadata);
+                for (const entry of readFileVersions(metadata, fileId)) {
+                    found.set(versionKey(entry), { ...entry, variant: 'standard', unityVersion });
+                }
+            } catch (error) {
+                console.debug('[VRChat Assets] Older file unavailable:', error);
+                if (error?.code === 'wrong_file_type') continue;
+                complete = false;
+                for (const pkg of packages) {
+                    found.set(versionKey(pkg), { ...pkg, sizeBytes: null, source: 'package' });
+                }
+            }
+        }
+
+        const [latest, ...older] = found.values();
+        const time = entry => Date.parse(entry.createdAt || '') || 0;
+        older.sort((left, right) => time(right) - time(left) || right.version - left.version);
+        return { versions: [latest, ...older], complete };
+    }
+
+    function getHistory(asset, platform) {
+        const key = `${assetKey(asset)}:${platform}`;
+        return memoized(historyCache, key, async () => {
+            const history = await loadHistory(asset, platform);
+            // Do not remember a partial result, so that a retry asks again.
+            if (!history.complete) historyCache.delete(key);
+            return history;
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Encryption: read the first bytes of a file, never the file itself
+    // ------------------------------------------------------------------
+
+    function readHeaderWithGM(url) {
+        const request = gmRequestFunction();
+        return new Promise((resolve, reject) => {
+            const fail = reason => reject(new VrcwError('network', 'File header unavailable', {
+                details: reason,
+            }));
+            const handle = request({
+                method: 'GET',
+                url,
+                headers: { Range: `bytes=0-${HEADER_BYTES - 1}` },
+                responseType: 'arraybuffer',
+                timeout: API_TIMEOUT_MS,
+                anonymous: false,
+                withCredentials: true,
+                onprogress(progress) {
+                    // The server ignored the range: stop instead of loading it all.
+                    if (Number(progress?.loaded) > 65536) {
+                        handle?.abort?.();
+                        fail('range ignored');
+                    }
+                },
+                onload(response) {
+                    if (![200, 206].includes(Number(response.status)) || !response.response) {
+                        fail(response.status);
+                        return;
+                    }
+                    const bytes = new Uint8Array(response.response).subarray(0, HEADER_BYTES);
+                    resolve(String.fromCharCode(...bytes));
+                },
+                ontimeout: fail,
+                onerror: fail,
+            });
+        });
+    }
+
+    async function readFileHeader(url) {
+        if (gmRequestFunction()) return readHeaderWithGM(url);
+        return (await askExtension({ type: 'VRCHAT_ASSET_HEADER', url })).header;
+    }
+
+    function isPlainBundle(header) {
+        return /^Unity(?:FS|Web|Raw|Archive)\0/.test(header);
+    }
+
+    // true: standard Unity bundle, false: anything else, null: not readable.
+    async function isUnencrypted(entry) {
+        const url = validateDownloadUrl(entry.url);
+        if (encryptionCache.has(url)) return encryptionCache.get(url);
+        try {
+            const result = isPlainBundle(await readFileHeader(url));
+            encryptionCache.set(url, result);
+            return result;
+        } catch (error) {
+            console.debug('[VRChat Assets] Encryption check skipped:', error);
+            if (/\b429$/.test(String(error?.details))) apiPausedUntil = Date.now() + API_PAUSE_MS;
+            return null;
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1385,7 +1601,7 @@
             const requestId = extensionRequestId();
             let settled = false;
             const timeout = setTimeout(() => {
-                finish(reject, new VrcwError('timeout', 'Opera download status timed out'));
+                finish(reject, new VrcwError('timeout', 'Extension download status timed out'));
             }, 4 * 60 * 60 * 1000);
 
             function cleanup() {
@@ -1413,7 +1629,7 @@
                     return;
                 }
                 if (message.state === 'complete') {
-                    finish(resolve, { state: 'complete', method: 'opera-extension' });
+                    finish(resolve, { state: 'complete', method: 'extension' });
                     return;
                 }
                 if (message.state === 'interrupted') {
@@ -1570,9 +1786,23 @@
             else preloadQueue.delete(target);
         }
     }, { rootMargin: '200px 0px' });
-    const DOWNLOAD_ICON =
-        '<svg class="vrcw-icon" viewBox="0 0 16 16" aria-hidden="true">' +
-        '<path d="M7 1h2v7.6l2.8-2.8 1.4 1.4L8 12.4 2.8 7.2l1.4-1.4L7 8.6V1zM2 13h12v2H2v-2z"/></svg>';
+    function makeDownloadIcon() {
+        const namespace = 'http://www.w3.org/2000/svg';
+        const icon = document.createElementNS(namespace, 'svg');
+        icon.setAttribute('class', 'vrcw-icon');
+        icon.setAttribute('viewBox', '0 0 16 16');
+        icon.setAttribute('aria-hidden', 'true');
+        const shape = document.createElementNS(namespace, 'path');
+        shape.setAttribute('d', 'M7 1h2v7.6l2.8-2.8 1.4 1.4L8 12.4 2.8 7.2l1.4-1.4L7 8.6V1zM2 13h12v2H2v-2z');
+        icon.appendChild(shape);
+        return icon;
+    }
+
+    function makeLabel() {
+        const label = document.createElement('span');
+        label.className = 'vrcw-lbl';
+        return label;
+    }
 
     function readPreferredPlatform() {
         try {
@@ -1617,7 +1847,8 @@
         row.addEventListener('pointerdown', stopPropagation);
         row.addEventListener('keydown', stopPropagation);
 
-        let selected = 'latest';
+        // null follows the newest version; otherwise the chosen version entry.
+        let selected = null;
         let platform = readPreferredPlatform();
         const versionsByPlatform = new Map();
         const pickerTriggers = [];
@@ -1634,9 +1865,10 @@
             return cached.list;
         }
 
-        function storeLocalVersions(platformId, list) {
+        function storeLocalVersions(platformId, list, hasHistory = false) {
             versionsByPlatform.set(platformId, {
                 list,
+                hasHistory,
                 expiresAt: Date.now() + CACHE_TTL_MS,
             });
         }
@@ -1652,9 +1884,7 @@
         return row;
 
         function selectedEntry(list) {
-            return selected === 'latest'
-                ? list[0]
-                : list.find(entry => String(entry.version) === selected) || list[0];
+            return selected || list[0];
         }
 
         function preloadKey() {
@@ -1669,11 +1899,11 @@
         // Newest version: "Latest 76.3 MB". Any other: "v9 · 66.4 MB · 2025-04-27".
         function refreshVersionTrigger() {
             const list = readLocalVersions(platform);
-            const entry = list ? selectedEntry(list) : null;
+            const entry = selected || list?.[0] || null;
             const failure = entry ? null : recentPreloadFailure();
             const description = entry ? describeVersion(entry) : failure?.message || text.loading;
 
-            if (!entry || entry === list[0]) {
+            if (!selected) {
                 const size = entry
                     ? formatFileSize(entry.sizeBytes) || UNKNOWN_VALUE
                     : failure ? UNKNOWN_VALUE : PENDING_VALUE;
@@ -1729,9 +1959,10 @@
             button.className = 'vrcw-dl-btn';
             button.title = text.downloadTitle(platformLabel(platform), asset.spec.extension);
             button.setAttribute('aria-label', button.title);
-            button.innerHTML = `${DOWNLOAD_ICON}<span class="vrcw-lbl" aria-live="polite"></span>`;
-            const label = button.querySelector('.vrcw-lbl');
+            const label = makeLabel();
+            label.setAttribute('aria-live', 'polite');
             label.textContent = idle;
+            button.append(makeDownloadIcon(), label);
             let statusTimer = null;
 
             function clearStatusTimer() {
@@ -1856,7 +2087,7 @@
             const trigger = document.createElement('button');
             trigger.type = 'button';
             trigger.className = 'vrcw-ver-trigger';
-            trigger.innerHTML = '<span class="vrcw-lbl"></span>';
+            trigger.appendChild(makeLabel());
             setTriggerLabel(trigger, [triggerText]);
             trigger.setAttribute('aria-label', ariaLabel);
             trigger.setAttribute('aria-haspopup', 'menu');
@@ -1907,6 +2138,7 @@
                 if (!menu) return;
                 menu.remove();
                 menu = null;
+                menuQueue.clear();
                 trigger.setAttribute('aria-expanded', 'false');
                 trigger.removeAttribute('aria-controls');
                 document.removeEventListener('click', closeOnOutside, true);
@@ -2013,7 +2245,7 @@
                             swallow(event);
                             if (option.id !== platform) {
                                 platform = option.id;
-                                selected = 'latest';
+                                selected = null;
                                 loadGeneration++;
                                 savePreferredPlatform(platform);
                                 setTriggerLabel(trigger, [option.label]);
@@ -2032,17 +2264,15 @@
         }
 
         function makeVersionPicker() {
+            let encryptionChecks = null;
             const { picker, trigger } = makeDropdown({
                 triggerText: text.latest,
                 ariaLabel: text.versionPicker,
                 buildItems(menu, helpers) {
                     const cached = readLocalVersions(platform);
-                    if (cached) {
-                        render(cached, menu, helpers);
-                    } else {
-                        helpers.showMessage(text.loading);
-                        load(menu, helpers);
-                    }
+                    if (cached) render(cached, menu, helpers);
+                    else helpers.showMessage(text.loading);
+                    if (!versionsByPlatform.get(platform)?.hasHistory) load(menu, helpers);
                 },
             });
             versionTrigger = trigger;
@@ -2059,67 +2289,154 @@
                 return line;
             }
 
-            function render(list, menu, { reposition, close }) {
+            function makeTag(label, className = '') {
+                const tag = document.createElement('span');
+                tag.className = `vrcw-ver-tag ${className}`.trim();
+                tag.textContent = label;
+                return tag;
+            }
+
+            function describeItem(item, entry, isLatest, unlocked) {
+                const description = [
+                    describeVersion(entry) + (isLatest ? ` (${text.latest})` : ''),
+                    entry.unityVersion && `Unity ${entry.unityVersion}`,
+                    unlocked && text.notEncrypted,
+                ].filter(Boolean).join(VALUE_SEPARATOR);
+                item.title = description;
+                item.setAttribute('aria-label', description);
+            }
+
+            // Only rows that are scrolled into view are checked.
+            function watchEncryption(menu) {
+                encryptionChecks?.disconnect();
+                menuQueue.clear();
+                const checks = new Map();
+                encryptionChecks = new IntersectionObserver(rows => {
+                    for (const { target, isIntersecting } of rows) {
+                        if (!isIntersecting) {
+                            menuQueue.delete(target);
+                            continue;
+                        }
+                        queuePreload(target, async () => {
+                            if (!target.isConnected) return;
+                            encryptionChecks.unobserve(target);
+                            await checks.get(target)();
+                        }, menuQueue);
+                    }
+                }, { root: menu });
+                return (item, check) => {
+                    checks.set(item, check);
+                    encryptionChecks.observe(item);
+                };
+            }
+
+            function render(list, menu, { reposition, close }, retry = null) {
+                // The list is drawn again once older versions arrive: keep the
+                // reader's scroll position and keyboard focus.
+                const { scrollTop } = menu;
+                const focusedKey = menu.contains(document.activeElement)
+                    ? document.activeElement.dataset.key
+                    : null;
                 menu.textContent = '';
-                const head = makeCells('vrcw-ver-head', text.versionColumns);
+                const head = makeCells('vrcw-ver-head', [...text.versionColumns, '']);
                 head.setAttribute('aria-hidden', 'true');
                 menu.appendChild(head);
 
-                const active = selectedEntry(list);
+                const watch = watchEncryption(menu);
+                const activeKey = versionKey(selectedEntry(list));
                 list.forEach((entry, index) => {
                     const isLatest = index === 0;
-                    const isActive = entry === active;
+                    const isActive = versionKey(entry) === activeKey;
                     const item = makeCells('vrcw-ver-item vrcw-ver-entry', [
                         `v${entry.version}`,
                         formatFileSize(entry.sizeBytes) || UNKNOWN_VALUE,
                         formatVersionDate(entry.createdAt) || UNKNOWN_VALUE,
+                        '',
                     ]);
                     item.type = 'button';
+                    item.dataset.key = versionKey(entry);
                     item.classList.toggle('active', isActive);
-                    if (isLatest) {
-                        const tag = document.createElement('span');
-                        tag.className = 'vrcw-ver-tag';
-                        tag.textContent = text.latest;
-                        item.firstChild.appendChild(tag);
+                    if (isLatest) item.firstChild.appendChild(makeTag(text.latest));
+                    else if (entry.fileId !== list[0].fileId && entry.unityVersion) {
+                        // Numbering restarts in another file; its Unity version
+                        // tells two entries with the same number apart.
+                        const unity = `Unity ${entry.unityVersion.split('.')[0]}`;
+                        item.firstChild.appendChild(makeTag(unity, 'vrcw-ver-unity'));
                     }
                     item.setAttribute('role', 'menuitemradio');
                     item.setAttribute('aria-checked', String(isActive));
-                    item.setAttribute(
-                        'aria-label',
-                        describeVersion(entry) + (isLatest ? ` (${text.latest})` : ''),
-                    );
+                    describeItem(item, entry, isLatest, false);
+                    watch(item, async () => {
+                        if (await isUnencrypted(entry) !== true) return;
+                        item.lastChild.textContent = UNLOCKED_MARK;
+                        describeItem(item, entry, isLatest, true);
+                    });
                     item.addEventListener('click', event => {
                         swallow(event);
-                        // "latest" keeps following new uploads after a refresh.
-                        selected = isLatest ? 'latest' : String(entry.version);
+                        // Choosing the newest keeps following new uploads.
+                        selected = isLatest ? null : entry;
                         refreshVersionTrigger();
                         close(true);
                     });
                     menu.appendChild(item);
                 });
+
+                menu.appendChild(makeFooter(list, retry));
+                menu.scrollTop = scrollTop;
+                if (focusedKey) {
+                    [...menu.querySelectorAll('.vrcw-ver-entry')]
+                        .find(item => item.dataset.key === focusedKey)?.focus({ preventScroll: true });
+                }
                 reposition();
+            }
+
+            function makeFooter(list, retry) {
+                const foot = document.createElement(retry ? 'button' : 'div');
+                foot.className = 'vrcw-ver-foot';
+                if (retry) {
+                    foot.type = 'button';
+                    foot.textContent = text.olderFailed;
+                    foot.addEventListener('click', event => {
+                        swallow(event);
+                        retry();
+                    });
+                    return foot;
+                }
+                const status = document.createElement('span');
+                status.setAttribute('role', 'status');
+                status.textContent = versionsByPlatform.get(platform)?.hasHistory
+                    ? text.versionCount(list.length)
+                    : text.searchingOlder;
+                const legend = document.createElement('span');
+                legend.textContent = `${UNLOCKED_MARK} ${text.notEncrypted}`;
+                foot.append(status, legend);
+                return foot;
             }
 
             async function load(menu, helpers) {
                 const requestedPlatform = platform;
                 const generation = ++loadGeneration;
+                const isStale = () => generation !== loadGeneration ||
+                    requestedPlatform !== platform ||
+                    !menu.isConnected;
                 try {
-                    const list = await getVersions(asset, requestedPlatform);
-                    if (
-                        generation !== loadGeneration ||
-                        requestedPlatform !== platform ||
-                        !menu.isConnected
-                    ) return;
-                    storeLocalVersions(requestedPlatform, list);
-                    refreshVersionTrigger();
-                    render(list, menu, helpers);
+                    if (!readLocalVersions(requestedPlatform)) {
+                        const list = await getVersions(asset, requestedPlatform);
+                        if (isStale()) return;
+                        storeLocalVersions(requestedPlatform, list);
+                        refreshVersionTrigger();
+                        render(list, menu, helpers);
+                    }
+                    const { versions, complete } = await getHistory(asset, requestedPlatform);
+                    if (isStale()) return;
+                    storeLocalVersions(requestedPlatform, versions, complete);
+                    render(versions, menu, helpers, complete ? null : () => {
+                        render(versions, menu, helpers);
+                        load(menu, helpers);
+                    });
                 } catch (error) {
                     logControlError(error);
-                    if (
-                        generation !== loadGeneration ||
-                        requestedPlatform !== platform ||
-                        !menu.isConnected
-                    ) return;
+                    if (isStale()) return;
                     const message = humanError(error);
                     helpers.showMessage(message.full, true, () => {
                         versionsByPlatform.delete(requestedPlatform);
@@ -2516,6 +2833,7 @@
         activeMenuCloser?.(false);
         cardVisibility.disconnect();
         preloadQueue.clear();
+        menuQueue.clear();
         clearTimeout(preloadTimer);
         if (refreshTimer) clearTimeout(refreshTimer);
         clearInterval(locationTimer);

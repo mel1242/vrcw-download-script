@@ -1,0 +1,23 @@
+{
+  "extensionDescription": {
+    "message": "VRChatがアクセスを許可したVRCWワールド、自分がアップロードしたVRCAアバター、所持しているアイテムをダウンロードします。"
+  },
+  "active": {
+    "message": "拡張機能は有効です"
+  },
+  "intro": {
+    "message": "ワールド、自分のアバター、インベントリのアイテムを開き、VRChatが許可したパッケージだけをダウンロードできます。"
+  },
+  "openWorlds": {
+    "message": "ワールドを開く"
+  },
+  "openAvatars": {
+    "message": "お気に入りアバターを開く"
+  },
+  "openInventory": {
+    "message": "インベントリのアイテムを開く"
+  },
+  "version": {
+    "message": "バージョン"
+  }
+}

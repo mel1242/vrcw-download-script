@@ -6,14 +6,19 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'background.js'), 'utf8');
 
-function harness() {
+function harness({ fetch, origin = 'chrome-extension://test/' } = {}) {
     let messageListener;
     const downloads = [];
     const context = {
+        AbortController,
+        AbortSignal,
         URL,
+        clearTimeout,
         console,
+        fetch,
+        setTimeout,
         chrome: {
             downloads: {
                 download(options, callback) {
@@ -23,6 +28,7 @@ function harness() {
                 onChanged: { addListener() {} },
             },
             runtime: {
+                getURL(file) { return origin + file; },
                 lastError: null,
                 onMessage: { addListener(listener) { messageListener = listener; } },
             },
@@ -34,12 +40,13 @@ function harness() {
     return { downloads, messageListener };
 }
 
-function request(listener, message) {
+function request(listener, message, sender = {}) {
     return new Promise(resolve => {
         const keepAlive = listener(message, {
             url: 'https://vrchat.com/home/avatar/avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
             tab: { id: 9 },
             frameId: 0,
+            ...sender,
         }, resolve);
         if (keepAlive === false) queueMicrotask(() => resolve(undefined));
     });
@@ -94,4 +101,84 @@ test('accepts an inventory item only with its own VRCP filename', async () => {
         assert.equal((await request(messageListener, { ...message, ...change })).ok, false);
     }
     assert.equal(downloads.length, 1);
+});
+
+const fileUrl = 'https://vrchat.com/api/1/file/file_11111111-2222-3333-4444-555555555555/7/file';
+const uuid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+
+test('repeats only the read-only API requests that the controls need', async () => {
+    const requested = [];
+    const { messageListener } = harness({
+        async fetch(url, options) {
+            requested.push([url, options.credentials, options.method]);
+            return { ok: true, status: 200, async json() { return { id: 'answer' }; } };
+        },
+    });
+    const get = (url, sender) => request(messageListener, { type: 'VRCHAT_API_GET', url }, sender);
+    const base = 'https://vrchat.com/api/1/';
+    const allowed = [
+        'auth/user', `worlds/wrld_${uuid}`, `worlds/wrld_${uuid}/files`, `avatars/avtr_${uuid}`,
+        `props/prop_${uuid}`, `file/file_${uuid}`, `analysis/file_${uuid}/12/security`,
+        'inventory?n=100&offset=0&types=prop&archived=false', 'inventory/global', `inventory/inv_${uuid}`,
+    ];
+    for (const path of allowed) {
+        const response = await get(base + path);
+        assert.equal(response.ok, true, path);
+        assert.equal(response.data.id, 'answer');
+    }
+    assert.deepEqual(requested.map(([url]) => url), allowed.map(path => base + path));
+    assert.ok(requested.every(([, credentials, method]) => credentials === 'include' && !method));
+
+    for (const url of [
+        `${base}auth/user/friends`, `${base}auth`, `${base}users/usr_${uuid}`, `${base}file/file_${uuid}/7/file`,
+        'https://example.com/api/1/auth/user', 'http://vrchat.com/api/1/auth/user', 'not a url', undefined,
+    ]) assert.equal((await get(url)).ok, false, String(url));
+    assert.equal((await get(`${base}auth/user`, { url: 'https://example.com/' })).ok, false);
+    assert.equal(requested.length, allowed.length);
+});
+
+test('reads only the first bytes of a file and then drops the connection', async () => {
+    let signal;
+    let range;
+    let reads = 0;
+    const { messageListener } = harness({
+        async fetch(url, options) {
+            signal = options.signal;
+            range = options.headers.Range;
+            const read = async () => {
+                reads++;
+                return { done: false, value: new Uint8Array(4096).fill(65) };
+            };
+            return { ok: true, status: 200, body: { getReader: () => ({ read }) } };
+        },
+    });
+    const response = await request(messageListener, { type: 'VRCHAT_ASSET_HEADER', url: fileUrl });
+    assert.equal(response.header, 'A'.repeat(16));
+    assert.equal(range, 'bytes=0-15');
+    assert.equal(reads, 1);
+    assert.equal(signal.aborted, true);
+
+    const foreign = await request(messageListener, {
+        type: 'VRCHAT_ASSET_HEADER',
+        url: fileUrl.replace('vrchat.com', 'example.com'),
+    });
+    assert.equal(foreign.ok, false);
+});
+
+test('uses the private session only where the browser supports the option', async () => {
+    const message = {
+        type: 'VRCHAT_ASSET_DOWNLOAD',
+        url: fileUrl,
+        filename: 'VRChat_Avatar_aaaaaaaa_PC_v7.vrca',
+        requestId: 'request_private',
+        assetKind: 'avatar',
+        entityId: `avtr_${uuid}`,
+    };
+    const sender = { tab: { id: 9, incognito: true } };
+    const firefox = harness({ origin: 'moz-extension://test/' });
+    await request(firefox.messageListener, message, sender);
+    assert.equal(firefox.downloads[0].incognito, true);
+    const chromium = harness();
+    await request(chromium.messageListener, message, sender);
+    assert.equal('incognito' in chromium.downloads[0], false);
 });

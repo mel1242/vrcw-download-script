@@ -109,23 +109,23 @@ test('shows errors in the browser language with the matching asset name', () => 
 });
 
 test('extension popup and description are translated consistently', () => {
-    const manifest = JSON.parse(read('manifest.json'));
+    const manifest = JSON.parse(read('src/manifest.json'));
     assert.equal(manifest.default_locale, 'en');
-    assert.deepEqual(fs.readdirSync(path.join(root, '_locales')).sort(), [...localeFolders].sort());
+    assert.deepEqual(fs.readdirSync(path.join(root, 'src', '_locales')).sort(), [...localeFolders].sort());
 
-    const english = JSON.parse(read('_locales/en/messages.json'));
-    const popupHtml = read('popup.html');
+    const english = JSON.parse(read('src/_locales/en/messages.json'));
+    const popupHtml = read('src/popup.html');
     const popupKeys = [...popupHtml.matchAll(/data-i18n="([^"]+)">([^<]+)</g)];
     assert.equal(popupKeys.length, 6);
     for (const [, key, content] of popupKeys) assert.equal(content, english[key].message);
 
     for (const folder of localeFolders) {
-        const messages = JSON.parse(read(`_locales/${folder}/messages.json`));
+        const messages = JSON.parse(read(`src/_locales/${folder}/messages.json`));
         assert.deepEqual(Object.keys(messages), Object.keys(english), folder);
         for (const [key, { message }] of Object.entries(messages)) assert.ok(message.trim(), `${folder}.${key}`);
         // Browser stores and Chromium limit the description to 132 characters.
         assert.ok(messages.extensionDescription.message.length <= 132, folder);
-        assert.match(read('popup.js'), new RegExp(`'${folder}'`));
+        assert.match(read('src/popup.js'), new RegExp(`'${folder}'`));
     }
 });
 

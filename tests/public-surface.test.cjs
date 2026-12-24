@@ -7,19 +7,20 @@ const test = require('node:test');
 
 const root = path.join(__dirname, '..');
 const read = relativePath => fs.readFileSync(path.join(root, relativePath), 'utf8');
-const manifest = JSON.parse(read('manifest.json'));
+const { buildFiles } = require('../tools/build.cjs');
+const manifest = JSON.parse(buildFiles('chrome').get('manifest.json'));
 const packageJson = JSON.parse(read('package.json'));
 const userscript = read('vrcwDownloader.user.js');
-const popupHtml = read('popup.html');
-const popupJs = read('popup.js');
-const englishMessages = JSON.parse(read(path.join('_locales', 'en', 'messages.json')));
+const popupHtml = read('src/popup.html');
+const popupJs = read('src/popup.js');
+const englishMessages = JSON.parse(read(path.join('src', '_locales', 'en', 'messages.json')));
 const repositoryUrl = 'https://github.com/maikyes/vrchat-authorized-asset-downloader';
 
 test('public versions stay synchronized', () => {
     const metadataVersion = userscript.match(/^\/\/ @version\s+(\S+)/m)?.[1];
     const runtimeVersion = userscript.match(/const SCRIPT_VERSION = '([^']+)'/)?.[1];
 
-    assert.equal(manifest.version, '5.3.0');
+    assert.equal(manifest.version, '5.4.0');
     assert.equal(packageJson.version, manifest.version);
     assert.equal(metadataVersion, manifest.version);
     assert.equal(runtimeVersion, manifest.version);
@@ -69,14 +70,16 @@ test('cache conversion and local identifying artifacts are absent', () => {
 
     const allText = [
         read('README.md'),
-        read('background.js'),
+        read(path.join('src', 'background.js')),
         popupHtml,
         popupJs,
         userscript,
         read(path.join('tests', 'background-validation.test.cjs')),
         read(path.join('tests', 'inventory.test.cjs')),
         read(path.join('tests', 'localization.test.cjs')),
-        ...['en', 'ja', 'zh_CN', 'ru'].map(folder => read(path.join('_locales', folder, 'messages.json'))),
+        read(path.join('tests', 'packages.test.cjs')),
+        read(path.join('tests', 'version-history.test.cjs')),
+        ...['en', 'ja', 'zh_CN', 'ru'].map(folder => read(path.join('src', '_locales', folder, 'messages.json'))),
         read(path.join('tests', 'package-selection.test.cjs')),
     ].join('\n');
     assert.doesNotMatch(allText, /KendroVR|097a3082-fb16-411d-88e7-71a5f65b3479|C:\\Users\\maiko|MaikyKeys/i);
