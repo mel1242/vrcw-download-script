@@ -1,0 +1,62 @@
+{
+  "extensionDescription": {
+    "message": "VRChatがアクセスを許可したVRCWワールド、VRCAアバター、所持しているアイテムをダウンロードします。"
+  },
+  "active": {
+    "message": "拡張機能は有効です"
+  },
+  "intro": {
+    "message": "ワールド、アバター、インベントリのアイテムを開き、VRChatが許可したパッケージだけをダウンロードできます。"
+  },
+  "openWorlds": {
+    "message": "ワールドを開く"
+  },
+  "openAvatars": {
+    "message": "お気に入りアバターを開く"
+  },
+  "openInventory": {
+    "message": "インベントリのアイテムを開く"
+  },
+  "version": {
+    "message": "バージョン"
+  },
+  "updateTitle": {
+    "message": "拡張機能を更新"
+  },
+  "updateVersions": {
+    "message": "バージョン{next}があります。現在のバージョンは{current}です。"
+  },
+  "updateHint": {
+    "message": "ブラウザの拡張機能ページで読み込んだフォルダー（通常は「{folder}」）を選び、変更を許可してください。フォルダー内のファイルをGitHubの最新版に置き換えます。フォルダーは次回のために記憶されます。"
+  },
+  "updateHintSaved": {
+    "message": "拡張機能のフォルダーへの変更を許可してください。フォルダー内のファイルをGitHubの最新版に置き換えます。"
+  },
+  "updateChooseButton": {
+    "message": "フォルダーを選んで更新"
+  },
+  "updateButton": {
+    "message": "今すぐ更新"
+  },
+  "updateLoading": {
+    "message": "ダウンロード中…"
+  },
+  "updateDone": {
+    "message": "更新しました。拡張機能を再起動します。"
+  },
+  "updateWaiting": {
+    "message": "更新しました。実行中のダウンロードが終わると、拡張機能を再起動します。"
+  },
+  "updateCurrent": {
+    "message": "すでに最新版です。"
+  },
+  "updateDenied": {
+    "message": "フォルダーの変更が許可されませんでした。何も変更していません。"
+  },
+  "updateWrongFolder": {
+    "message": "拡張機能を読み込んだフォルダーではありません。拡張機能ページで読み込んだ、manifest.jsonが入っている「{folder}」フォルダーを選んでください。"
+  },
+  "updateFailed": {
+    "message": "更新できませんでした。時間をおいてもう一度お試しください。（{reason}）"
+  }
+}

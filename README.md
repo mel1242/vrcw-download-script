@@ -16,6 +16,7 @@ A VRChat account and one of these browsers:
 | Microsoft Edge | 150 or newer | `edge` |
 | Opera, Opera GX | 134 or newer | `opera` |
 | Firefox | 150 or newer | `firefox` |
+| Thorium, Brave, Vivaldi, and other Chromium-based browsers | Chromium 150 or newer | `chrome`, or `mv2` for [Manifest V2](docs/guide.md#manifest-v2) |
 
 ## Install
 

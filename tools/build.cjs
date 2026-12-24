@@ -3,17 +3,21 @@
 // Builds one ready-to-load extension folder per browser from src/, the icons of
 // that browser, and the Tampermonkey userscript in the repository root.
 //
-//   node tools/build.cjs            write chrome/, edge/, firefox/, and opera/
+//   node tools/build.cjs            write chrome/, edge/, firefox/, opera/, and mv2/
 //   node tools/build.cjs --check    fail if a folder is out of date
-//   node tools/build.cjs --package  also write store-ready archives to dist/
+//   node tools/build.cjs --package  also write the packages to dist/
 
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } = require('node:crypto');
 
 const root = path.join(__dirname, '..');
 const sourceDir = path.join(root, 'src');
+const compatibilityDir = path.join(root, 'src-mv2');
 const iconDir = path.join(root, 'icons');
+// Identifies the Opera package. Git ignores it; whoever has it can sign as us.
+const signingKeyFile = path.join(root, 'secrets', 'opera.pem');
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
 // Oldest supported browsers. Opera numbers its versions differently: Opera and
@@ -24,7 +28,16 @@ const BROWSERS = {
     chrome: { archive: 'zip', manifest: { ...serviceWorker, minimum_chrome_version: MINIMUM.chromium } },
     edge: { archive: 'zip', manifest: { ...serviceWorker, minimum_chrome_version: MINIMUM.chromium } },
     // One package serves both Opera and Opera GX.
-    opera: { archive: 'zip', manifest: { ...serviceWorker, minimum_opera_version: MINIMUM.opera } },
+    opera: { archive: 'nex', manifest: { ...serviceWorker, minimum_opera_version: MINIMUM.opera } },
+    // For Chromium-based browsers that still accept Manifest V2, such as Thorium.
+    // Google Chrome refuses it.
+    mv2: {
+        archive: 'zip', icons: 'chrome', folderOnly: true,
+        manifest: {
+            background: { scripts: ['compat.js', 'background.js'], persistent: true },
+            minimum_chrome_version: MINIMUM.chromium,
+        },
+    },
     firefox: {
         archive: 'xpi',
         manifest: {
@@ -57,18 +70,58 @@ function listFiles(directory, prefix = '') {
     }).sort();
 }
 
+function toManifestV2({ action, content_scripts, host_permissions, permissions, ...manifest }) {
+    return {
+        ...manifest,
+        manifest_version: 2,
+        permissions: [...permissions.filter(name => name !== 'scripting'), ...host_permissions],
+        content_scripts: content_scripts.map(({ world, ...script }) => script),
+        browser_action: action,
+    };
+}
+
+// Manifest V2 has no content scripts that run in the page itself. This one
+// adds the code to the page instead.
+function runInPage(source) {
+    return Buffer.from([
+        "'use strict';",
+        '',
+        '// Generated from src/card-ids.js.',
+        "const script = document.createElement('script');",
+        `script.textContent = ${JSON.stringify(source.toString())};`,
+        'document.documentElement.append(script);',
+        'script.remove();',
+        '',
+    ].join('\n'));
+}
+
+function addCompatibility(files) {
+    for (const name of listFiles(compatibilityDir)) {
+        files.set(name, fs.readFileSync(path.join(compatibilityDir, name)));
+    }
+    files.set('card-ids.js', runInPage(files.get('card-ids.js')));
+    const page = files.get('update.html').toString();
+    files.set('update.html', Buffer.from(page.replace('<script ', '<script src="compat.js"></script>\n    <script ')));
+}
+
 function buildFiles(browser) {
     const files = new Map();
     for (const name of listFiles(sourceDir)) {
         files.set(name, fs.readFileSync(path.join(sourceDir, name)));
     }
-    for (const name of listFiles(path.join(iconDir, browser))) {
-        files.set(`icons/${name}`, fs.readFileSync(path.join(iconDir, browser, name)));
+    const icons = path.join(iconDir, BROWSERS[browser].icons || browser);
+    for (const name of listFiles(icons)) {
+        files.set(`icons/${name}`, fs.readFileSync(path.join(icons, name)));
     }
     files.set('content.js', fs.readFileSync(path.join(root, 'vrcwDownloader.user.js')));
     files.set('LICENSE', fs.readFileSync(path.join(root, 'LICENSE')));
 
-    const { manifest_version, name, ...shared } = JSON.parse(files.get('manifest.json'));
+    const isV2 = browser === 'mv2';
+    if (isV2) addCompatibility(files);
+    const source = JSON.parse(files.get('manifest.json'));
+    // background.js registers the other one; see registerPageScript there.
+    if (browser === 'opera') source.content_scripts = source.content_scripts.filter(script => !script.world);
+    const { manifest_version, name, ...shared } = isV2 ? toManifestV2(source) : source;
     const manifest = { manifest_version, name, version, ...shared, ...BROWSERS[browser].manifest };
     files.set('manifest.json', Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`));
     return new Map([...files].sort(([left], [right]) => (left < right ? -1 : 1)));
@@ -143,6 +196,48 @@ function createZip(files) {
     return Buffer.concat([...locals, directoryBytes, end]);
 }
 
+// A length-delimited protocol buffer field.
+function field(number, content) {
+    const varint = value => {
+        const bytes = [];
+        for (; value > 127; value >>>= 7) bytes.push((value & 127) | 128);
+        return Buffer.from([...bytes, value]);
+    };
+    return Buffer.concat([varint(number * 8 + 2), varint(content.length), content]);
+}
+
+function uint32(value) {
+    const bytes = Buffer.alloc(4);
+    bytes.writeUInt32LE(value);
+    return bytes;
+}
+
+// Opera's .nex is Chromium's signed package format (CRX3) under another name.
+function createNex(archive, privateKey) {
+    const publicKey = createPublicKey(privateKey).export({ type: 'spki', format: 'der' });
+    const id = createHash('sha256').update(publicKey).digest().subarray(0, 16);
+    const signedData = field(1, id);
+    const signature = sign('sha256', Buffer.concat([
+        Buffer.from('CRX3 SignedData\0'), uint32(signedData.length), signedData, archive,
+    ]), privateKey);
+    const header = Buffer.concat([
+        field(2, Buffer.concat([field(1, publicKey), field(2, signature)])),
+        field(10000, signedData),
+    ]);
+    return Buffer.concat([Buffer.from('Cr24'), uint32(3), uint32(header.length), header, archive]);
+}
+
+// The same key for every version: a package with another one is another extension.
+function readSigningKey() {
+    if (!fs.existsSync(signingKeyFile)) {
+        const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+        fs.mkdirSync(path.dirname(signingKeyFile), { recursive: true });
+        fs.writeFileSync(signingKeyFile, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+        console.log('Created secrets/opera.pem. Keep a private copy; updates of the Opera package need it.');
+    }
+    return createPrivateKey(fs.readFileSync(signingKeyFile));
+}
+
 function main(options) {
     let outdated = false;
     for (const browser of Object.keys(BROWSERS)) {
@@ -157,10 +252,12 @@ function main(options) {
         }
         console.log(`${browser}/: ${writeFolder(browser, files)} file(s) updated`);
         if (options.includes('--package')) {
-            for (const name of FOLDER_ONLY) files.delete(name);
-            const archive = `vrchat-asset-downloader-${version}-${browser}.${BROWSERS[browser].archive}`;
+            const { archive: type, folderOnly } = BROWSERS[browser];
+            if (!folderOnly) for (const name of FOLDER_ONLY) files.delete(name);
+            const archive = `vrchat-asset-downloader-${version}-${browser}.${type}`;
+            const content = type === 'nex' ? createNex(createZip(files), readSigningKey()) : createZip(files);
             fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
-            fs.writeFileSync(path.join(root, 'dist', archive), createZip(files));
+            fs.writeFileSync(path.join(root, 'dist', archive), content);
             console.log(`dist/${archive}`);
         }
     }
@@ -170,5 +267,5 @@ function main(options) {
     }
 }
 
-module.exports = { BROWSERS, FOLDER_ONLY, buildFiles, createZip, differences };
+module.exports = { BROWSERS, FOLDER_ONLY, buildFiles, createNex, createZip, differences };
 if (require.main === module) main(process.argv.slice(2));

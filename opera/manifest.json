@@ -33,17 +33,6 @@
         "content.js"
       ],
       "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "https://vrchat.com/*",
-        "https://www.vrchat.com/*"
-      ],
-      "js": [
-        "card-ids.js"
-      ],
-      "run_at": "document_start",
-      "world": "MAIN"
     }
   ],
   "action": {

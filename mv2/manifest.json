@@ -1,0 +1,61 @@
+{
+  "manifest_version": 2,
+  "name": "VRChat Authorized Asset Downloader",
+  "version": "5.7.1",
+  "description": "__MSG_extensionDescription__",
+  "default_locale": "en",
+  "homepage_url": "https://github.com/maikyes/vrchat-authorized-asset-downloader",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": [
+    "downloads",
+    "storage",
+    "https://vrchat.com/*",
+    "https://www.vrchat.com/*",
+    "https://api.vrchat.cloud/*",
+    "https://*.vrchat.cloud/*",
+    "https://assets.vrchat.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://vrchat.com/*",
+        "https://www.vrchat.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://vrchat.com/*",
+        "https://www.vrchat.com/*"
+      ],
+      "js": [
+        "card-ids.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "browser_action": {
+    "default_title": "VRChat Authorized Asset Downloader",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "background": {
+    "scripts": [
+      "compat.js",
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "minimum_chrome_version": "150"
+}

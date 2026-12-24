@@ -8,9 +8,11 @@
 | --- | --- |
 | `vrcwDownloader.user.js` | Tampermonkey version, also used as the extensions' content script: asset detection, interface, inventory validation, and package selection. |
 | `chrome/`, `edge/`, `firefox/`, `opera/` | Ready-to-load extension for each browser. These folders are generated; do not edit them. |
+| `mv2/` | The same extension with Manifest V2, for Chromium-based browsers that still accept it. Also generated. |
 | `src/manifest.json` | Shared part of the extension manifests. |
 | `src/background.js` | Browser downloads, progress tracking, updates, and requests outside the page, with additional validation. |
 | `src/card-ids.js` | Tells the content script which item an inventory card shows. Tampermonkey does not need it. |
+| `src-mv2/compat.js` | Replaces the two Chrome APIs that Manifest V2 lacks, so that `mv2/` uses the same code. |
 | `src/popup.html`, `src/popup.css`, `src/popup.js` | Extension status and quick links. |
 | `src/update.html`, `src/update.js` | Page that updates an extension loaded from a folder. Store packages do not contain it. |
 | `src/i18n.js` | Language of the extension's own pages. |
@@ -30,8 +32,8 @@ Node.js 18 or newer is required. The project has no runtime dependencies or thir
 
 | Command | Purpose |
 | --- | --- |
-| `npm run build` | Update the four browser folders after a change to `src/` or `vrcwDownloader.user.js`. |
-| `npm run package` | Also write a `.zip` or `.xpi` package for each browser to `dist/`. |
+| `npm run build` | Update the extension folders after a change to `src/`, `src-mv2/`, or `vrcwDownloader.user.js`. |
+| `npm run package` | Also write the [packages](#packages) to `dist/`. |
 | `npm run verify` | Check JavaScript syntax and that the browser folders are up to date, then run all tests with the built-in Node.js test runner. |
 
 ### Publishing a new version
@@ -43,6 +45,20 @@ Users receive a change only when the version number is higher. For every change 
 3. Run `npm run build` and `npm run verify`. The tests fail if a step was missed.
 4. Merge into `main`. This publishes the version to everyone who uses the Tampermonkey version or an extension folder.
 5. For the browser stores, run `npm run package` and upload the files from `dist/`. Browsers install the version once the store has approved it.
+
+### Packages
+
+| File in `dist/` | Manifest | For |
+| --- | --- | --- |
+| `…-chrome.zip` | V3 | Chrome Web Store |
+| `…-edge.zip` | V3 | Microsoft Edge Add-ons |
+| `…-opera.nex` | V3 | Opera Add-ons |
+| `…-firefox.xpi` | V3 | Firefox Add-ons, which signs it |
+| `…-mv2.zip` | V2 | GitHub releases, as a pre-release. Not for the stores. |
+
+The `.nex` file is signed with `secrets/opera.pem`. The first run creates that key. Keep a private copy and use it for every version: a package signed with another key is a different extension. Git ignores the file; never publish it.
+
+The Opera manifest does not contain `"world": "MAIN"`, because developers [report](https://forums.opera.com/topic/82899/unable-to-upload-manifest-v3-world-was-unexpected-in-add-ons-management-panel/) that the store refuses it. `src/background.js` registers `card-ids.js` instead.
 
 ### Icons and store images
 
