@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      5.4.0
+// @version      5.5.0
 // @description  Adds VRCW world, owner-authorized VRCA, and own-inventory VRCP download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、自分がアップロードしたVRCAアバター、所持しているVRCPアイテムのダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、本人上传的 VRCA 虚拟形象以及本人库存中 VRCP 物品的下载控件。
@@ -11,12 +11,17 @@
 // @homepageURL  https://github.com/maikyes/vrchat-authorized-asset-downloader
 // @supportURL   https://github.com/maikyes/vrchat-authorized-asset-downloader/issues
 // @source       https://github.com/VRCUploader/vrcw-download-script
+// @updateURL    https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js
+// @downloadURL  https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js
 // @match        https://vrchat.com/*
 // @match        https://www.vrchat.com/*
 // @run-at       document-idle
 // @noframes
 // @grant        GM_download
 // @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_notification
 // @connect      vrchat.com
 // @connect      www.vrchat.com
 // @connect      api.vrchat.cloud
@@ -26,7 +31,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '5.4.0';
+    const SCRIPT_VERSION = '5.5.0';
     const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const STYLE_ID = 'vrcw-downloader-style';
@@ -159,6 +164,9 @@
             searchingOlder: 'Searching for older versions…',
             olderFailed: 'Some older versions could not be loaded. Click to retry.',
             notEncrypted: 'Not encrypted',
+            installedVersion: version => `v${version} is installed`,
+            updatedVersion: version => `Updated to v${version}`,
+            close: 'Close',
             loading: 'Loading…',
             platformPicker: 'Choose platform',
             versionPicker: 'Choose version',
@@ -216,6 +224,9 @@
             searchingOlder: '過去のバージョンを検索中…',
             olderFailed: '一部の過去バージョンを読み込めませんでした。クリックで再試行します。',
             notEncrypted: '暗号化なし',
+            installedVersion: version => `v${version}をインストールしました`,
+            updatedVersion: version => `v${version}に更新しました`,
+            close: '閉じる',
             loading: '読み込み中…',
             platformPicker: 'プラットフォームを選択',
             versionPicker: 'バージョンを選択',
@@ -273,6 +284,9 @@
             searchingOlder: '正在查找旧版本…',
             olderFailed: '部分旧版本加载失败，点击重试。',
             notEncrypted: '未加密',
+            installedVersion: version => `已安装 v${version}`,
+            updatedVersion: version => `已更新到 v${version}`,
+            close: '关闭',
             loading: '正在加载…',
             platformPicker: '选择平台',
             versionPicker: '选择版本',
@@ -331,6 +345,9 @@
             searchingOlder: 'Поиск старых версий…',
             olderFailed: 'Не удалось загрузить часть старых версий. Нажмите, чтобы повторить.',
             notEncrypted: 'Без шифрования',
+            installedVersion: version => `Установлена версия ${version}`,
+            updatedVersion: version => `Обновлено до версии ${version}`,
+            close: 'Закрыть',
             loading: 'Загрузка…',
             platformPicker: 'Выбрать платформу',
             versionPicker: 'Выбрать версию',
@@ -350,7 +367,8 @@
         return 'en';
     }
 
-    const text = MESSAGES[pickLocale(globalThis.navigator?.languages)];
+    const locale = pickLocale(globalThis.navigator?.languages);
+    const text = MESSAGES[locale];
 
     function makeAsset(spec, id) {
         const match = String(id || '').match(spec.idPattern);
@@ -601,7 +619,43 @@
             border-radius: 999px;
             font-size: 11px;
         }
+        .vrcw-news {
+            position: fixed;
+            right: 16px;
+            bottom: 16px;
+            z-index: 2147483645;
+            box-sizing: border-box;
+            width: 360px;
+            max-width: calc(100vw - 32px);
+            max-height: calc(100vh - 32px);
+            overflow-y: auto;
+            padding: 14px 16px;
+            color: #fff;
+            background: #181b1f;
+            border: 2px solid #064b5c;
+            border-radius: 8px;
+            box-shadow: 0 6px 20px rgba(0,0,0,.55);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        .vrcw-news-app { color: #9c9c9c; font-size: 12px; }
+        .vrcw-news-title { color: #6ae3f9; font-size: 16px; font-weight: 700; }
+        .vrcw-news ul { margin: 8px 0 12px; padding: 0 0 0 20px; list-style: disc; }
+        .vrcw-news li { margin: 4px 0; }
+        .vrcw-news button {
+            display: block;
+            margin: 0 0 0 auto;
+            padding: 6px 16px;
+            color: #fff;
+            background: #064b5c;
+            border: 2px solid #064b5c;
+            border-radius: 4px;
+            font: inherit;
+            cursor: pointer;
+        }
+        .vrcw-news button:hover { border-color: #086c84; }
         .vrcw-ver-tag.vrcw-ver-unity { color: #d0d0d0; background: #464646; }
+        .vrcw-news button:focus-visible,
         .vrcw-dl-btn:focus-visible,
         .vrcw-ver-trigger:focus-visible,
         .vrcw-ver-item:focus-visible,
@@ -657,6 +711,69 @@
                 runPreloads();
             });
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Updates: Tampermonkey installs them without telling the user
+    // ------------------------------------------------------------------
+
+    const LAST_VERSION_KEY = 'lastVersion';
+    // Newest first. Every version needs an entry in every language.
+    const RELEASE_NOTES = Object.freeze([
+        {
+            version: '5.5.0',
+            en: [
+                'Downloads now work in Tampermonkey, including on Opera GX, without adding the file extensions to its settings.',
+                'New versions are installed automatically, and the changes are shown here after each update.',
+            ],
+            ja: [
+                'Opera GXなどのTampermonkeyで、拡張子の許可設定をしなくてもダウンロードできるようになりました。',
+                '新しいバージョンが自動で適用され、更新のたびに変更内容をここでお知らせします。',
+            ],
+            zh: [
+                '在 Opera GX 等浏览器的 Tampermonkey 中，无需在设置中添加文件扩展名即可下载。',
+                '新版本会自动安装，每次更新后都会在此显示更新内容。',
+            ],
+            ru: [
+                'Скачивание в Tampermonkey, в том числе в Opera GX, теперь работает без добавления расширений файлов в настройки.',
+                'Новые версии устанавливаются автоматически, а после каждого обновления здесь показываются изменения.',
+            ],
+        },
+    ]);
+
+    function compareVersions(left, right) {
+        const parts = value => String(value).split('.').map(part => Number.parseInt(part, 10) || 0);
+        const [a, b] = [parts(left), parts(right)];
+        for (let index = 0; index < Math.max(a.length, b.length); index++) {
+            const difference = (a[index] || 0) - (b[index] || 0);
+            if (difference) return difference;
+        }
+        return 0;
+    }
+
+    // The changes since the version that ran last. Without a known version,
+    // only the current one is described.
+    function releaseNotesSince(previous, notes = RELEASE_NOTES) {
+        const changes = previous
+            ? notes.filter(({ version }) => compareVersions(version, previous) > 0)
+            : notes.slice(0, 1);
+        return changes.flatMap(entry => entry[locale]);
+    }
+
+    // Returns the news once per version, and only in Tampermonkey.
+    function takeUpdateNews() {
+        if (typeof GM_getValue !== 'function' || typeof GM_setValue !== 'function') return null;
+        const previous = GM_getValue(LAST_VERSION_KEY, null);
+        if (previous === SCRIPT_VERSION) return null;
+        GM_setValue(LAST_VERSION_KEY, SCRIPT_VERSION);
+        const changes = releaseNotesSince(previous);
+        if (!changes.length) return null;
+        return {
+            title: previous
+                ? text.updatedVersion(SCRIPT_VERSION)
+                : text.installedVersion(SCRIPT_VERSION),
+            changes,
+        };
     }
 
     function gmRequestFunction() {
@@ -1579,6 +1696,52 @@
         });
     }
 
+    // GM_download refuses file extensions that are not in Tampermonkey's own
+    // list, which has none of VRChat's. Load the file and save it from the page.
+    function downloadWithRequest(url, filename, onProgress, asset) {
+        const request = gmRequestFunction();
+        if (!request) return null;
+
+        return new Promise((resolve, reject) => {
+            const fail = reason => reject(mapDownloadError(reason, asset));
+            request({
+                method: 'GET',
+                url,
+                responseType: 'blob',
+                anonymous: false,
+                withCredentials: true,
+                onprogress(event) {
+                    const loaded = Number(event?.loaded) || 0;
+                    const total = Number(event?.total) || 0;
+                    if (total > 0) onProgress?.(loaded, total);
+                },
+                onload(response) {
+                    if (Number(response.status) !== 200 || !response.response) {
+                        fail({ status: response.status, error: `HTTP ${response.status}` });
+                        return;
+                    }
+                    saveBlob(response.response, filename);
+                    resolve({ state: 'complete', method: 'tampermonkey-request' });
+                },
+                onerror: fail,
+                onabort: fail,
+                ontimeout: () => fail({ error: 'timeout' }),
+            });
+        });
+    }
+
+    function saveBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        // The browser may still be asking where to save the file.
+        setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+    }
+
     function extensionRuntime() {
         const runtime = globalThis.chrome?.runtime;
         return runtime?.id && typeof runtime.sendMessage === 'function' ? runtime : null;
@@ -1696,6 +1859,20 @@
                 attachAssetDetails(error, asset);
                 if (!preStartErrors.has(error?.code)) throw error;
                 fallbackReason = error;
+            }
+            const requestAttempt = downloadWithRequest(url, filename, onProgress, asset);
+            if (requestAttempt) {
+                try {
+                    return await requestAttempt;
+                } catch (error) {
+                    attachAssetDetails(error, asset);
+                    const hasAnswer = Number(error?.details?.status) > 0;
+                    if (error?.code !== 'download_failed' || hasAnswer) throw error;
+                    // Tampermonkey blocks redirects to hosts it does not know. The
+                    // browser follows them, but opens the link only right after
+                    // the click; later, only the Tampermonkey setting helps.
+                    if (navigator.userActivation?.isActive) return downloadNatively(url, filename);
+                }
             }
         }
 
@@ -2754,6 +2931,50 @@
         });
     }
 
+    // ------------------------------------------------------------------
+    // News after an update
+    // ------------------------------------------------------------------
+
+    function announceUpdate() {
+        const news = takeUpdateNews();
+        if (!news) return;
+        const appName = 'VRChat Asset Downloader';
+
+        const panel = document.createElement('div');
+        panel.className = 'vrcw-news';
+        panel.lang = text.languageTag;
+        panel.setAttribute('role', 'status');
+        panel.dataset.scriptInstance = INSTANCE_ID;
+        const app = document.createElement('div');
+        app.className = 'vrcw-news-app';
+        app.textContent = appName;
+        const title = document.createElement('div');
+        title.className = 'vrcw-news-title';
+        title.textContent = news.title;
+        const list = document.createElement('ul');
+        for (const change of news.changes) {
+            const item = document.createElement('li');
+            item.textContent = change;
+            list.appendChild(item);
+        }
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.textContent = text.close;
+        close.addEventListener('click', () => panel.remove());
+        panel.append(app, title, list, close);
+        document.body.appendChild(panel);
+
+        if (typeof GM_notification === 'function') {
+            GM_notification({
+                title: `${appName}: ${news.title}`,
+                text: news.changes.map(change => `・${change}`).join('\n'),
+                tag: 'vrcw-update',
+                silent: true,
+                timeout: 20000,
+            });
+        }
+    }
+
     let observer = null;
     let refreshTimer = null;
     let disposed = false;
@@ -2841,15 +3062,20 @@
         window.removeEventListener('hashchange', detectLocationChange);
         if (history.pushState === pushStateWrapper) history.pushState = originalPushState;
         if (history.replaceState === replaceStateWrapper) history.replaceState = originalReplaceState;
-        document.querySelectorAll('.vrcw-row').forEach(row => {
+        document.querySelectorAll('.vrcw-row, .vrcw-news').forEach(row => {
             if (row.dataset.scriptInstance === INSTANCE_ID) row.remove();
         });
     }
     document.addEventListener(DISPOSE_EVENT, dispose, { once: true });
 
-    if (document.body) {
+    function start() {
         refreshNow();
+        announceUpdate();
+    }
+
+    if (document.body) {
+        start();
     } else {
-        window.addEventListener('DOMContentLoaded', refreshNow, { once: true });
+        window.addEventListener('DOMContentLoaded', start, { once: true });
     }
 })();

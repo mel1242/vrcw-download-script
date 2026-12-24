@@ -101,11 +101,21 @@ Firefox removes a temporary add-on when it closes. A permanent installation in t
 The userscript is in the root of the repository and has the same features as the extensions. Use one or the other, not both.
 
 1. Install Tampermonkey from its official website or your browser's extension store.
-2. In Chrome and other Chromium browsers, open the details of Tampermonkey on the extensions page and enable **Allow User Scripts**. In versions without that switch, enable **Developer mode** instead.
-3. Open [vrcwDownloader.user.js](https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js). Tampermonkey should display its installation screen.
-4. Confirm the userscript installation.
-5. If a download button shows **Allow .vrcw**, open the Tampermonkey settings, enable browser downloads, and add `vrcw`, `vrca`, and `vrcp` to **Whitelisted File Extensions**.
-6. Sign in to `vrchat.com` and reload the page.
+2. In Opera, Opera GX, Chrome, and other Chromium browsers, open the extensions page (`opera://extensions`, `chrome://extensions`), select **Details** for Tampermonkey, and turn on **Allow User Scripts**. In versions without that switch, enable **Developer mode** instead.
+3. Open [vrcwDownloader.user.js](https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js) and confirm the installation in Tampermonkey.
+4. Sign in to `vrchat.com` and reload the page.
+
+**Nothing appears on VRChat?** Step 2 is missing: without that switch Tampermonkey installs the script but the browser never runs it, and the script cannot show a message about it.
+
+Downloads need no further settings. Tampermonkey refuses to save file extensions that it does not know, so the script then loads the file itself and saves it from the page. For very large files, you can let Tampermonkey save them directly: set **Config mode** to **Advanced** and add `vrcw`, `vrca`, and `vrcp` to **Whitelisted File Extensions** in its settings.
+
+### Automatic updates
+
+Tampermonkey checks this repository's `main` branch once a day by default and installs a higher version by itself. The next time you open or reload VRChat, the script says that it was updated and lists the changes, on the page and as a desktop notification. To check immediately, open the Tampermonkey menu on any page and select **Utilities > Check for userscript updates**.
+
+- A copy installed from a local file, or older than 5.5.0, has no update address or may ask for permission. Install it once from the link in step 3.
+- Tampermonkey asks for confirmation when a new version needs access to more sites, and does not update a script that you have edited.
+- The browser extensions are loaded from a folder and do not update themselves.
 
 ## Language
 
@@ -132,7 +142,7 @@ If an avatar was uploaded by another account you own, first switch to the browse
 - **URL hidden**: a package exists for the selected platform, but VRChat did not expose its download URL.
 - **Not in inventory**: the item is no longer in the signed-in account's inventory.
 - **VRChat blocked VRCW / VRCA / VRCP**: the server requires a verified client or rejected the request with `403`.
-- **Allow .vrcp**: Tampermonkey does not accept that extension yet; add it to **Whitelisted File Extensions**.
+- **Allow .vrcp**: Tampermonkey does not accept that extension and the script could not load the file itself; add the extension to **Whitelisted File Extensions**.
 - **Some older versions could not be loaded**: select the message at the bottom of the version menu to try again.
 - **No bundles / No platform**: the API did not expose a compatible package.
 
@@ -158,7 +168,7 @@ The extension does not request or store passwords, authentication tokens, two-fa
 | `src/_locales/` | Translations of the popup and the extension description. Website controls are translated in `vrcwDownloader.user.js`. |
 | `src/icons/` | Extension icons, drawn from `tools/icon.svg`. |
 | `tools/build.cjs` | Generates the browser folders and packages, including the settings that differ between browsers. |
-| `tests/` | Permission, package-selection, version-history, inventory, localization, packaging, security, and public-surface tests. |
+| `tests/` | Permission, package-selection, version-history, inventory, localization, packaging, update, security, and public-surface tests. |
 
 ## Development and testing
 
@@ -169,6 +179,15 @@ Node.js 18 or newer is required. The project has no runtime dependencies or thir
 | `npm run build` | Update the four browser folders after a change to `src/` or `vrcwDownloader.user.js`. |
 | `npm run package` | Also write a `.zip` or `.xpi` package for each browser to `dist/`. |
 | `npm run verify` | Check JavaScript syntax and that the browser folders are up to date, then run all tests with the built-in Node.js test runner. |
+
+### Publishing a new version
+
+Tampermonkey installs a change only when the version number is higher. For every change to `vrcwDownloader.user.js`:
+
+1. Raise `@version` and `SCRIPT_VERSION` in the userscript and `version` in `package.json`.
+2. Add an entry for that version at the top of `RELEASE_NOTES`, in every language. Users see this text after the update.
+3. Run `npm run build` and `npm run verify`. The tests fail if a step was missed.
+4. Merge into `main`. This publishes the version to everyone who uses the Tampermonkey version.
 
 ## License
 
