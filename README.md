@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="icons/repository/icon.png" alt="" width="160">
+</p>
+
 # VRChat Authorized Asset Downloader
 
 A Manifest V3 browser extension for Chrome, Edge, Firefox, and Opera / Opera GX, and a Tampermonkey userscript, that add authorized VRChat package download controls to the VRChat website:
@@ -216,6 +220,7 @@ The extension does not request or store passwords, authentication tokens, two-fa
 | `icons/chrome/`, `icons/edge/`, `icons/firefox/`, `icons/opera/` | Extension icon of each browser. |
 | `icons/tampermonkey.png` | Icon that Tampermonkey shows for the script. |
 | `icons/store/` | Images to upload in the extension stores. They are not part of the packages. |
+| `icons/repository/` | Picture at the top of this document, and `social-preview.jpg` (1280×640) for **Settings > General > Social preview** on GitHub. They are not part of the packages. |
 | `tools/build.cjs` | Generates the browser folders and packages, including the settings that differ between browsers. |
 | `tests/` | Permission, package-selection, version-history, inventory, localization, packaging, update, security, and public-surface tests. |
 
