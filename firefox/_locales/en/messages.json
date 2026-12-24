@@ -6,7 +6,7 @@
     "message": "Extension active"
   },
   "intro": {
-    "message": "Open worlds, your own avatars, or your inventory items and download only the packages VRChat authorizes for your session."
+    "message": "Open worlds, avatars, or your inventory items and download only the packages VRChat authorizes for your session."
   },
   "openWorlds": {
     "message": "Open worlds"
@@ -19,5 +19,44 @@
   },
   "version": {
     "message": "Version"
+  },
+  "updateTitle": {
+    "message": "Update the extension"
+  },
+  "updateVersions": {
+    "message": "Version {next} is available. You are using {current}."
+  },
+  "updateHint": {
+    "message": "Choose the folder that you loaded on the browser's extensions page, usually “{folder}”, and allow changes. Its files are replaced with the newest ones from GitHub. This page remembers the folder."
+  },
+  "updateHintSaved": {
+    "message": "Allow changes to the extension's folder. Its files are replaced with the newest ones from GitHub."
+  },
+  "updateChooseButton": {
+    "message": "Choose folder and update"
+  },
+  "updateButton": {
+    "message": "Update now"
+  },
+  "updateLoading": {
+    "message": "Downloading…"
+  },
+  "updateDone": {
+    "message": "Updated. The extension is restarting."
+  },
+  "updateWaiting": {
+    "message": "Updated. The extension restarts when the running download is finished."
+  },
+  "updateCurrent": {
+    "message": "You already have the newest version."
+  },
+  "updateDenied": {
+    "message": "The browser was not allowed to change the folder. Nothing was changed."
+  },
+  "updateWrongFolder": {
+    "message": "This is not the folder the extension was loaded from. Choose the “{folder}” folder that contains manifest.json and that you loaded on the extensions page."
+  },
+  "updateFailed": {
+    "message": "The update failed. Try again later. ({reason})"
   }
 }

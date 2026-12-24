@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const zlib = require('node:zlib');
 
-const { BROWSERS, buildFiles, createZip, differences } = require('../tools/build.cjs');
+const { BROWSERS, FOLDER_ONLY, buildFiles, createZip, differences } = require('../tools/build.cjs');
 const root = path.join(__dirname, '..');
 const manifestOf = browser => JSON.parse(buildFiles(browser).get('manifest.json'));
 
@@ -98,6 +98,15 @@ test('packages differ only in their manifest and icons, and contain every refere
         ];
         for (const name of referenced) assert.ok(files.has(name), `${browser}: ${name}`);
     }
+});
+
+test('store archives leave out the page that updates a folder', () => {
+    const files = buildFiles('chrome');
+    for (const name of FOLDER_ONLY) assert.ok(files.has(name), name);
+    // Nothing that a store package contains may need the page.
+    const manifest = files.get('manifest.json').toString();
+    for (const name of FOLDER_ONLY) assert.equal(manifest.includes(name), false, name);
+    assert.match(files.get('background.js').toString(), /isUnpacked && isNewer/);
 });
 
 test('archives are valid, reproducible ZIP files', () => {

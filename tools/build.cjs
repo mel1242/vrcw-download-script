@@ -41,6 +41,9 @@ const BROWSERS = {
     },
 };
 
+// Stores update their extensions themselves and do not accept another way.
+const FOLDER_ONLY = ['update.html', 'update.js'];
+
 // Browsers and file managers may leave these in a loaded folder.
 const IGNORED = new Set(['_metadata', '.DS_Store', 'Thumbs.db']);
 
@@ -154,6 +157,7 @@ function main(options) {
         }
         console.log(`${browser}/: ${writeFolder(browser, files)} file(s) updated`);
         if (options.includes('--package')) {
+            for (const name of FOLDER_ONLY) files.delete(name);
             const archive = `vrchat-asset-downloader-${version}-${browser}.${BROWSERS[browser].archive}`;
             fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
             fs.writeFileSync(path.join(root, 'dist', archive), createZip(files));
@@ -166,5 +170,5 @@ function main(options) {
     }
 }
 
-module.exports = { BROWSERS, buildFiles, createZip, differences };
+module.exports = { BROWSERS, FOLDER_ONLY, buildFiles, createZip, differences };
 if (require.main === module) main(process.argv.slice(2));

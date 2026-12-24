@@ -20,7 +20,7 @@ test('public versions stay synchronized', () => {
     const metadataVersion = userscript.match(/^\/\/ @version\s+(\S+)/m)?.[1];
     const runtimeVersion = userscript.match(/const SCRIPT_VERSION = '([^']+)'/)?.[1];
 
-    assert.equal(manifest.version, '5.6.1');
+    assert.equal(manifest.version, '5.7.0');
     assert.equal(packageJson.version, manifest.version);
     assert.equal(metadataVersion, manifest.version);
     assert.equal(runtimeVersion, manifest.version);
@@ -29,8 +29,9 @@ test('public versions stay synchronized', () => {
     assert.match(userscript, new RegExp(`^// @homepageURL\\s+${repositoryUrl}$`, 'm'));
 });
 
-test('extension keeps only the permissions required for downloads', () => {
-    assert.deepEqual(manifest.permissions, ['downloads', 'storage']);
+test('extension keeps only the permissions required for downloads and updates', () => {
+    // scripting: puts the new version into pages that are already open.
+    assert.deepEqual(manifest.permissions, ['downloads', 'scripting', 'storage']);
     assert.equal(manifest.permissions.includes('nativeMessaging'), false);
     assert.match(userscript, /requiresInventory:\s*true/);
     assert.doesNotMatch(userscript, /amazonaws|cloudfront/i);
@@ -48,6 +49,17 @@ test('English is the default language of the interface and documentation', () =>
     assert.match(userscript, /download: extension => `Download/);
     assert.match(userscript, /loginShort: 'Log in first'/);
     assert.match(read('README.md'), /^# VRChat Authorized Asset Downloader\n\nA Manifest V3/m);
+    // Firefox opens this section of the guide.
+    assert.match(read(path.join('docs', 'guide.md')), /^## Automatic updates$/m);
+});
+
+test('links between the documents lead to existing files', () => {
+    for (const file of ['README.md', 'item.md', 'docs/guide.md', 'docs/development.md']) {
+        for (const [, target] of read(file).matchAll(/(?:\]\(|src=")([^)"#]+)/g)) {
+            if (/^https?:/.test(target)) continue;
+            assert.ok(fs.existsSync(path.join(root, path.dirname(file), target)), `${file}: ${target}`);
+        }
+    }
 });
 
 test('cache conversion and local identifying artifacts are absent', () => {
@@ -69,6 +81,9 @@ test('cache conversion and local identifying artifacts are absent', () => {
 
     const allText = [
         read('README.md'),
+        read('item.md'),
+        read(path.join('docs', 'guide.md')),
+        read(path.join('docs', 'development.md')),
         read(path.join('src', 'background.js')),
         popupHtml,
         popupJs,
@@ -78,6 +93,9 @@ test('cache conversion and local identifying artifacts are absent', () => {
         read(path.join('tests', 'localization.test.cjs')),
         read(path.join('tests', 'packages.test.cjs')),
         read(path.join('tests', 'updates.test.cjs')),
+        read(path.join('tests', 'self-update.test.cjs')),
+        read(path.join('src', 'update.html')),
+        read(path.join('src', 'update.js')),
         read(path.join('tests', 'version-history.test.cjs')),
         ...['en', 'ja', 'zh_CN', 'ru'].map(folder => read(path.join('src', '_locales', folder, 'messages.json'))),
         read(path.join('tests', 'package-selection.test.cjs')),

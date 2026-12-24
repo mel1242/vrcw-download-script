@@ -70,3 +70,18 @@ small {
     color: #82949e;
     text-align: center;
 }
+
+/* The update page is a whole tab instead of a popup. */
+.page {
+    display: grid;
+    width: auto;
+    min-height: 100vh;
+    place-items: center;
+}
+
+.page main { max-width: 460px; }
+.page p { font-size: 15px; }
+.page button { font-size: 15px; }
+.page button:disabled { opacity: .5; cursor: default; }
+.page #status { min-height: 3em; margin-top: 15px; }
+.page #status.error { color: #ff8f8f; }

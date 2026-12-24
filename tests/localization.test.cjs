@@ -118,6 +118,9 @@ test('extension popup and description are translated consistently', () => {
     const popupKeys = [...popupHtml.matchAll(/data-i18n="([^"]+)">([^<]+)</g)];
     assert.equal(popupKeys.length, 6);
     for (const [, key, content] of popupKeys) assert.equal(content, english[key].message);
+    const updateScript = read('src/update.js');
+    for (const [, key] of updateScript.matchAll(/'(update[A-Z]\w+)'/g)) assert.ok(english[key], key);
+    assert.ok(english[read('src/update.html').match(/data-i18n="([^"]+)"/)[1]]);
 
     for (const folder of localeFolders) {
         const messages = JSON.parse(read(`src/_locales/${folder}/messages.json`));
@@ -125,7 +128,10 @@ test('extension popup and description are translated consistently', () => {
         for (const [key, { message }] of Object.entries(messages)) assert.ok(message.trim(), `${folder}.${key}`);
         // Browser stores and Chromium limit the description to 132 characters.
         assert.ok(messages.extensionDescription.message.length <= 132, folder);
-        assert.match(read('src/popup.js'), new RegExp(`'${folder}'`));
+        assert.match(read('src/i18n.js'), new RegExp(`'${folder}'`));
+        // The update page fills these in.
+        const names = message => (message.match(/\{\w+\}/g) || []).sort();
+        for (const key of Object.keys(english)) assert.deepEqual(names(messages[key].message), names(english[key].message), `${folder}.${key}`);
     }
 });
 

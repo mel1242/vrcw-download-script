@@ -16,9 +16,12 @@ assert.ok(source.includes(injectionPoint), 'test injection point missing');
 const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_API__ = {
         compareVersions,
         downloadBundle,
+        findUpdate,
+        isUpdateWanted,
         locales: Object.keys(MESSAGES),
         makeAsset,
         notes: RELEASE_NOTES,
+        postponeUpdate,
         releaseNotesSince,
         specs: ASSET_TYPES,
         takeUpdateNews,
@@ -133,8 +136,44 @@ test('announces an update once', () => {
     assert.equal(installed.takeUpdateNews(), null);
 
     assert.equal(createHarness(storage(version)).api.takeUpdateNews(), null);
-    // The extensions have no Tampermonkey storage and no automatic update.
+    // The background script of the extensions keeps track of their updates.
     assert.equal(createHarness().api.takeUpdateNews(), null);
+});
+
+test('reads only the first lines of the published script to find a new version', async () => {
+    const requests = [];
+    const answer = reply => ({ GM_xmlhttpRequest: options => { requests.push(options); options.onload(reply); } });
+    const header = value => `// ==UserScript==\n// @name         X\n// @version      ${value}\n// @description  x`;
+
+    const { api } = createHarness(answer({ status: 206, responseText: header('99.0.0') }));
+    assert.equal((await api.findUpdate()).version, '99.0.0');
+    assert.equal(requests[0].url, metadata(source, 'downloadURL'));
+    assert.deepEqual({ ...requests[0].headers }, { Range: 'bytes=0-1023' });
+    assert.ok(source.indexOf(`// @version      ${version}`) < 1000);
+    assert.match(source, /^\/\/ @connect\s+raw\.githubusercontent\.com$/m);
+
+    for (const reply of [{ status: 404, responseText: '404: Not Found' }, { status: 200, responseText: '<html>' }]) {
+        await assert.rejects(createHarness(answer(reply)).api.findUpdate());
+    }
+
+    // Updates of this script are switched off in Tampermonkey.
+    requests.length = 0;
+    const off = createHarness({ ...answer({}), GM_info: { scriptWillUpdate: false } }).api;
+    assert.equal((await off.findUpdate()).version, null);
+    assert.equal(requests.length, 0);
+});
+
+test('offers only newer versions, and not again after "Later"', () => {
+    const values = new Map();
+    const localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+    const { api } = createHarness({ localStorage });
+    for (const value of [null, '1.0.0', version]) assert.equal(api.isUpdateWanted(value), false);
+    assert.equal(api.isUpdateWanted('99.0.0'), true);
+    api.postponeUpdate('99.0.0');
+    assert.equal(api.isUpdateWanted('99.0.0'), false);
+    assert.equal(api.isUpdateWanted('99.0.1'), true);
+    values.set('vrcwUpdateLater', `99.0.0|${Date.now() - 1}`);
+    assert.equal(api.isUpdateWanted('99.0.0'), true);
 });
 
 const worldId = 'wrld_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
