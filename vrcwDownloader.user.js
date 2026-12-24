@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      5.6.0
+// @version      5.6.1
 // @description  Adds VRCW world, owner-authorized VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、自分がアップロードしたVRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、本人上传的 VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
@@ -32,7 +32,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '5.6.0';
+    const SCRIPT_VERSION = '5.6.1';
     const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const STYLE_ID = 'vrcw-downloader-style';
@@ -572,10 +572,25 @@
         }
         /* Avatar tiles are wider, with platform icons in the top right corner. */
         .vrcw-overlay[data-asset-kind="avatar"] { max-width: calc(100% - 44px); }
-        /* Below the unfavorite button in the top right corner of a world tile. */
-        button ~ .vrcw-row.vrcw-overlay { top: 40px; }
+        /* On the same line as the unfavorite button, 34px by 32px, in the top
+           right corner of a favorite world. */
+        button ~ .vrcw-row.vrcw-overlay { top: 2px; left: 4px; max-width: calc(100% - 41px); }
         .vrcw-overlay .vrcw-dl-btn,
         .vrcw-overlay .vrcw-ver-trigger { padding: 3px 4px; gap: 3px; font-size: 11.5px; }
+        /* Without enough space, the arrow wraps onto a second line, which is cut
+           off. The text keeps its full width as long as possible. */
+        .vrcw-overlay .vrcw-ver-trigger {
+            flex-wrap: wrap;
+            align-content: flex-start;
+            height: 28px;
+            padding-block: 0;
+            row-gap: 0;
+            overflow: hidden;
+        }
+        .vrcw-overlay .vrcw-ver-trigger .vrcw-lbl { line-height: 26px; }
+        /* The platform is about half as wide: let both lose the same width, but
+           only the version is ever shortened. */
+        .vrcw-overlay .vrcw-ver:not(:last-child) { flex-shrink: 1.8; min-width: min-content; }
         .vrcw-overlay .vrcw-dl-btn { flex-shrink: 0; min-width: 26px; }
         .vrcw-overlay .vrcw-dl-btn:not([data-busy], .ok, .err) .vrcw-lbl { display: none; }
         .vrcw-overlay .vrcw-ver-trigger::after { border-width: 4px 4px 0; }
@@ -584,6 +599,7 @@
         .vrcw-overlay .vrcw-dl-btn:is([data-busy], .ok) ~ .vrcw-ver,
         .vrcw-overlay .vrcw-dl-btn.err ~ .vrcw-ver:last-child { display: none; }
         .vrcw-overlay .vrcw-dl-btn.err { flex-shrink: 1; }
+        .vrcw-overlay .vrcw-dl-btn.err + .vrcw-ver:not(:last-child) { flex-shrink: 99; }
 
         .vrcw-row.vrcw-inventory { margin: 8px 0 0; }
         .vrcw-inventory .vrcw-dl-btn,
@@ -798,6 +814,13 @@
     const LAST_VERSION_KEY = 'lastVersion';
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
+        {
+            version: '5.6.1',
+            en: ['On favorite worlds in the world lists, the controls are now on the same line as the trash button. If space runs out, the menu arrows (▼) are left out.'],
+            ja: ['ワールド一覧のお気に入りワールドで、操作ボタンがごみ箱ボタンと同じ1行に収まるようになりました。幅が足りない場合は、メニューの▼を省略します。'],
+            zh: ['在世界列表的收藏世界上，控件现在与垃圾桶按钮显示在同一行。空间不足时会省略菜单箭头（▼）。'],
+            ru: ['На избранных мирах в списках кнопки теперь находятся в одной строке с корзиной. Если места не хватает, стрелки меню (▼) скрываются.'],
+        },
         {
             version: '5.6.0',
             en: [
