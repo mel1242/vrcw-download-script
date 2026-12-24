@@ -1,6 +1,6 @@
 {
   "extensionDescription": {
-    "message": "在 VRChat 授予访问权限时，下载 VRCW 世界、本人上传的 VRCA 虚拟形象以及本人库存中的物品。"
+    "message": "在 VRChat 授予访问权限时，下载 VRCW 世界、VRCA 虚拟形象以及本人库存中的物品。"
   },
   "active": {
     "message": "扩展已启用"

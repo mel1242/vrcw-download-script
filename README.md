@@ -1,9 +1,13 @@
+<p align="center">
+  <img src="icons/repository/icon.png" alt="" width="160">
+</p>
+
 # VRChat Authorized Asset Downloader
 
 A Manifest V3 browser extension for Chrome, Edge, Firefox, and Opera / Opera GX, and a Tampermonkey userscript, that add authorized VRChat package download controls to the VRChat website:
 
 - `.vrcw` world packages when the current session can access them;
-- `.vrca` avatar packages only when the signed-in account is the uploader;
+- `.vrca` avatar packages, your own or other people's, when VRChat gives the signed-in account a download URL for them;
 - `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
 - the emojis, stickers, cosmetics (drones, portals, warp effects, and loading screens), and accessories in that inventory, including archived ones;
 - PC, Android, and iOS platform selection;
@@ -30,7 +34,7 @@ These screenshots show the v5.4.0 extension running on VRChat's website code wit
 
 ![VRCW download, platform, and version controls](docs/images/vrcw-controls.png)
 
-### Owner-authorized avatar package controls (VRCA)
+### Avatar package controls (VRCA)
 
 ![VRCA download, platform, and version controls](docs/images/vrca-controls.png)
 
@@ -48,7 +52,7 @@ Before downloading a VRCA, it checks twice that the returned `authorId` matches 
 
 Before downloading anything from the inventory, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Items are not limited to those you uploaded, so make sure you have permission to use the file.
 
-Sizes and dates come from VRChat's file metadata; a size is the size of the download, and a date is the local date on which that version was created. While the newest version is selected, the control shows its size, for example **Latest 76.3 MB**; an older version is shown with its version number, size, and date. `—` means that VRChat does not expose the value to your account, which is always the case for avatars uploaded by someone else.
+Sizes and dates come from VRChat's file metadata; a size is the size of the download, and a date is the local date on which that version was created. While the newest version is selected, the control shows its size, for example **Latest 76.3MB**; an older version is shown with its version number, size, and date. `—` means that VRChat does not expose the value to your account, as can happen for assets uploaded by someone else.
 
 Loading a size takes up to two API requests per asset. Cards therefore load it only when they come into view, two at a time, and loading pauses for a minute if VRChat reports a rate limit.
 
@@ -75,6 +79,10 @@ What can be downloaded depends on the kind of item:
 VRChat gives no file type for cosmetics, and none is documented for accessories. Unless VRChat reports one, these bundles are saved as `.assetbundle`. VRChat may refuse some of these files outside its own client; the control then says so.
 
 Emoji and sticker cards are drawn without a name or an image address, so a card is matched with the item ID that VRChat's own page code keeps for it. That ID is only used to find the item in the signed-in account's inventory.
+
+### Avatars
+
+The controls work on every avatar page and card, not only on your own avatars. The script asks VRChat for the avatar's packages and downloads them only if the answer contains a download URL. If VRChat lists a package without a URL, the control reports that the URL is hidden; the script does not try to obtain it in another way. VRChat does not document when it gives out the URLs of other people's avatars, public or private. Being able to download an avatar grants no right to use it, so make sure you have the creator's permission.
 
 ### Content blockers
 
@@ -170,19 +178,16 @@ Controls and messages are named in English in this document.
 
 ## Usage
 
-1. Open a world, a world list, one of your own avatars, your favorite avatars, or your **Inventory** on the VRChat website.
+1. Open a world, a world list, an avatar, your favorite avatars, or your **Inventory** on the VRChat website.
 2. Find the added **Download VRCW**, **Download VRCA**, or **VRCP** control. Cards use a shorter label, tiles in the world lists only the download icon. Inventory controls appear below each item and are named **VRCP**, **Image**, or **BUNDLE**.
 3. Choose a platform and, when available, a package version by its version, size, and date.
 4. Select the download button.
 
 The photo gallery and prints have no controls.
 
-If an avatar was uploaded by another account you own, first switch to the browser profile signed in with that uploader account. An avatar URL alone does not grant access across accounts.
-
 ## Common messages
 
 - **Log in first**: VRChat returned `401`; sign in and reload the page.
-- **Use uploader account**: the signed-in account does not match the avatar uploader.
 - **Access denied**: the current session cannot access that resource.
 - **URL hidden**: a package exists for the selected platform, but VRChat did not expose its download URL.
 - **Not in inventory**: the item is no longer in the signed-in account's inventory.
@@ -205,7 +210,7 @@ The extension does not request or store passwords, authentication tokens, two-fa
 
 | File | Purpose |
 | --- | --- |
-| `vrcwDownloader.user.js` | Tampermonkey version, also used as the extensions' content script: asset detection, interface, ownership and inventory validation, and package selection. |
+| `vrcwDownloader.user.js` | Tampermonkey version, also used as the extensions' content script: asset detection, interface, inventory validation, and package selection. |
 | `chrome/`, `edge/`, `firefox/`, `opera/` | Ready-to-load extension for each browser. These folders are generated; do not edit them. |
 | `src/manifest.json` | Shared part of the extension manifests. |
 | `src/background.js` | Browser downloads, progress tracking, and requests outside the page, with additional validation. |
@@ -215,6 +220,7 @@ The extension does not request or store passwords, authentication tokens, two-fa
 | `icons/chrome/`, `icons/edge/`, `icons/firefox/`, `icons/opera/` | Extension icon of each browser. |
 | `icons/tampermonkey.png` | Icon that Tampermonkey shows for the script. |
 | `icons/store/` | Images to upload in the extension stores. They are not part of the packages. |
+| `icons/repository/` | Picture at the top of this document, and `social-preview.jpg` (1280×640) for **Settings > General > Social preview** on GitHub. They are not part of the packages. |
 | `tools/build.cjs` | Generates the browser folders and packages, including the settings that differ between browsers. |
 | `tests/` | Permission, package-selection, version-history, inventory, localization, packaging, update, security, and public-surface tests. |
 

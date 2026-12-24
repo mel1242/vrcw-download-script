@@ -52,10 +52,9 @@ function response(body, status = 200) {
     };
 }
 
-function createHarness({ avatar, file, currentUsers = [ownerId] }) {
+function createHarness({ avatar, file }) {
     const requests = [];
     const gmDownloads = [];
-    let authCount = 0;
     const context = {
         AbortController,
         Event: class Event {},
@@ -71,12 +70,9 @@ function createHarness({ avatar, file, currentUsers = [ownerId] }) {
         async fetch(url) {
             const value = String(url);
             requests.push(value);
-            if (value.includes('/api/1/auth/user')) {
-                const index = Math.min(authCount++, currentUsers.length - 1);
-                return response({ id: currentUsers[index] });
-            }
-            if (value.includes(`/api/1/avatars/${avatarId}`)) return response(avatar);
-            if (value.includes(`/api/1/file/${fileId}`)) return response(file);
+            const answer = data => (typeof data === 'number' ? response({}, data) : response(data));
+            if (value.includes(`/api/1/avatars/${avatarId}`)) return answer(avatar);
+            if (value.includes(`/api/1/file/${fileId}`)) return answer(file);
             throw new Error(`Unexpected request: ${value}`);
         },
         GM_download(options) {
@@ -87,7 +83,7 @@ function createHarness({ avatar, file, currentUsers = [ownerId] }) {
         setTimeout,
     };
     vm.runInNewContext(instrumented, context, { filename: scriptPath });
-    return { api: context.__VRCW_TEST_API__, authCount: () => authCount, gmDownloads, requests };
+    return { api: context.__VRCW_TEST_API__, gmDownloads, requests };
 }
 
 function makeAvatar(api) {
@@ -155,39 +151,74 @@ test('distinguishes an existing package whose URL is hidden', async () => {
     );
 });
 
-test('blocks a different author before selecting a bundle', async () => {
+test("downloads another author's avatar when VRChat exposes the URL", async () => {
+    // Public avatars are attempted like worlds: VRChat decides by returning a URL.
     const harness = createHarness({
-        avatar: { id: avatarId, authorId: otherId, unityPackages: [pcPackage()] },
+        avatar: {
+            id: avatarId,
+            authorId: otherId,
+            releaseStatus: 'public',
+            unityPackages: [pcPackage()],
+        },
+        file: { extension: '.vrca', versions: [] },
+    });
+    const asset = makeAvatar(harness.api);
+    const versions = await harness.api.loadVersions(asset, 'standalonewindows');
+    const result = await harness.api.downloadBundle(versions[0], asset, 'standalonewindows');
+    assert.equal(result.state, 'complete');
+    assert.equal(harness.gmDownloads.length, 1);
+    assert.equal(harness.gmDownloads[0].name, `${avatarId}_PC_v7.vrca`);
+});
+
+test("reports a hidden URL for another author's public avatar", async () => {
+    // The common case: VRChat lists the bundle but withholds its download URL.
+    const harness = createHarness({
+        avatar: {
+            id: avatarId,
+            authorId: otherId,
+            releaseStatus: 'public',
+            unityPackages: [pcPackage({ assetUrl: null })],
+        },
         file: { extension: '.vrca', versions: [] },
     });
     await assert.rejects(
         harness.api.loadVersions(makeAvatar(harness.api), 'standalonewindows'),
-        error => error?.code === 'owner_only',
+        error => error?.code === 'bundle_url_unavailable',
     );
     assert.equal(harness.gmDownloads.length, 0);
+    // A withheld URL is final: nothing but the avatar itself was requested.
+    assert.deepEqual(harness.requests, [`https://vrchat.com/api/1/avatars/${avatarId}`]);
 });
 
-test('rechecks the current account at click time', async () => {
-    const harness = createHarness({
-        avatar: { id: avatarId, authorId: ownerId, unityPackages: [pcPackage()] },
-        file: { extension: '.vrca', versions: [] },
-        currentUsers: [ownerId, otherId],
-    });
-    const asset = makeAvatar(harness.api);
-    const versions = await harness.api.loadVersions(asset, 'standalonewindows');
-    await assert.rejects(
-        harness.api.downloadBundle(versions[0], asset, 'standalonewindows'),
-        error => error?.code === 'owner_only',
-    );
-    assert.equal(harness.authCount(), 2);
-    assert.equal(harness.gmDownloads.length, 0);
+test("downloads another author's avatar when only its file metadata is refused", async () => {
+    for (const status of [401, 403, 404]) {
+        const harness = createHarness({
+            avatar: { id: avatarId, authorId: otherId, unityPackages: [pcPackage()] },
+            file: status,
+        });
+        const asset = makeAvatar(harness.api);
+        const versions = await harness.api.loadVersions(asset, 'standalonewindows');
+        const result = await harness.api.downloadBundle(versions[0], asset, 'standalonewindows');
+        assert.equal(result.state, 'complete', `file metadata ${status}`);
+    }
+});
+
+test("reports an error when VRChat refuses another author's private avatar", async () => {
+    for (const [status, code] of [[401, 'auth'], [403, 'forbidden'], [404, 'no_packages']]) {
+        const harness = createHarness({ avatar: status, file: 404 });
+        await assert.rejects(
+            harness.api.loadVersions(makeAvatar(harness.api), 'standalonewindows'),
+            error => error?.code === code,
+            `avatar ${status}`,
+        );
+        assert.equal(harness.gmDownloads.length, 0);
+    }
 });
 
 test('downloads an owner-visible VRCA using the exact validated URL', async () => {
     const harness = createHarness({
         avatar: { id: avatarId, authorId: ownerId, unityPackages: [pcPackage()] },
         file: { extension: '.vrca', versions: [] },
-        currentUsers: [ownerId, ownerId],
     });
     const asset = makeAvatar(harness.api);
     const versions = await harness.api.loadVersions(asset, 'standalonewindows');

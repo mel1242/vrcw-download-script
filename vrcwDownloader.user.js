@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      5.6.0
-// @description  Adds VRCW world, owner-authorized VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
-// @description:ja     VRChatのサイトに、VRCWワールド、自分がアップロードしたVRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
-// @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、本人上传的 VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
-// @description:ru     Добавляет на сайт VRChat кнопки скачивания миров VRCW, загруженных вами аватаров VRCA и предметов из вашего инвентаря (VRCP, эмодзи, стикеры, косметика, аксессуары).
+// @version      5.6.1
+// @description  Adds VRCW world, VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
+// @description:ja     VRChatのサイトに、VRCWワールド、VRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
+// @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
+// @description:ru     Добавляет на сайт VRChat кнопки скачивания миров VRCW, аватаров VRCA и предметов из вашего инвентаря (VRCP, эмодзи, стикеры, косметика, аксессуары).
 // @author       VRCUploader Team + Opera GX compatibility edition
 // @license      GPL-3.0-or-later
 // @homepageURL  https://github.com/maikyes/vrchat-authorized-asset-downloader
@@ -32,7 +32,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '5.6.0';
+    const SCRIPT_VERSION = '5.6.1';
     const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const STYLE_ID = 'vrcw-downloader-style';
@@ -50,7 +50,6 @@
             infoSelector: '[aria-label="World Info"], [data-testid*="world-info" i]',
             cardAriaLabel: 'World Card',
             source: 'world',
-            requiresOwnership: false,
         }),
         avatar: Object.freeze({
             kind: 'avatar',
@@ -63,7 +62,6 @@
             infoSelector: '[aria-label="Avatar Info"], [data-testid*="avatar-info" i]',
             cardAriaLabel: 'Avatar Card',
             source: 'avatar',
-            requiresOwnership: true,
         }),
         // Inventory items have no page or link of their own: cards are matched
         // against the signed-in account's inventory (see fetchInventoryItems).
@@ -74,7 +72,6 @@
             extension: 'vrcp',
             mimeType: 'application/x-prop',
             source: 'prop',
-            requiresOwnership: false,
             requiresInventory: true,
         }),
         // VRChat names no file type for the next two, so a type that it reports
@@ -87,7 +84,6 @@
             looseExtension: /^vrc[a-z0-9]{1,3}$/,
             label: 'BUNDLE',
             source: 'accessory',
-            requiresOwnership: false,
             requiresInventory: true,
         }),
         // Drones, portals, warp effects, loading screens, and emoji effects.
@@ -99,7 +95,6 @@
             looseExtension: /^vrc[a-z0-9]{1,3}$/,
             label: 'BUNDLE',
             source: 'cosmetic',
-            requiresOwnership: false,
             requiresInventory: true,
         }),
         // The picture of an emoji or a sticker: one file for every platform.
@@ -109,7 +104,6 @@
             extension: 'png',
             looseExtension: /^(?:png|jpe?g|gif|webp)$/,
             source: 'image',
-            requiresOwnership: false,
             requiresInventory: true,
         }),
     });
@@ -177,8 +171,6 @@
             login: 'Log in to vrchat.com and reload the page.',
             accessShort: 'Access denied',
             access: noun => `Your account does not have access to this ${noun}'s files.`,
-            ownerOnlyShort: 'Use uploader account',
-            ownerOnly: 'Sign in to VRChat with the account that uploaded this avatar. The URL alone does not grant cross-account access.',
             clientOnlyShort: extension => `VRChat blocked ${extension.toUpperCase()}`,
             clientOnly: noun => `VRChat requires a verified client to download ${noun} bundles. The extension cannot bypass a server-side 403 response.`,
             notInInventoryShort: 'Not in inventory',
@@ -240,8 +232,6 @@
             login: 'vrchat.comにログインして、ページを再読み込みしてください。',
             accessShort: 'アクセス不可',
             access: noun => `このアカウントには、この${noun}のファイルにアクセスする権限がありません。`,
-            ownerOnlyShort: 'アップロード者のみ',
-            ownerOnly: 'このアバターをアップロードしたアカウントでVRChatにログインしてください。URLだけでは、別のアカウントからアクセスできません。',
             clientOnlyShort: extension => `VRChatが${extension.toUpperCase()}を拒否`,
             clientOnly: noun => `${noun}のバンドルをダウンロードするには、VRChatの認証済みクライアントが必要です。サーバーの403応答を、この拡張機能で回避することはできません。`,
             notInInventoryShort: 'インベントリにありません',
@@ -303,8 +293,6 @@
             login: '请登录 vrchat.com，然后刷新页面。',
             accessShort: '无访问权限',
             access: noun => `你的账号无权访问此${noun}的文件。`,
-            ownerOnlyShort: '仅限上传者',
-            ownerOnly: '请使用上传此虚拟形象的账号登录 VRChat。仅凭链接无法跨账号访问。',
             clientOnlyShort: extension => `VRChat 拒绝了 ${extension.toUpperCase()}`,
             clientOnly: noun => `VRChat 要求使用经过验证的客户端下载${noun}资源包。本扩展无法绕过服务器返回的 403 响应。`,
             notInInventoryShort: '不在库存中',
@@ -367,8 +355,6 @@
             login: 'Войдите на vrchat.com и перезагрузите страницу.',
             accessShort: 'Нет доступа',
             access: noun => `У вашей учётной записи нет доступа к файлам этого ${noun}.`,
-            ownerOnlyShort: 'Только для автора',
-            ownerOnly: 'Войдите в VRChat под учётной записью, с которой был загружен этот аватар. Одна только ссылка не даёт доступа с другой учётной записи.',
             clientOnlyShort: extension => `VRChat отклонил ${extension.toUpperCase()}`,
             clientOnly: noun => `Чтобы скачать пакет этого ${noun}, VRChat требует проверенный клиент. Расширение не может обойти ответ сервера 403.`,
             notInInventoryShort: 'Нет в инвентаре',
@@ -572,10 +558,35 @@
         }
         /* Avatar tiles are wider, with platform icons in the top right corner. */
         .vrcw-overlay[data-asset-kind="avatar"] { max-width: calc(100% - 44px); }
-        /* Below the unfavorite button in the top right corner of a world tile. */
-        button ~ .vrcw-row.vrcw-overlay { top: 40px; }
+        /* On the same line as the unfavorite button, 34px by 32px, in the top
+           right corner of a favorite world. */
+        button ~ .vrcw-row.vrcw-overlay { top: 2px; left: 4px; max-width: calc(100% - 40px); }
         .vrcw-overlay .vrcw-dl-btn,
         .vrcw-overlay .vrcw-ver-trigger { padding: 3px 4px; gap: 3px; font-size: 11.5px; }
+        /* No space around the text, as the tiles are narrow. If it is still not
+           enough, the arrow wraps onto a second line, which is cut off. */
+        .vrcw-overlay .vrcw-ver-trigger {
+            flex-wrap: wrap;
+            align-content: flex-start;
+            justify-content: flex-start;
+            height: 28px;
+            padding: 0;
+            gap: 0 2px;
+            overflow: hidden;
+        }
+        /* Centers the capital letters themselves. With the line height alone,
+           Chromium draws them more than 1px above the middle. */
+        .vrcw-overlay .vrcw-dl-btn { padding-block: 0; }
+        .vrcw-overlay .vrcw-lbl { line-height: 26px; }
+        @supports (text-box: trim-both cap alphabetic) {
+            .vrcw-overlay .vrcw-lbl {
+                text-box: trim-both cap alphabetic;
+                padding-block: calc((26px - 1cap) / 2);
+            }
+        }
+        /* The platform is about half as wide: let both lose the same width, but
+           only the version is ever shortened. */
+        .vrcw-overlay .vrcw-ver:not(:last-child) { flex-shrink: 1.8; min-width: min-content; }
         .vrcw-overlay .vrcw-dl-btn { flex-shrink: 0; min-width: 26px; }
         .vrcw-overlay .vrcw-dl-btn:not([data-busy], .ok, .err) .vrcw-lbl { display: none; }
         .vrcw-overlay .vrcw-ver-trigger::after { border-width: 4px 4px 0; }
@@ -584,6 +595,7 @@
         .vrcw-overlay .vrcw-dl-btn:is([data-busy], .ok) ~ .vrcw-ver,
         .vrcw-overlay .vrcw-dl-btn.err ~ .vrcw-ver:last-child { display: none; }
         .vrcw-overlay .vrcw-dl-btn.err { flex-shrink: 1; }
+        .vrcw-overlay .vrcw-dl-btn.err + .vrcw-ver:not(:last-child) { flex-shrink: 99; }
 
         .vrcw-row.vrcw-inventory { margin: 8px 0 0; }
         .vrcw-inventory .vrcw-dl-btn,
@@ -753,7 +765,6 @@
     const versionCache = new Map();
     const historyCache = new Map();
     const fileInfoCache = new Map();
-    const currentUserCache = new Map();
 
     // Showing a size takes up to two requests per asset. Background loading is
     // therefore queued, and it stops for a while once VRChat answers with 429.
@@ -798,6 +809,29 @@
     const LAST_VERSION_KEY = 'lastVersion';
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
+        {
+            version: '5.6.1',
+            en: [
+                'On favorite worlds in the world lists, the controls are now on the same line as the trash button, and there is less empty space around their text.',
+                'File sizes are now shorter, for example 76.3MB instead of 76.3 MB.',
+                'Avatars that other people uploaded can now be downloaded when VRChat shares their files. If it does not share them, the button reports that the URL is hidden.',
+            ],
+            ja: [
+                'ワールド一覧のお気に入りワールドで、操作ボタンがごみ箱ボタンと同じ1行に収まるようになりました。一覧のボタンは左寄せにし、文字の左右の余白をなくしました。',
+                'ファイルサイズの数字と単位の間の空白をなくしました（例：76.3MB）。',
+                '他の人がアップロードしたアバターも、VRChatがファイルを公開していればダウンロードできるようになりました。公開されていない場合は、ボタンに「URL非公開」と表示されます。',
+            ],
+            zh: [
+                '在世界列表的收藏世界上，控件现在与垃圾桶按钮显示在同一行，并去掉了文字两侧的空白。',
+                '文件大小的数字与单位之间不再有空格（例如 76.3MB）。',
+                '现在也可以下载他人上传的虚拟形象，前提是 VRChat 公开了其文件。如果未公开，按钮会提示 URL 未公开。',
+            ],
+            ru: [
+                'На избранных мирах в списках кнопки теперь находятся в одной строке с корзиной, а пустое место вокруг их текста убрано.',
+                'Размер файлов теперь пишется без пробела, например 76.3MB.',
+                'Аватары, загруженные другими людьми, теперь можно скачать, если VRChat открывает их файлы. Если он их не открывает, кнопка сообщает, что URL скрыт.',
+            ],
+        },
         {
             version: '5.6.0',
             en: [
@@ -1130,10 +1164,6 @@
         return data;
     }
 
-    function getCurrentUser() {
-        return memoized(currentUserCache, 'me', () => fetchCurrentUser());
-    }
-
     async function verifyInventoryItem(asset) {
         const held = asset.inventoryItem;
         const missing = () => new VrcwError('not_in_inventory', 'Item is not in the current inventory', {
@@ -1163,34 +1193,13 @@
     }
 
     async function verifyDownloadPermission(asset) {
-        if (asset.spec.requiresInventory) {
-            await verifyInventoryItem(asset);
-            return;
-        }
-        if (!asset.spec.requiresOwnership) return;
-
-        // Always re-check at click time: another tab may have changed accounts
-        // after the package/version picker was opened.
-        const currentUser = await fetchCurrentUser(asset);
-        let data;
-        try {
-            data = await requestJson(
-                `https://vrchat.com/api/1/${asset.spec.apiCollection}/${encodeURIComponent(asset.id)}`,
-            );
-        } catch (error) {
-            throw mapApiError(error, asset);
-        }
-        if (data?.authorId !== currentUser.id) {
-            throw new VrcwError('owner_only', 'Avatar is not owned by the current user', {
-                details: { asset, authorId: data?.authorId || null },
-            });
-        }
+        // Worlds and avatars need no check here: VRChat decides whether to return a URL.
+        if (asset.spec.requiresInventory) await verifyInventoryItem(asset);
     }
 
     async function fetchUnityPackages(asset) {
         if (asset.kind === 'image') return [{ platform: IMAGE_PLATFORM.id, assetUrl: asset.url }];
 
-        const currentUser = asset.spec.requiresOwnership ? await getCurrentUser() : null;
         const base = `https://vrchat.com/api/1/${asset.spec.apiCollection}/${encodeURIComponent(asset.id)}`;
         const endpoints = asset.kind === 'world' ? [base, `${base}/files`] : [base];
         const errors = [];
@@ -1198,11 +1207,6 @@
         for (const url of endpoints) {
             try {
                 const data = await requestJson(url);
-                if (asset.spec.requiresOwnership && data?.authorId !== currentUser.id) {
-                    throw new VrcwError('owner_only', 'Avatar is not owned by the current user', {
-                        details: { asset, authorId: data?.authorId || null },
-                    });
-                }
                 const packages = readPackages(data);
                 if (packages.length && asset.kind === 'cosmetic') {
                     // Only the bundle as a whole has a date.
@@ -1210,7 +1214,6 @@
                 }
                 if (packages.length) return packages;
             } catch (error) {
-                if (error?.code === 'owner_only') throw error;
                 errors.push(error);
             }
         }
@@ -1328,7 +1331,7 @@
             unit++;
         }
         const decimals = unit === 0 ? 0 : unit === 1 ? 1 : 2;
-        return `${size.toFixed(decimals)} ${units[unit]}`;
+        return `${size.toFixed(decimals)}${units[unit]}`;
     }
 
     function formatVersionDate(value) {
@@ -2136,7 +2139,6 @@
         switch (error?.code) {
             case 'auth': return { short: text.loginShort, full: text.login };
             case 'forbidden': return { short: text.accessShort, full: text.access(noun) };
-            case 'owner_only': return { short: text.ownerOnlyShort, full: text.ownerOnly };
             case 'client_verification_required':
                 return { short: text.clientOnlyShort(asset?.spec.label || extension), full: text.clientOnly(noun) };
             case 'not_in_inventory':
@@ -2171,7 +2173,7 @@
 
     function logControlError(error) {
         const expected = [
-            'auth', 'forbidden', 'owner_only', 'not_in_inventory', 'client_verification_required',
+            'auth', 'forbidden', 'not_in_inventory', 'client_verification_required',
             'rate_limit', 'no_packages', 'bundle_url_unavailable',
             'no_platform', 'wrong_file_type', 'download_not_enabled',
             'download_not_whitelisted', 'download_not_permitted',
@@ -2323,7 +2325,7 @@
             return failure && failure.expiresAt > Date.now() ? failure : null;
         }
 
-        // Newest version: "Latest 76.3 MB". Any other: "v9 · 66.4 MB · 2025-04-27".
+        // Newest version: "Latest 76.3MB". Any other: "v9 · 66.4MB · 2025-04-27".
         function refreshVersionTrigger() {
             const list = readLocalVersions(platform);
             const entry = selected || list?.[0] || null;
