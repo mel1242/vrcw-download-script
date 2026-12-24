@@ -7,7 +7,7 @@ body {
     width: 300px;
     margin: 0;
     color: #eef7fa;
-    background: linear-gradient(145deg, #141820, #202b35);
+    background: #181b1f;
 }
 
 main {
@@ -25,7 +25,7 @@ main {
     letter-spacing: .06em;
 }
 
-.status span {
+.status i {
     width: 9px;
     height: 9px;
     border-radius: 50%;
@@ -49,26 +49,20 @@ button {
     width: 100%;
     padding: 10px 12px;
     color: #fff;
-    background: #367bd8;
-    border: 1px solid rgba(255,255,255,.2);
-    border-radius: 8px;
-    font: 700 13px/1 system-ui, sans-serif;
+    background: #064b5c;
+    border: 2px solid #064b5c;
+    border-radius: 4px;
+    font: 600 13px/1 system-ui, sans-serif;
     cursor: pointer;
 }
 
-button:hover { background: #438ae7; }
-button:focus-visible { outline: 2px solid #8edcff; outline-offset: 2px; }
+button:hover { background: #04333f; }
+button:focus-visible { outline: 2px solid #6ae3f9; outline-offset: 2px; }
 
 .actions {
     display: grid;
     gap: 8px;
 }
-
-.actions button:last-child {
-    background: #7a4bc6;
-}
-
-.actions button:last-child:hover { background: #8b5bd7; }
 
 small {
     display: block;

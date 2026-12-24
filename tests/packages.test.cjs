@@ -1,0 +1,79 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const zlib = require('node:zlib');
+
+const { BROWSERS, buildFiles, createZip, differences } = require('../tools/build.cjs');
+const root = path.join(__dirname, '..');
+const manifestOf = browser => JSON.parse(buildFiles(browser).get('manifest.json'));
+
+test('every browser folder matches the shared sources', () => {
+    assert.deepEqual(Object.keys(BROWSERS).sort(), ['chrome', 'edge', 'firefox', 'opera']);
+    for (const browser of Object.keys(BROWSERS)) {
+        assert.deepEqual(differences(browser, buildFiles(browser)), { changed: [], extra: [] },
+            `${browser}/ is out of date; run "npm run build"`);
+    }
+});
+
+test('the userscript stays in the root and is the extension content script', () => {
+    const userscript = fs.readFileSync(path.join(root, 'vrcwDownloader.user.js'));
+    for (const browser of Object.keys(BROWSERS)) {
+        assert.ok(buildFiles(browser).get('content.js').equals(userscript), browser);
+    }
+    // Tampermonkey needs these grants for the same features as the extensions.
+    const header = userscript.toString().split('// ==/UserScript==')[0];
+    for (const line of [
+        '@grant        GM_download', '@grant        GM_xmlhttpRequest',
+        '@connect      vrchat.com', '@connect      vrchat.cloud',
+    ]) assert.ok(header.includes(`// ${line}\n`), line);
+});
+
+test('each manifest uses the background type its browser supports', () => {
+    for (const browser of ['chrome', 'edge', 'opera']) {
+        const manifest = manifestOf(browser);
+        assert.deepEqual(manifest.background, { service_worker: 'background.js' }, browser);
+        assert.equal('browser_specific_settings' in manifest, false, browser);
+    }
+    const firefox = manifestOf('firefox');
+    assert.deepEqual(firefox.background, { scripts: ['background.js'] });
+    assert.match(firefox.browser_specific_settings.gecko.id, /^[a-z0-9._-]+@[a-z0-9._-]+$/i);
+    assert.deepEqual(firefox.browser_specific_settings.gecko.data_collection_permissions, { required: ['none'] });
+});
+
+test('packages differ only in their manifest and contain every referenced file', () => {
+    const chrome = buildFiles('chrome');
+    for (const browser of Object.keys(BROWSERS)) {
+        const files = buildFiles(browser);
+        assert.deepEqual([...files.keys()], [...chrome.keys()], browser);
+        for (const [name, content] of files) {
+            if (name !== 'manifest.json') assert.ok(content.equals(chrome.get(name)), `${browser}/${name}`);
+        }
+        const manifest = manifestOf(browser);
+        const referenced = [
+            ...Object.values(manifest.icons), ...Object.values(manifest.action.default_icon),
+            manifest.action.default_popup, ...manifest.content_scripts.flatMap(script => script.js),
+            manifest.background.service_worker || manifest.background.scripts[0],
+        ];
+        for (const name of referenced) assert.ok(files.has(name), `${browser}: ${name}`);
+    }
+});
+
+test('archives are valid, reproducible ZIP files', () => {
+    const files = buildFiles('firefox');
+    const archive = createZip(files);
+    assert.ok(archive.equals(createZip(buildFiles('firefox'))));
+
+    let offset = 0;
+    for (const [name, content] of files) {
+        assert.equal(archive.readUInt32LE(offset), 0x04034b50);
+        const size = archive.readUInt32LE(offset + 18);
+        const start = offset + 30 + archive.readUInt16LE(offset + 26);
+        assert.equal(archive.toString('utf8', offset + 30, start), name);
+        assert.ok(zlib.inflateRawSync(archive.subarray(start, start + size)).equals(content), name);
+        offset = start + size;
+    }
+    assert.equal(archive.readUInt32LE(offset), 0x02014b50);
+});

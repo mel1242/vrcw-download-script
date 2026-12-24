@@ -3,9 +3,14 @@
 const DOWNLOAD_MESSAGE = 'VRCHAT_ASSET_DOWNLOAD';
 const LEGACY_DOWNLOAD_MESSAGE = 'VRCW_DOWNLOAD';
 const STATUS_MESSAGE = 'VRCW_DOWNLOAD_STATUS';
+const API_MESSAGE = 'VRCHAT_API_GET';
+const HEADER_MESSAGE = 'VRCHAT_ASSET_HEADER';
 const STORAGE_PREFIX = 'vrcwDownload:';
+const HEADER_BYTES = 16;
+const REQUEST_TIMEOUT_MS = 18000;
 const FILE_PATH_RE = /^\/api\/1\/file\/file_[0-9a-zA-Z-]+\/\d+\/file(?:\/variant\/[a-z0-9_-]+)?\/?$/i;
 const pendingDownloads = new Map();
+const IS_FIREFOX = chrome.runtime.getURL('').startsWith('moz-extension:');
 
 function isAllowedPage(value) {
     try {
@@ -35,7 +40,63 @@ const UUID_PATTERN = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 const ASSET_RULES = Object.freeze({
     world: Object.freeze({ idPattern: new RegExp(`^wrld_${UUID_PATTERN}$`), extension: 'vrcw', nameType: '' }),
     avatar: Object.freeze({ idPattern: new RegExp(`^avtr_${UUID_PATTERN}$`), extension: 'vrca', nameType: 'Avatar_' }),
+    prop: Object.freeze({ idPattern: new RegExp(`^prop_${UUID_PATTERN}$`), extension: 'vrcp', nameType: 'Prop_' }),
 });
+
+// The only read-only endpoints the website controls need.
+const API_PATH_RE = new RegExp(`^/api/1/(?:${[
+    'auth/user',
+    `worlds/wrld_${UUID_PATTERN}(?:/files)?`,
+    `avatars/avtr_${UUID_PATTERN}`,
+    `props/prop_${UUID_PATTERN}`,
+    'file/file_[0-9a-zA-Z-]+',
+    'analysis/file_[0-9a-zA-Z-]+/\\d+/(?:standard|security)',
+    `inventory(?:/global|/inv_${UUID_PATTERN})?`,
+].join('|')})$`);
+
+function isAllowedApiRequest(value) {
+    try {
+        const url = new URL(value);
+        return url.origin === 'https://vrchat.com' && API_PATH_RE.test(url.pathname);
+    } catch {
+        return false;
+    }
+}
+
+async function readApi(url) {
+    const response = await fetch(url, {
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    return { ok: true, status: response.status, data: await response.json().catch(() => null) };
+}
+
+// Reads only the first bytes, then drops the connection, even if the server
+// ignores the range and starts to send the whole file.
+async function readHeader(url) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+        const response = await fetch(url, {
+            credentials: 'include',
+            headers: { Range: `bytes=0-${HEADER_BYTES - 1}` },
+            signal: controller.signal,
+        });
+        if (!response.ok) return { ok: false, error: `HTTP ${response.status}` };
+        const reader = response.body.getReader();
+        let header = '';
+        while (header.length < HEADER_BYTES) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            header += String.fromCharCode(...value.subarray(0, HEADER_BYTES - header.length));
+        }
+        return { ok: true, header };
+    } finally {
+        clearTimeout(timeout);
+        controller.abort();
+    }
+}
 
 function isSafeFilename(value) {
     return typeof value === 'string' &&
@@ -116,12 +177,29 @@ function sendStatus(record, payload) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (![DOWNLOAD_MESSAGE, LEGACY_DOWNLOAD_MESSAGE].includes(message?.type)) return false;
+    const readers = {
+        [API_MESSAGE]: [isAllowedApiRequest, readApi],
+        [HEADER_MESSAGE]: [isAllowedDownload, readHeader],
+    };
+    const type = message?.type;
+    const isReader = Object.hasOwn(readers, type || '');
+    if (!isReader && ![DOWNLOAD_MESSAGE, LEGACY_DOWNLOAD_MESSAGE].includes(type)) return false;
 
     const source = sender.url || sender.tab?.url || '';
     if (!isAllowedPage(source)) {
         sendResponse({ ok: false, error: { code: 'not_permitted', message: 'Invalid sender' } });
         return false;
+    }
+    if (isReader) {
+        const [isAllowed, read] = readers[type];
+        if (!isAllowed(message.url)) {
+            sendResponse({ ok: false, error: { code: 'not_permitted', message: 'Invalid request' } });
+            return false;
+        }
+        read(message.url).then(sendResponse, error => {
+            sendResponse({ ok: false, error: String(error?.message || error) });
+        });
+        return true;
     }
     const validFilename = message.type === LEGACY_DOWNLOAD_MESSAGE
         ? isAllowedLegacyFilename(message.filename)
@@ -141,6 +219,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         filename: message.filename,
         conflictAction: 'uniquify',
         saveAs: false,
+        // Firefox needs this to send a private window's session.
+        ...(IS_FIREFOX && sender.tab.incognito ? { incognito: true } : {}),
     }, downloadId => {
         const error = chrome.runtime.lastError;
         if (error || !Number.isInteger(downloadId)) {
@@ -148,7 +228,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 ok: false,
                 error: {
                     code: 'download_failed',
-                    message: error?.message || 'Opera did not start the download',
+                    message: error?.message || 'The browser did not start the download',
                 },
             });
             return;
