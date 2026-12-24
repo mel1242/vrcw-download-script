@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      5.6.1
+// @version      5.7.0
 // @description  Adds VRCW world, VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、VRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
@@ -27,12 +27,13 @@
 // @connect      www.vrchat.com
 // @connect      api.vrchat.cloud
 // @connect      vrchat.cloud
+// @connect      raw.githubusercontent.com
 // ==/UserScript==
 
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '5.6.1';
+    const SCRIPT_VERSION = '5.7.0';
     const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const STYLE_ID = 'vrcw-downloader-style';
@@ -209,6 +210,12 @@
             notEncrypted: 'Not encrypted',
             installedVersion: version => `v${version} is installed`,
             updatedVersion: version => `Updated to v${version}`,
+            updateAvailable: version => `v${version} is available`,
+            updateWithTampermonkey: 'Select Update, then confirm it in Tampermonkey. VRChat reloads by itself when you come back to this tab.',
+            updateWithExtension: 'Select Update and allow the browser to replace the files in the extension\'s folder.',
+            updateWithFirefox: 'Firefox cannot replace the files by itself. Select Update to open the instructions.',
+            update: 'Update',
+            later: 'Later',
             close: 'Close',
             loading: 'Loading…',
             platformPicker: 'Choose platform',
@@ -270,6 +277,12 @@
             notEncrypted: '暗号化なし',
             installedVersion: version => `v${version}をインストールしました`,
             updatedVersion: version => `v${version}に更新しました`,
+            updateAvailable: version => `v${version}に更新できます`,
+            updateWithTampermonkey: '「更新」を押し、Tampermonkeyの画面でも更新を確定してください。このタブに戻ると、VRChatが自動で再読み込みされます。',
+            updateWithExtension: '「更新」を押し、拡張機能のフォルダーにあるファイルの置き換えを許可してください。',
+            updateWithFirefox: 'Firefoxでは自動で置き換えられません。「更新」を押すと手順が開きます。',
+            update: '更新',
+            later: '後で',
             close: '閉じる',
             loading: '読み込み中…',
             platformPicker: 'プラットフォームを選択',
@@ -331,6 +344,12 @@
             notEncrypted: '未加密',
             installedVersion: version => `已安装 v${version}`,
             updatedVersion: version => `已更新到 v${version}`,
+            updateAvailable: version => `可更新到 v${version}`,
+            updateWithTampermonkey: '请点击“更新”，然后在 Tampermonkey 中确认。返回此标签页时，VRChat 会自动重新加载。',
+            updateWithExtension: '请点击“更新”，并允许浏览器替换扩展程序文件夹中的文件。',
+            updateWithFirefox: 'Firefox 无法自动替换文件。点击“更新”可查看说明。',
+            update: '更新',
+            later: '稍后',
             close: '关闭',
             loading: '正在加载…',
             platformPicker: '选择平台',
@@ -393,6 +412,12 @@
             notEncrypted: 'Без шифрования',
             installedVersion: version => `Установлена версия ${version}`,
             updatedVersion: version => `Обновлено до версии ${version}`,
+            updateAvailable: version => `Доступна версия ${version}`,
+            updateWithTampermonkey: 'Нажмите «Обновить» и подтвердите обновление в Tampermonkey. Когда вы вернётесь на эту вкладку, VRChat перезагрузится сам.',
+            updateWithExtension: 'Нажмите «Обновить» и разрешите браузеру заменить файлы в папке расширения.',
+            updateWithFirefox: 'Firefox не может заменить файлы сам. Нажмите «Обновить», чтобы открыть инструкцию.',
+            update: 'Обновить',
+            later: 'Позже',
             close: 'Закрыть',
             loading: 'Загрузка…',
             platformPicker: 'Выбрать платформу',
@@ -732,9 +757,9 @@
         .vrcw-news-title { color: #6ae3f9; font-size: 16px; font-weight: 700; }
         .vrcw-news ul { margin: 8px 0 12px; padding: 0 0 0 20px; list-style: disc; }
         .vrcw-news li { margin: 4px 0; }
+        .vrcw-news p { margin: 8px 0 12px; }
+        .vrcw-news-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
         .vrcw-news button {
-            display: block;
-            margin: 0 0 0 auto;
             padding: 6px 16px;
             color: #fff;
             background: #064b5c;
@@ -803,12 +828,36 @@
     }
 
     // ------------------------------------------------------------------
-    // Updates: Tampermonkey installs them without telling the user
+    // Updates: installed by Tampermonkey or the browser without telling the user
     // ------------------------------------------------------------------
 
     const LAST_VERSION_KEY = 'lastVersion';
+    const UPDATE_LATER_KEY = 'vrcwUpdateLater';
+    // GitHub serves a file for up to five minutes before it looks for a new one.
+    const UPDATE_CHECK_MS = 5 * 60 * 1000;
+    const UPDATE_LATER_MS = 24 * 60 * 60 * 1000;
+    const UPDATE_URL = 'https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js';
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
+        {
+            version: '5.7.0',
+            en: [
+                'While VRChat is open, the script looks for a new version every few minutes and offers it on the page.',
+                'The Chrome, Edge, and Opera extensions can now replace their own files with a new version, and pages that are already open switch to it.',
+            ],
+            ja: [
+                'VRChatを開いている間、数分ごとに新しいバージョンを確認し、見つかるとページ上でお知らせするようになりました。',
+                'Chrome・Edge・Opera用の拡張機能は、自分のファイルを新しいバージョンに置き換えられるようになりました。開いているページもそのまま切り替わります。',
+            ],
+            zh: [
+                '打开 VRChat 期间，脚本每隔几分钟检查一次新版本，发现后会在页面上提示。',
+                'Chrome、Edge 和 Opera 扩展程序现在可以将自身文件替换为新版本，已打开的页面也会随之切换。',
+            ],
+            ru: [
+                'Пока открыт VRChat, скрипт каждые несколько минут проверяет, есть ли новая версия, и предлагает её на странице.',
+                'Расширения для Chrome, Edge и Opera теперь могут заменять свои файлы новой версией, и открытые страницы сразу переходят на неё.',
+            ],
+        },
         {
             version: '5.6.1',
             en: [
@@ -899,12 +948,7 @@
         return changes.flatMap(entry => entry[locale]);
     }
 
-    // Returns the news once per version, and only in Tampermonkey.
-    function takeUpdateNews() {
-        if (typeof GM_getValue !== 'function' || typeof GM_setValue !== 'function') return null;
-        const previous = GM_getValue(LAST_VERSION_KEY, null);
-        if (previous === SCRIPT_VERSION) return null;
-        GM_setValue(LAST_VERSION_KEY, SCRIPT_VERSION);
+    function updateNews(previous) {
         const changes = releaseNotesSince(previous);
         if (!changes.length) return null;
         return {
@@ -913,6 +957,68 @@
                 : text.installedVersion(SCRIPT_VERSION),
             changes,
         };
+    }
+
+    // Returns the news once per version, and only in Tampermonkey. The
+    // extensions keep track of it in their background script.
+    function takeUpdateNews() {
+        if (typeof GM_getValue !== 'function' || typeof GM_setValue !== 'function') return null;
+        const previous = GM_getValue(LAST_VERSION_KEY, null);
+        if (previous === SCRIPT_VERSION) return null;
+        GM_setValue(LAST_VERSION_KEY, SCRIPT_VERSION);
+        return updateNews(previous);
+    }
+
+    // Reads the version of the published script; the first lines are enough.
+    function readPublishedVersion(request) {
+        return new Promise((resolve, reject) => {
+            const fail = reason => reject(new VrcwError('network', 'Update check failed', { details: reason }));
+            request({
+                method: 'GET',
+                url: UPDATE_URL,
+                headers: { Range: 'bytes=0-1023' },
+                anonymous: true,
+                timeout: API_TIMEOUT_MS,
+                onload({ status, responseText }) {
+                    const version = String(responseText).match(/^\/\/ @version\s+([\d.]+)\s*$/m)?.[1];
+                    if ([200, 206].includes(status) && version) resolve(version);
+                    else fail(status);
+                },
+                onerror: fail,
+                ontimeout: fail,
+            });
+        });
+    }
+
+    // Returns the newer version that the user can install, and the version
+    // from which an extension has just been updated.
+    async function findUpdate() {
+        const request = gmRequestFunction();
+        if (request) {
+            // The user can switch updates off for each script in Tampermonkey.
+            const isAllowed = typeof GM_info !== 'object' || GM_info?.scriptWillUpdate !== false;
+            return { version: isAllowed ? await readPublishedVersion(request) : null, updatedFrom: null };
+        }
+        if (extensionRuntime()) return askExtension({ type: 'VRCHAT_ASSET_UPDATE_CHECK' });
+        return { version: null, updatedFrom: null };
+    }
+
+    function isUpdateWanted(version) {
+        if (!version || compareVersions(version, SCRIPT_VERSION) <= 0) return false;
+        try {
+            const [postponed, until] = (localStorage.getItem(UPDATE_LATER_KEY) || '').split('|');
+            return postponed !== version || !(Number(until) > Date.now());
+        } catch {
+            return true;
+        }
+    }
+
+    function postponeUpdate(version) {
+        try {
+            localStorage.setItem(UPDATE_LATER_KEY, `${version}|${Date.now() + UPDATE_LATER_MS}`);
+        } catch {
+            // Without storage the page offers the update again after a reload.
+        }
     }
 
     function gmRequestFunction() {
@@ -3217,46 +3323,104 @@
     }
 
     // ------------------------------------------------------------------
-    // News after an update
+    // News after an update, and the offer of a new version
     // ------------------------------------------------------------------
 
-    function announceUpdate() {
-        const news = takeUpdateNews();
-        if (!news) return;
-        const appName = 'VRChat Asset Downloader';
+    const APP_NAME = 'VRChat Asset Downloader';
+    let updateTimer = null;
+    let lastUpdateCheck = 0;
+    let offeredVersion = null;
 
+    function showPanel({ title, changes = [], note = '', actions }) {
+        document.querySelectorAll('.vrcw-news').forEach(panel => panel.remove());
         const panel = document.createElement('div');
         panel.className = 'vrcw-news';
         panel.lang = text.languageTag;
         panel.setAttribute('role', 'status');
         panel.dataset.scriptInstance = INSTANCE_ID;
-        const app = document.createElement('div');
-        app.className = 'vrcw-news-app';
-        app.textContent = appName;
-        const title = document.createElement('div');
-        title.className = 'vrcw-news-title';
-        title.textContent = news.title;
-        const list = document.createElement('ul');
-        for (const change of news.changes) {
-            const item = document.createElement('li');
-            item.textContent = change;
-            list.appendChild(item);
+        const addText = (tag, className, content, parent = panel) => {
+            const element = document.createElement(tag);
+            if (className) element.className = className;
+            element.textContent = content;
+            parent.appendChild(element);
+            return element;
+        };
+        addText('div', 'vrcw-news-app', APP_NAME);
+        addText('div', 'vrcw-news-title', title);
+        if (note) addText('p', '', note);
+        if (changes.length) {
+            const list = addText('ul', '', '');
+            for (const change of changes) addText('li', '', change, list);
         }
-        const close = document.createElement('button');
-        close.type = 'button';
-        close.textContent = text.close;
-        close.addEventListener('click', () => panel.remove());
-        panel.append(app, title, list, close);
+        const buttons = addText('div', 'vrcw-news-actions', '');
+        for (const [label, action] of actions) {
+            const button = addText('button', '', label, buttons);
+            button.type = 'button';
+            button.addEventListener('click', () => {
+                panel.remove();
+                action?.();
+            });
+        }
         document.body.appendChild(panel);
+    }
 
+    function announceUpdate(news) {
+        if (!news) return;
+        showPanel({ ...news, actions: [[text.close]] });
         if (typeof GM_notification === 'function') {
             GM_notification({
-                title: `${appName}: ${news.title}`,
+                title: `${APP_NAME}: ${news.title}`,
                 text: news.changes.map(change => `・${change}`).join('\n'),
                 tag: 'vrcw-update',
                 silent: true,
                 timeout: 20000,
             });
+        }
+    }
+
+    // Tampermonkey shows its confirmation in a tab of its own. The new version
+    // runs from the next time the page loads, so reload when the user returns.
+    function installWithTampermonkey() {
+        window.open(UPDATE_URL, '_blank', 'noopener');
+        const reload = () => {
+            if (document.hidden) return;
+            document.removeEventListener('visibilitychange', reload);
+            if (!disposed && !document.querySelector('.vrcw-dl-btn[data-busy]')) location.reload();
+        };
+        document.addEventListener('visibilitychange', reload);
+    }
+
+    function offerUpdate(version) {
+        if (offeredVersion === version || !isUpdateWanted(version)) return;
+        offeredVersion = version;
+        const isTampermonkey = Boolean(gmRequestFunction());
+        const isFirefox = extensionRuntime()?.getURL('').startsWith('moz-extension:');
+        showPanel({
+            title: text.updateAvailable(version),
+            note: isTampermonkey
+                ? text.updateWithTampermonkey
+                : (isFirefox ? text.updateWithFirefox : text.updateWithExtension),
+            actions: [
+                [text.later, () => postponeUpdate(version)],
+                [text.update, () => {
+                    if (isTampermonkey) installWithTampermonkey();
+                    else askExtension({ type: 'VRCHAT_ASSET_UPDATE_PAGE' }).catch(logControlError);
+                }],
+            ],
+        });
+    }
+
+    async function checkForUpdate() {
+        if (disposed || document.hidden || Date.now() - lastUpdateCheck < UPDATE_CHECK_MS) return;
+        lastUpdateCheck = Date.now();
+        try {
+            const { version, updatedFrom } = await findUpdate();
+            if (disposed) return;
+            if (updatedFrom) announceUpdate(updateNews(updatedFrom));
+            offerUpdate(version);
+        } catch (error) {
+            // The next check comes in a few minutes.
+            console.debug('[VRChat Assets] Update check failed:', error);
         }
     }
 
@@ -3343,6 +3507,8 @@
         clearTimeout(preloadTimer);
         if (refreshTimer) clearTimeout(refreshTimer);
         clearInterval(locationTimer);
+        clearInterval(updateTimer);
+        document.removeEventListener('visibilitychange', checkForUpdate);
         window.removeEventListener('popstate', detectLocationChange);
         window.removeEventListener('hashchange', detectLocationChange);
         if (history.pushState === pushStateWrapper) history.pushState = originalPushState;
@@ -3355,7 +3521,10 @@
 
     function start() {
         refreshNow();
-        announceUpdate();
+        announceUpdate(takeUpdateNews());
+        checkForUpdate();
+        updateTimer = setInterval(checkForUpdate, UPDATE_CHECK_MS);
+        document.addEventListener('visibilitychange', checkForUpdate);
     }
 
     if (document.body) {

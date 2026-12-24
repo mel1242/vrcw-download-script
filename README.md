@@ -162,13 +162,32 @@ Copies installed from `maikyes/vrchat-authorized-asset-downloader` or `VRCUpload
 - **VRChat Authorized Asset Downloader** (maikyes) is replaced by the new version.
 - **VRChat World Downloader** (VRCUploader) has a different name and stays installed next to the new script. Delete it in the Tampermonkey dashboard.
 
-### Automatic updates
+## Automatic updates
 
-Tampermonkey checks this repository's `main` branch once a day by default and installs a higher version by itself. The next time you open or reload VRChat, the script says that it was updated and lists the changes, on the page and as a desktop notification. To check immediately, open the Tampermonkey menu on any page and select **Utilities > Check for userscript updates**.
+While a VRChat page is open and visible, the script looks for a new version when the page opens and then every five minutes. GitHub itself can take up to five minutes to serve a new file. After the update, a message on the page lists the changes.
 
+| Installed as | What happens when a new version is published | What you have to do |
+| --- | --- | --- |
+| Extension from a browser store | The extension asks the store at once, instead of after several hours, and switches to the new version. | Nothing. A new version reaches the store only after the store's review. |
+| Extension from a folder: Chrome, Edge, Opera, Opera GX | The page offers the version. The extension replaces the files in its own folder with the newest ones from this repository and restarts. | Select **Update**, then **Update now**, and allow the change. The first time, also choose the folder. |
+| Extension from a folder: Firefox | The page offers the version. Firefox lets no extension write to a folder. | Replace the files in the folder. The rest happens by itself. |
+| Tampermonkey | Tampermonkey installs the version by itself, once a day by default. The page offers it earlier. | Nothing, or select **Update** on the page and in Tampermonkey to have it now. |
+
+Open VRChat pages switch to a new version of the extension without being reloaded. With Tampermonkey, the page reloads when you return to it. A running download is not interrupted. **Later** hides the offer for one day.
+
+**Extension folders**
+
+- Browsers never update an extension that was loaded from a folder, and forget the permission to write to it when the update page closes. That is why each update needs a confirmation.
+- The extension also notices files that were replaced in another way, for example with `git pull` in a clone of this repository, and switches to them by itself. If you run `git pull` on a schedule, the updates need no action at all. In that case, do not use the update page, because Git would see its changes as your own.
+- All files are taken from one commit of the `main` branch and compared with Git's checksums before the first one is replaced.
+- Versions before 5.7.0 cannot update themselves. Replace the files in the folder once and select the reload button on the browser's extensions page.
+
+**Tampermonkey**
+
+- Tampermonkey asks for confirmation when a new version needs access to more sites. This happens once for 5.7.0, which reads its newest version number from `raw.githubusercontent.com`.
+- Tampermonkey can check every 6 hours at most: open its dashboard, then **Settings > Userscript Update > Check Interval**. To check immediately, open the Tampermonkey menu on any page and select **Utilities > Check for userscript updates**.
+- If you switch off updates for this script in Tampermonkey, the page does not offer them either. Tampermonkey does not update a script that you have edited.
 - Versions before 5.5.0 contain no update address. If yours came from a local file, install the current version once from the direct install link above; from then on it updates itself, wherever it was installed from.
-- Tampermonkey asks for confirmation when a new version needs access to more sites, and does not update a script that you have edited.
-- The browser extensions are loaded from a folder and do not update themselves.
 
 ## Language
 
@@ -198,12 +217,13 @@ The photo gallery and prints have no controls.
 
 ## Privacy and permissions
 
-The extension does not request or store passwords, authentication tokens, two-factor authentication codes, or cookie values. It uses the active browser session without exporting it. It also contains no analytics, telemetry, remote code, native host, or cache conversion component.
+The extension does not request or store passwords, authentication tokens, two-factor authentication codes, or cookie values. It uses the active browser session without exporting it. It also contains no analytics, telemetry, native host, or cache conversion component, and runs only code from its own files. To find new versions, it reads files of this repository from `raw.githubusercontent.com` and, during an update, `api.github.com`; these requests contain no information about you or your VRChat session.
 
 | Permission | Purpose |
 | --- | --- |
 | `downloads` | Save an authorized package or image. |
-| `storage` | Temporarily track download status and progress. |
+| `scripting` | Bring VRChat pages that are already open to a new version of the extension. |
+| `storage` | Temporarily track download status and progress, and remember the last update. |
 | VRChat domain access | Read package metadata and file headers, and download only from allowed official hosts. |
 
 ## Project structure
@@ -213,10 +233,12 @@ The extension does not request or store passwords, authentication tokens, two-fa
 | `vrcwDownloader.user.js` | Tampermonkey version, also used as the extensions' content script: asset detection, interface, inventory validation, and package selection. |
 | `chrome/`, `edge/`, `firefox/`, `opera/` | Ready-to-load extension for each browser. These folders are generated; do not edit them. |
 | `src/manifest.json` | Shared part of the extension manifests. |
-| `src/background.js` | Browser downloads, progress tracking, and requests outside the page, with additional validation. |
+| `src/background.js` | Browser downloads, progress tracking, updates, and requests outside the page, with additional validation. |
 | `src/card-ids.js` | Tells the content script which item an inventory card shows. Tampermonkey does not need it. |
 | `src/popup.html`, `src/popup.css`, `src/popup.js` | Extension status and quick links. |
-| `src/_locales/` | Translations of the popup and the extension description. Website controls are translated in `vrcwDownloader.user.js`. |
+| `src/update.html`, `src/update.js` | Page that updates an extension loaded from a folder. Store packages do not contain it. |
+| `src/i18n.js` | Language of the extension's own pages. |
+| `src/_locales/` | Translations of the popup, the update page, and the extension description. Website controls are translated in `vrcwDownloader.user.js`. |
 | `icons/chrome/`, `icons/edge/`, `icons/firefox/`, `icons/opera/` | Extension icon of each browser. |
 | `icons/tampermonkey.png` | Icon that Tampermonkey shows for the script. |
 | `icons/store/` | Images to upload in the extension stores. They are not part of the packages. |
@@ -236,12 +258,13 @@ Node.js 18 or newer is required. The project has no runtime dependencies or thir
 
 ### Publishing a new version
 
-Tampermonkey installs a change only when the version number is higher. For every change to `vrcwDownloader.user.js`:
+Users receive a change only when the version number is higher. For every change to `vrcwDownloader.user.js` or `src/`:
 
 1. Raise `@version` and `SCRIPT_VERSION` in the userscript and `version` in `package.json`.
 2. Add an entry for that version at the top of `RELEASE_NOTES`, in every language. Users see this text after the update.
 3. Run `npm run build` and `npm run verify`. The tests fail if a step was missed.
-4. Merge into `main`. This publishes the version to everyone who uses the Tampermonkey version.
+4. Merge into `main`. This publishes the version to everyone who uses the Tampermonkey version or an extension folder.
+5. For the browser stores, run `npm run package` and upload the files from `dist/`. Browsers install the version once the store has approved it.
 
 ### Icons and store images
 

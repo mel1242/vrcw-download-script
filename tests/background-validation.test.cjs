@@ -18,6 +18,7 @@ function harness({ fetch, origin = 'chrome-extension://test/' } = {}) {
         clearTimeout,
         console,
         fetch,
+        navigator: { userAgent: '' },
         setTimeout,
         chrome: {
             downloads: {
@@ -30,6 +31,8 @@ function harness({ fetch, origin = 'chrome-extension://test/' } = {}) {
             runtime: {
                 getURL(file) { return origin + file; },
                 lastError: null,
+                onInstalled: { addListener() {} },
+                onUpdateAvailable: { addListener() {} },
                 onMessage: { addListener(listener) { messageListener = listener; } },
             },
             storage: { session: { async set() {}, async get() { return {}; }, async remove() {} } },

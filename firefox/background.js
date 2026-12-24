@@ -5,6 +5,8 @@ const LEGACY_DOWNLOAD_MESSAGE = 'VRCW_DOWNLOAD';
 const STATUS_MESSAGE = 'VRCW_DOWNLOAD_STATUS';
 const API_MESSAGE = 'VRCHAT_API_GET';
 const HEADER_MESSAGE = 'VRCHAT_ASSET_HEADER';
+const UPDATE_MESSAGE = 'VRCHAT_ASSET_UPDATE_CHECK';
+const UPDATE_PAGE_MESSAGE = 'VRCHAT_ASSET_UPDATE_PAGE';
 const STORAGE_PREFIX = 'vrcwDownload:';
 const HEADER_BYTES = 16;
 const REQUEST_TIMEOUT_MS = 18000;
@@ -14,6 +16,9 @@ const COSMETIC_HOST = 'assets.vrchat.com';
 const COSMETIC_PATH_RE = /^\/adminfiles\/adfl_[^/]+$/;
 const pendingDownloads = new Map();
 const IS_FIREFOX = chrome.runtime.getURL('').startsWith('moz-extension:');
+const REPOSITORY = 'mel1242/vrcw-download-script';
+// GitHub serves a file for up to five minutes before it looks for a new one.
+const UPDATE_CHECK_MS = 4 * 60 * 1000;
 
 function isAllowedPage(value) {
     try {
@@ -178,6 +183,8 @@ async function removePending(downloadId) {
     } catch {
         // The terminal status has already been sent; cleanup is best-effort.
     }
+    const { updateReady } = await chrome.storage.session.get('updateReady');
+    if (updateReady) await switchToUpdate();
 }
 
 function sendStatus(record, payload) {
@@ -193,6 +200,145 @@ function sendStatus(record, payload) {
     );
 }
 
+// ---------------------------------------------------------------------------
+// Updates
+//
+// Installed from a store: the browser downloads new versions. Asking for them
+// while VRChat is open, and switching at once, saves the wait of several hours.
+// Loaded from a folder: the browser never updates it. The extension reads its
+// own folder, switches when the files there changed, and otherwise reports the
+// version in the repository, so that the page can offer it.
+// ---------------------------------------------------------------------------
+
+function browserFolder() {
+    if (IS_FIREFOX) return 'firefox';
+    if (/\bEdg\//.test(navigator.userAgent)) return 'edge';
+    return /\bOPR\//.test(navigator.userAgent) ? 'opera' : 'chrome';
+}
+
+function isNewer(version, than) {
+    if (!/^\d+(?:\.\d+){0,3}$/.test(version)) return false;
+    const [a, b] = [version, than].map(value => value.split('.').map(Number));
+    for (let index = 0; index < 4; index++) {
+        const difference = (a[index] || 0) - (b[index] || 0);
+        if (difference) return difference > 0;
+    }
+    return false;
+}
+
+// Switches to the new version, which is already on the computer. A running
+// download is left to finish first, because its progress would be lost.
+async function switchToUpdate() {
+    const stored = await chrome.storage.session.get(null);
+    if (Object.keys(stored).some(key => key.startsWith(STORAGE_PREFIX))) {
+        await chrome.storage.session.set({ updateReady: true });
+        return;
+    }
+    chrome.runtime.reload();
+}
+
+// The browser reads the files of an unpacked extension from the folder each
+// time, while the running code and getManifest() are still the old ones.
+async function versionInFolder() {
+    const read = name => fetch(chrome.runtime.getURL(name), { cache: 'no-store' });
+    const { version } = await (await read('manifest.json')).json();
+    const script = await (await read('content.js')).text();
+    // Different versions: the files are being replaced at this moment.
+    return script.includes(`SCRIPT_VERSION = '${version}'`) ? version : null;
+}
+
+async function publishedVersion() {
+    const url = `https://raw.githubusercontent.com/${REPOSITORY}/main/${browserFolder()}/manifest.json`;
+    const response = await fetch(url, {
+        cache: 'no-cache',
+        credentials: 'omit',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return String((await response.json()).version);
+}
+
+// Returns the newer version that the user has to install, or null.
+async function checkForUpdate() {
+    const { version } = chrome.runtime.getManifest();
+    const { installType } = await chrome.management.getSelf();
+    const isUnpacked = installType === 'development';
+    if (isUnpacked) {
+        const inFolder = await versionInFolder();
+        const { reloadedFor } = await chrome.storage.local.get('reloadedFor');
+        // Once per version: if the browser did not take it, asking again is useless.
+        if (inFolder && inFolder !== version && inFolder !== reloadedFor) {
+            await chrome.storage.local.set({ reloadedFor: inFolder });
+            await switchToUpdate();
+            return null;
+        }
+    }
+
+    const { updateCheck } = await chrome.storage.session.get('updateCheck');
+    const isRecent = updateCheck && Date.now() - updateCheck.time < UPDATE_CHECK_MS;
+    if (!isRecent) {
+        const check = { time: Date.now(), version: null };
+        await chrome.storage.session.set({ updateCheck: check });
+        if (isUnpacked) {
+            check.version = await publishedVersion();
+            await chrome.storage.session.set({ updateCheck: check });
+        } else {
+            // Leads to onUpdateAvailable below when there is a new version.
+            await chrome.runtime.requestUpdateCheck();
+        }
+        return isUnpacked && isNewer(check.version, version) ? check.version : null;
+    }
+    return updateCheck.version && isNewer(updateCheck.version, version) ? updateCheck.version : null;
+}
+
+let updateRecorded = Promise.resolve();
+
+async function answerUpdateCheck() {
+    await updateRecorded;
+    // Told once, to the first page that asks.
+    const { updatedFrom = null } = await chrome.storage.local.get('updatedFrom');
+    if (updatedFrom) await chrome.storage.local.remove('updatedFrom');
+    const version = await checkForUpdate().catch(error => {
+        console.warn('[VRChat Assets] Could not check for updates:', error);
+        return null;
+    });
+    return { ok: true, version, updatedFrom };
+}
+
+async function openUpdatePage() {
+    const version = await checkForUpdate();
+    const page = `update.html?folder=${browserFolder()}&version=${version || ''}`;
+    // Firefox lets no extension write to a folder.
+    const url = IS_FIREFOX
+        ? `https://github.com/${REPOSITORY}#automatic-updates`
+        : chrome.runtime.getURL(page);
+    await chrome.tabs.create({ url });
+    return { ok: true };
+}
+
+chrome.runtime.onUpdateAvailable.addListener(() => {
+    switchToUpdate().catch(error => console.error('[VRChat Assets] Update failed:', error));
+});
+
+// Pages that are open keep the scripts of the old version, which can no longer
+// reach the extension. Put the new ones in; they remove the old controls.
+// Firefox does this by itself.
+chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+    const { version, content_scripts: scripts } = chrome.runtime.getManifest();
+    if (reason !== 'update' || !previousVersion || previousVersion === version) return;
+    updateRecorded = chrome.storage.local.set({ updatedFrom: previousVersion }).catch(() => {});
+    if (IS_FIREFOX) return;
+    void (async () => {
+        await updateRecorded;
+        const tabs = await chrome.tabs.query({ url: scripts[0].matches });
+        await Promise.allSettled(tabs.flatMap(tab => scripts.map(script => chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            files: script.js,
+            world: script.world || 'ISOLATED',
+        }))));
+    })().catch(error => console.error('[VRChat Assets] Could not refresh open pages:', error));
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const readers = {
         [API_MESSAGE]: [isAllowedApiRequest, readApi],
@@ -200,12 +346,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     };
     const type = message?.type;
     const isReader = Object.hasOwn(readers, type || '');
-    if (!isReader && ![DOWNLOAD_MESSAGE, LEGACY_DOWNLOAD_MESSAGE].includes(type)) return false;
+    const updater = { [UPDATE_MESSAGE]: answerUpdateCheck, [UPDATE_PAGE_MESSAGE]: openUpdatePage }[type];
+    if (!isReader && !updater && ![DOWNLOAD_MESSAGE, LEGACY_DOWNLOAD_MESSAGE].includes(type)) return false;
 
     const source = sender.url || sender.tab?.url || '';
     if (!isAllowedPage(source)) {
         sendResponse({ ok: false, error: { code: 'not_permitted', message: 'Invalid sender' } });
         return false;
+    }
+    if (updater) {
+        updater().then(sendResponse, error => {
+            sendResponse({ ok: false, error: String(error?.message || error) });
+        });
+        return true;
     }
     if (isReader) {
         const [isAllowed, read] = readers[type];

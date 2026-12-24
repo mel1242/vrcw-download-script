@@ -20,7 +20,7 @@ test('public versions stay synchronized', () => {
     const metadataVersion = userscript.match(/^\/\/ @version\s+(\S+)/m)?.[1];
     const runtimeVersion = userscript.match(/const SCRIPT_VERSION = '([^']+)'/)?.[1];
 
-    assert.equal(manifest.version, '5.6.1');
+    assert.equal(manifest.version, '5.7.0');
     assert.equal(packageJson.version, manifest.version);
     assert.equal(metadataVersion, manifest.version);
     assert.equal(runtimeVersion, manifest.version);
@@ -29,8 +29,9 @@ test('public versions stay synchronized', () => {
     assert.match(userscript, new RegExp(`^// @homepageURL\\s+${repositoryUrl}$`, 'm'));
 });
 
-test('extension keeps only the permissions required for downloads', () => {
-    assert.deepEqual(manifest.permissions, ['downloads', 'storage']);
+test('extension keeps only the permissions required for downloads and updates', () => {
+    // scripting: puts the new version into pages that are already open.
+    assert.deepEqual(manifest.permissions, ['downloads', 'scripting', 'storage']);
     assert.equal(manifest.permissions.includes('nativeMessaging'), false);
     assert.match(userscript, /requiresInventory:\s*true/);
     assert.doesNotMatch(userscript, /amazonaws|cloudfront/i);
@@ -78,6 +79,9 @@ test('cache conversion and local identifying artifacts are absent', () => {
         read(path.join('tests', 'localization.test.cjs')),
         read(path.join('tests', 'packages.test.cjs')),
         read(path.join('tests', 'updates.test.cjs')),
+        read(path.join('tests', 'self-update.test.cjs')),
+        read(path.join('src', 'update.html')),
+        read(path.join('src', 'update.js')),
         read(path.join('tests', 'version-history.test.cjs')),
         ...['en', 'ja', 'zh_CN', 'ru'].map(folder => read(path.join('src', '_locales', folder, 'messages.json'))),
         read(path.join('tests', 'package-selection.test.cjs')),
