@@ -18,7 +18,8 @@
     "https://vrchat.com/*",
     "https://www.vrchat.com/*",
     "https://api.vrchat.cloud/*",
-    "https://*.vrchat.cloud/*"
+    "https://*.vrchat.cloud/*",
+    "https://assets.vrchat.com/*"
   ],
   "content_scripts": [
     {
@@ -30,6 +31,17 @@
         "content.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://vrchat.com/*",
+        "https://www.vrchat.com/*"
+      ],
+      "js": [
+        "card-ids.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ],
   "action": {

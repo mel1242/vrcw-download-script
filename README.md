@@ -5,6 +5,7 @@ A Manifest V3 browser extension for Chrome, Edge, Firefox, and Opera / Opera GX,
 - `.vrcw` world packages when the current session can access them;
 - `.vrca` avatar packages only when the signed-in account is the uploader;
 - `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
+- the emojis, stickers, cosmetics (drones, portals, warp effects, and loading screens), and accessories in that inventory, including archived ones;
 - PC, Android, and iOS platform selection;
 - the size of the latest package on every control, and a version menu that lists the **version, size, and date** of every package exposed by VRChat, including older uploads kept in separate files;
 - a **🔓︎** mark in that menu on files confirmed to be unencrypted;
@@ -45,7 +46,7 @@ The script runs only on `vrchat.com`. It detects world and avatar pages or cards
 
 Before downloading a VRCA, it checks twice that the returned `authorId` matches the signed-in account: once while loading the package and again when the download button is clicked. This second check protects against account changes between opening the version menu and starting the download.
 
-Before downloading a VRCP, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Item packages are not limited to items you uploaded, so make sure you have permission to use the file.
+Before downloading anything from the inventory, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Items are not limited to those you uploaded, so make sure you have permission to use the file.
 
 Sizes and dates come from VRChat's file metadata; a size is the size of the download, and a date is the local date on which that version was created. While the newest version is selected, the control shows its size, for example **Latest 76.3 MB**; an older version is shown with its version number, size, and date. `—` means that VRChat does not expose the value to your account, which is always the case for avatars uploaded by someone else.
 
@@ -59,9 +60,40 @@ For the versions visible in the menu, the first 16 bytes of each file are read, 
 
 The mark describes the header only. It does not prove that the file is complete or that a particular program can open it. VRChat staff have stated that world files are encrypted only in the local cache and are always served unencrypted, so expect the mark on most worlds. Nothing is ever decrypted, and VRChat's encryption keys are never read.
 
+### Inventory items
+
+What can be downloaded depends on the kind of item:
+
+| Inventory page | Download | Platforms and versions |
+| --- | --- | --- |
+| Items | `.vrcp` package | PC, Android, and iOS; all versions that VRChat lists |
+| Emojis, Stickers | The original image, usually `.png`. An animated one is a single image that contains all frames. | One image for every platform |
+| Emojis with special effects | The image, or the effect: select **Image** or a platform in the platform menu | PC, Android, and iOS for the effect |
+| Cosmetics | Unity bundle | PC, Android, and iOS; only the current version |
+| Accessories | Unity bundle | PC, Android, and iOS; all versions that VRChat lists to your account |
+
+VRChat gives no file type for cosmetics, and none is documented for accessories. Unless VRChat reports one, these bundles are saved as `.assetbundle`. VRChat may refuse some of these files outside its own client; the control then says so.
+
+Emoji and sticker cards are drawn without a name or an image address, so a card is matched with the item ID that VRChat's own page code keeps for it. That ID is only used to find the item in the signed-in account's inventory.
+
 ### Content blockers
 
 The controls contain no ads or trackers and do not disable or evade your content blocker. If a blocker stops one of the page's requests to the VRChat API, the extension or Tampermonkey repeats that request outside the page, and controls that are removed from the page are added again.
+
+### File names
+
+Files are named `ID_platform_version`, with the complete ID of the world, avatar, or item:
+
+| Asset | Example |
+| --- | --- |
+| World | `wrld_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v12.vrcw` |
+| Avatar | `avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_Android_v3.vrca` |
+| Inventory item | `prop_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_iOS_v2.vrcp` |
+| Emoji, sticker | `file_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_Image_v1.png` |
+| Cosmetic, emoji effect | `aab_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v4.assetbundle` |
+| Accessory | `avp_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v9.assetbundle` |
+
+An image is the same on every platform, so `Image` takes the place of the platform. VRChat keeps no file versions of cosmetics; their number is the version that VRChat gives the bundle.
 
 ### Download checks
 
@@ -75,10 +107,12 @@ On GitHub, select **Code > Download ZIP** and extract the ZIP to a permanent fol
 
 | Browser | Folder | Extensions page | Minimum version |
 | --- | --- | --- | --- |
-| Google Chrome | `chrome` | `chrome://extensions` | 103 |
-| Microsoft Edge | `edge` | `edge://extensions` | 103 |
-| Opera and Opera GX | `opera` | `opera://extensions` | 89 |
-| Firefox | `firefox` | `about:debugging#/runtime/this-firefox` | 140 |
+| Google Chrome | `chrome` | `chrome://extensions` | 150 |
+| Microsoft Edge | `edge` | `edge://extensions` | 150 |
+| Opera and Opera GX | `opera` | `opera://extensions` | 134 (Chromium 150) |
+| Firefox | `firefox` | `about:debugging#/runtime/this-firefox` | 150 |
+
+Opera numbers its versions differently: 134 is the first one built on Chromium 150. The browsers refuse to load the extension in an older version. The Tampermonkey version supports the same browser versions but does not check them.
 
 **Chrome, Edge, Opera, and Opera GX**
 
@@ -100,14 +134,14 @@ Firefox removes a temporary add-on when it closes. A permanent installation in t
 
 The userscript is in the root of the repository and has the same features as the extensions. Use one or the other, not both.
 
-**Direct install link:** <https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js>
+**Direct install link:** <https://mel1242.github.io/vrcw-download-script/>
 
-With Tampermonkey set up (steps 1 and 2), opening this link shows Tampermonkey's installation page.
+With Tampermonkey set up (steps 1 and 2), this link opens Tampermonkey's installation page and then takes you to `https://vrchat.com/home`, also if you cancel. The script file itself is at <https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js>; installing from there works too, but does not open VRChat.
 
 1. Install Tampermonkey from its official website or your browser's extension store.
-2. In Opera, Opera GX, Chrome, and other Chromium browsers, open the extensions page (`opera://extensions`, `chrome://extensions`), select **Details** for Tampermonkey, and turn on **Allow User Scripts**. In versions without that switch, enable **Developer mode** instead.
+2. In Opera, Opera GX, Chrome, and other Chromium browsers, open the extensions page (`opera://extensions`, `chrome://extensions`), select **Details** for Tampermonkey, and turn on **Allow User Scripts**.
 3. Open the direct install link above and select **Install** (or **Update**) in Tampermonkey.
-4. Sign in to `vrchat.com` and reload the page.
+4. VRChat opens. Sign in if necessary.
 
 **Nothing appears on VRChat?** Step 2 is missing: without that switch Tampermonkey installs the script but the browser never runs it, and the script cannot show a message about it.
 
@@ -136,12 +170,12 @@ Controls and messages are named in English in this document.
 
 ## Usage
 
-1. Open a world, a world list, one of your own avatars, your favorite avatars, or **Inventory > Items** on the VRChat website.
-2. Find the added **Download VRCW**, **Download VRCA**, or **VRCP** control. Cards use a shorter label, and inventory controls appear below each item.
+1. Open a world, a world list, one of your own avatars, your favorite avatars, or your **Inventory** on the VRChat website.
+2. Find the added **Download VRCW**, **Download VRCA**, or **VRCP** control. Cards use a shorter label, tiles in the world lists only the download icon. Inventory controls appear below each item and are named **VRCP**, **Image**, or **BUNDLE**.
 3. Choose a platform and, when available, a package version by its version, size, and date.
 4. Select the download button.
 
-Inventory controls appear only for entries that VRChat links to a downloadable item. Emojis, stickers, cosmetics, and photos have no such package. Two different items with the same name and image cannot be told apart on the page, so they get no controls.
+The photo gallery and prints have no controls.
 
 If an avatar was uploaded by another account you own, first switch to the browser profile signed in with that uploader account. An avatar URL alone does not grant access across accounts.
 
@@ -152,7 +186,7 @@ If an avatar was uploaded by another account you own, first switch to the browse
 - **Access denied**: the current session cannot access that resource.
 - **URL hidden**: a package exists for the selected platform, but VRChat did not expose its download URL.
 - **Not in inventory**: the item is no longer in the signed-in account's inventory.
-- **VRChat blocked VRCW / VRCA / VRCP**: the server requires a verified client or rejected the request with `403`.
+- **VRChat blocked VRCW / VRCA / VRCP / BUNDLE**: the server requires a verified client or rejected the request with `403`.
 - **Allow .vrcp**: Tampermonkey does not accept that extension and the script could not load the file itself; add the extension to **Whitelisted File Extensions**.
 - **Some older versions could not be loaded**: select the message at the bottom of the version menu to try again.
 - **No bundles / No platform**: the API did not expose a compatible package.
@@ -163,7 +197,7 @@ The extension does not request or store passwords, authentication tokens, two-fa
 
 | Permission | Purpose |
 | --- | --- |
-| `downloads` | Save an authorized VRCW, VRCA, or VRCP package. |
+| `downloads` | Save an authorized package or image. |
 | `storage` | Temporarily track download status and progress. |
 | VRChat domain access | Read package metadata and file headers, and download only from allowed official hosts. |
 
@@ -175,9 +209,12 @@ The extension does not request or store passwords, authentication tokens, two-fa
 | `chrome/`, `edge/`, `firefox/`, `opera/` | Ready-to-load extension for each browser. These folders are generated; do not edit them. |
 | `src/manifest.json` | Shared part of the extension manifests. |
 | `src/background.js` | Browser downloads, progress tracking, and requests outside the page, with additional validation. |
+| `src/card-ids.js` | Tells the content script which item an inventory card shows. Tampermonkey does not need it. |
 | `src/popup.html`, `src/popup.css`, `src/popup.js` | Extension status and quick links. |
 | `src/_locales/` | Translations of the popup and the extension description. Website controls are translated in `vrcwDownloader.user.js`. |
-| `src/icons/` | Extension icons, drawn from `tools/icon.svg`. |
+| `icons/chrome/`, `icons/edge/`, `icons/firefox/`, `icons/opera/` | Extension icon of each browser. |
+| `icons/tampermonkey.png` | Icon that Tampermonkey shows for the script. |
+| `icons/store/` | Images to upload in the extension stores. They are not part of the packages. |
 | `tools/build.cjs` | Generates the browser folders and packages, including the settings that differ between browsers. |
 | `tests/` | Permission, package-selection, version-history, inventory, localization, packaging, update, security, and public-surface tests. |
 
@@ -199,6 +236,23 @@ Tampermonkey installs a change only when the version number is higher. For every
 2. Add an entry for that version at the top of `RELEASE_NOTES`, in every language. Users see this text after the update.
 3. Run `npm run build` and `npm run verify`. The tests fail if a step was missed.
 4. Merge into `main`. This publishes the version to everyone who uses the Tampermonkey version.
+
+### Icons and store images
+
+To change an icon, replace the PNG files in `icons/` with files of the same names and sizes and run `npm run build`. Tampermonkey loads its icon from the `main` branch.
+
+The store thumbnails are uploaded by hand in each store's developer dashboard:
+
+| Store | Icon | Thumbnail |
+| --- | --- | --- |
+| Chrome Web Store | `icons/store/icon-128x128.png` | `icons/store/tile-440x280.png` |
+| Microsoft Edge Add-ons | `icons/store/icon-300x300.png` | `icons/store/tile-440x280.png` |
+| Firefox Add-ons | `icons/store/icon-128x128.png` | None |
+| Opera Add-ons | `icons/store/icon-128x128.png` | `icons/store/tile-440x280.png`; check the size that the upload form asks for |
+
+### Install page
+
+`docs/` contains the page behind the direct install link. GitHub Pages serves it when **Settings > Pages** is set to **Deploy from a branch**, branch `main`, folder `/docs`.
 
 ## License
 

@@ -1,7 +1,7 @@
 'use strict';
 
-// Builds one ready-to-load extension folder per browser from src/ and the
-// Tampermonkey userscript in the repository root.
+// Builds one ready-to-load extension folder per browser from src/, the icons of
+// that browser, and the Tampermonkey userscript in the repository root.
 //
 //   node tools/build.cjs            write chrome/, edge/, firefox/, and opera/
 //   node tools/build.cjs --check    fail if a folder is out of date
@@ -13,16 +13,18 @@ const zlib = require('node:zlib');
 
 const root = path.join(__dirname, '..');
 const sourceDir = path.join(root, 'src');
+const iconDir = path.join(root, 'icons');
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
-// AbortSignal.timeout, the newest API the background script uses, needs
-// Chromium 103.
+// Oldest supported browsers. Opera numbers its versions differently: Opera and
+// Opera GX 134 are the first ones built on Chromium 150.
+const MINIMUM = Object.freeze({ chromium: '150', opera: '134', firefox: '150.0' });
 const serviceWorker = { background: { service_worker: 'background.js' } };
 const BROWSERS = {
-    chrome: { archive: 'zip', manifest: { ...serviceWorker, minimum_chrome_version: '103' } },
-    edge: { archive: 'zip', manifest: { ...serviceWorker, minimum_chrome_version: '103' } },
-    // One package serves both Opera and Opera GX. Opera 89 is Chromium 103.
-    opera: { archive: 'zip', manifest: { ...serviceWorker, minimum_opera_version: '89' } },
+    chrome: { archive: 'zip', manifest: { ...serviceWorker, minimum_chrome_version: MINIMUM.chromium } },
+    edge: { archive: 'zip', manifest: { ...serviceWorker, minimum_chrome_version: MINIMUM.chromium } },
+    // One package serves both Opera and Opera GX.
+    opera: { archive: 'zip', manifest: { ...serviceWorker, minimum_opera_version: MINIMUM.opera } },
     firefox: {
         archive: 'xpi',
         manifest: {
@@ -31,8 +33,7 @@ const BROWSERS = {
             browser_specific_settings: {
                 gecko: {
                     id: 'vrchat-authorized-asset-downloader@mel1242',
-                    // First version that knows data_collection_permissions.
-                    strict_min_version: '140.0',
+                    strict_min_version: MINIMUM.firefox,
                     data_collection_permissions: { required: ['none'] },
                 },
             },
@@ -57,6 +58,9 @@ function buildFiles(browser) {
     const files = new Map();
     for (const name of listFiles(sourceDir)) {
         files.set(name, fs.readFileSync(path.join(sourceDir, name)));
+    }
+    for (const name of listFiles(path.join(iconDir, browser))) {
+        files.set(`icons/${name}`, fs.readFileSync(path.join(iconDir, browser, name)));
     }
     files.set('content.js', fs.readFileSync(path.join(root, 'vrcwDownloader.user.js')));
     files.set('LICENSE', fs.readFileSync(path.join(root, 'LICENSE')));
