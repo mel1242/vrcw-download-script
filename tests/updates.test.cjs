@@ -163,7 +163,7 @@ test('saves a file whose extension Tampermonkey does not allow', async () => {
         },
     });
     assert.equal(result.state, 'complete');
-    assert.deepEqual(saved, [['blob:bundle', 'VRChat_aaaaaaaa_PC_v7.vrcw']]);
+    assert.deepEqual(saved, [['blob:bundle', `${worldId}_PC_v7.vrcw`]]);
     assert.deepEqual(progress, [[5, 10]]);
     assert.match(requests[0].url, /^https:\/\/vrchat\.com\/api\/1\/file\//);
     assert.equal(requests[0].responseType, 'blob');

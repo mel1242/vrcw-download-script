@@ -15,14 +15,15 @@ const root = path.join(__dirname, '..');
 const sourceDir = path.join(root, 'src');
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
-// AbortSignal.timeout, the newest API the background script uses, needs
-// Chromium 103.
+// Oldest supported browsers. Opera numbers its versions differently: Opera and
+// Opera GX 134 are the first ones built on Chromium 150.
+const MINIMUM = Object.freeze({ chromium: '150', opera: '134', firefox: '150.0' });
 const serviceWorker = { background: { service_worker: 'background.js' } };
 const BROWSERS = {
-    chrome: { archive: 'zip', manifest: { ...serviceWorker, minimum_chrome_version: '103' } },
-    edge: { archive: 'zip', manifest: { ...serviceWorker, minimum_chrome_version: '103' } },
-    // One package serves both Opera and Opera GX. Opera 89 is Chromium 103.
-    opera: { archive: 'zip', manifest: { ...serviceWorker, minimum_opera_version: '89' } },
+    chrome: { archive: 'zip', manifest: { ...serviceWorker, minimum_chrome_version: MINIMUM.chromium } },
+    edge: { archive: 'zip', manifest: { ...serviceWorker, minimum_chrome_version: MINIMUM.chromium } },
+    // One package serves both Opera and Opera GX.
+    opera: { archive: 'zip', manifest: { ...serviceWorker, minimum_opera_version: MINIMUM.opera } },
     firefox: {
         archive: 'xpi',
         manifest: {
@@ -31,8 +32,7 @@ const BROWSERS = {
             browser_specific_settings: {
                 gecko: {
                     id: 'vrchat-authorized-asset-downloader@mel1242',
-                    // First version that knows data_collection_permissions.
-                    strict_min_version: '140.0',
+                    strict_min_version: MINIMUM.firefox,
                     data_collection_permissions: { required: ['none'] },
                 },
             },

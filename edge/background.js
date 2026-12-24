@@ -38,9 +38,9 @@ function isAllowedDownload(value) {
 
 const UUID_PATTERN = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const ASSET_RULES = Object.freeze({
-    world: Object.freeze({ idPattern: new RegExp(`^wrld_${UUID_PATTERN}$`), extension: 'vrcw', nameType: '' }),
-    avatar: Object.freeze({ idPattern: new RegExp(`^avtr_${UUID_PATTERN}$`), extension: 'vrca', nameType: 'Avatar_' }),
-    prop: Object.freeze({ idPattern: new RegExp(`^prop_${UUID_PATTERN}$`), extension: 'vrcp', nameType: 'Prop_' }),
+    world: Object.freeze({ idPattern: new RegExp(`^wrld_${UUID_PATTERN}$`), extension: 'vrcw' }),
+    avatar: Object.freeze({ idPattern: new RegExp(`^avtr_${UUID_PATTERN}$`), extension: 'vrca' }),
+    prop: Object.freeze({ idPattern: new RegExp(`^prop_${UUID_PATTERN}$`), extension: 'vrcp' }),
 });
 
 // The only read-only endpoints the website controls need.
@@ -113,12 +113,10 @@ function isAllowedFilename(value, assetKind, entityId) {
     if (!isSafeFilename(value)) return false;
     const rule = ASSET_RULES[assetKind];
     if (!rule || !rule.idPattern.test(entityId || '')) return false;
-    const shortId = entityId.slice(5, 13);
-    const expected = new RegExp(
-        `^VRChat_${rule.nameType}${shortId}_(?:PC|Android|iOS)_v\\d+\\.${rule.extension}$`,
-        'i',
-    );
-    return expected.test(value);
+    // ID_platform_version. The pattern above allows only safe characters in the ID.
+    return new RegExp(
+        `^${entityId}_(?:PC|Android|iOS)_v\\d+\\.${rule.extension}$`,
+    ).test(value);
 }
 
 function isAllowedRequestId(value) {

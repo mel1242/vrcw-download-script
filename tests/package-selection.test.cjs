@@ -195,7 +195,7 @@ test('downloads an owner-visible VRCA using the exact validated URL', async () =
     assert.equal(result.state, 'complete');
     assert.equal(harness.gmDownloads.length, 1);
     assert.equal(harness.gmDownloads[0].url, versions[0].url);
-    assert.match(harness.gmDownloads[0].name, /^VRChat_Avatar_aaaaaaaa_PC_v7\.vrca$/);
+    assert.equal(harness.gmDownloads[0].name, `${avatarId}_PC_v7.vrca`);
 });
 
 test('maps an avatar HTTP 403 to the verified-client diagnostic', () => {

@@ -231,7 +231,7 @@ test('downloads a held inventory item under a safe VRCP filename', async () => {
     await api.downloadBundle(versions[1], asset, 'standalonewindows');
     assert.equal(gmDownloads.length, 1);
     assert.equal(gmDownloads[0].url, bundleUrl(2).replace('api.vrchat.cloud', 'vrchat.com'));
-    assert.equal(gmDownloads[0].name, 'VRChat_Prop_aaaaaaaa_PC_v2.vrcp');
+    assert.equal(gmDownloads[0].name, `${propId}_PC_v2.vrcp`);
 });
 
 test('accepts a prop by MIME type and rejects any other bundle type', async () => {

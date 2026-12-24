@@ -43,6 +43,14 @@ test('each manifest uses the background type its browser supports', () => {
     assert.deepEqual(firefox.browser_specific_settings.gecko.data_collection_permissions, { required: ['none'] });
 });
 
+test('every package requires Chromium 150 or Firefox 150', () => {
+    assert.equal(manifestOf('chrome').minimum_chrome_version, '150');
+    assert.equal(manifestOf('edge').minimum_chrome_version, '150');
+    // Opera and Opera GX 134 are the first versions built on Chromium 150.
+    assert.equal(manifestOf('opera').minimum_opera_version, '134');
+    assert.equal(manifestOf('firefox').browser_specific_settings.gecko.strict_min_version, '150.0');
+});
+
 test('packages differ only in their manifest and contain every referenced file', () => {
     const chrome = buildFiles('chrome');
     for (const browser of Object.keys(BROWSERS)) {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      5.5.0
+// @version      5.6.0
 // @description  Adds VRCW world, owner-authorized VRCA, and own-inventory VRCP download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、自分がアップロードしたVRCAアバター、所持しているVRCPアイテムのダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、本人上传的 VRCA 虚拟形象以及本人库存中 VRCP 物品的下载控件。
@@ -31,7 +31,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '5.5.0';
+    const SCRIPT_VERSION = '5.6.0';
     const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const STYLE_ID = 'vrcw-downloader-style';
@@ -40,12 +40,10 @@
     const ASSET_TYPES = Object.freeze({
         world: Object.freeze({
             kind: 'world',
-            idPrefix: 'wrld_',
             idPattern: new RegExp(`(wrld_${UUID_PATTERN})`),
             routePattern: new RegExp(`^/home/world/(wrld_${UUID_PATTERN})(?:/|$)`),
             apiCollection: 'worlds',
             extension: 'vrcw',
-            filenameTag: '',
             linkSelector: 'a[href*="/home/world/wrld_"]',
             cardSelector: '[aria-label="World Card"], [data-testid*="world-card" i]',
             infoSelector: '[aria-label="World Info"], [data-testid*="world-info" i]',
@@ -55,12 +53,10 @@
         }),
         avatar: Object.freeze({
             kind: 'avatar',
-            idPrefix: 'avtr_',
             idPattern: new RegExp(`(avtr_${UUID_PATTERN})`),
             routePattern: new RegExp(`^/home/avatar/(avtr_${UUID_PATTERN})(?:/|$)`),
             apiCollection: 'avatars',
             extension: 'vrca',
-            filenameTag: 'Avatar_',
             linkSelector: 'a[href*="/home/avatar/avtr_"]',
             cardSelector: '[aria-label="Avatar Card"], [data-testid*="avatar-card" i]',
             infoSelector: '[aria-label="Avatar Info"], [data-testid*="avatar-info" i]',
@@ -72,12 +68,10 @@
         // against the signed-in account's inventory (see fetchInventoryItems).
         prop: Object.freeze({
             kind: 'prop',
-            idPrefix: 'prop_',
             idPattern: new RegExp(`(prop_${UUID_PATTERN})`),
             apiCollection: 'props',
             extension: 'vrcp',
             mimeType: 'application/x-prop',
-            filenameTag: 'Prop_',
             source: 'prop',
             requiresOwnership: false,
             requiresInventory: true,
@@ -720,6 +714,25 @@
     const LAST_VERSION_KEY = 'lastVersion';
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
+        {
+            version: '5.6.0',
+            en: [
+                'Downloaded files are now named ID_platform_version, for example wrld_…_PC_v12.vrcw, with the complete world, avatar, or item ID.',
+                'Chrome, Edge, or Firefox 150 or newer, or Opera or Opera GX 134 or newer (Chromium 150), is now required.',
+            ],
+            ja: [
+                'ダウンロードしたファイルの名前が「ID_プラットフォーム_バージョン」になりました（例：wrld_…_PC_v12.vrcw）。IDはワールド、アバター、アイテムのIDです。',
+                '動作に必要なブラウザーは、Chrome・Edge・Firefoxは150以降、Opera・Opera GXは134以降（Chromium 150相当）になりました。',
+            ],
+            zh: [
+                '下载文件的名称改为“ID_平台_版本”，例如 wrld_…_PC_v12.vrcw，其中包含完整的世界、虚拟形象或物品 ID。',
+                '浏览器最低要求改为 Chrome、Edge、Firefox 150，或 Opera、Opera GX 134（相当于 Chromium 150）。',
+            ],
+            ru: [
+                'Скачанные файлы теперь называются «ID_платформа_версия», например wrld_…_PC_v12.vrcw, с полным ID мира, аватара или предмета.',
+                'Теперь требуется Chrome, Edge или Firefox версии 150 и новее либо Opera или Opera GX версии 134 и новее (Chromium 150).',
+            ],
+        },
         {
             version: '5.5.0',
             en: [
@@ -1607,10 +1620,10 @@
         return url.href;
     }
 
+    // ID_platform_version, with the complete world, avatar, or prop ID.
     function makeFilename(asset, platform, version) {
-        const shortId = asset.id.replace(new RegExp(`^${asset.spec.idPrefix}`), '').slice(0, 8);
         const platformName = platformLabel(platform).replace(/[^a-z0-9_-]+/gi, '_');
-        return `VRChat_${asset.spec.filenameTag}${shortId}_${platformName}_v${version}.${asset.spec.extension}`;
+        return `${asset.id}_${platformName}_v${version}.${asset.spec.extension}`;
     }
 
     function mapDownloadError(reason, asset = null) {

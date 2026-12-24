@@ -57,7 +57,7 @@ test('accepts the supplied avatar and a matching safe VRCA filename', async () =
     const response = await request(messageListener, {
         type: 'VRCHAT_ASSET_DOWNLOAD',
         url: 'https://vrchat.com/api/1/file/file_11111111-2222-3333-4444-555555555555/7/file',
-        filename: 'VRChat_Avatar_aaaaaaaa_PC_v7.vrca',
+        filename: 'avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v7.vrca',
         requestId: 'request_aaaaaaaa',
         assetKind: 'avatar',
         entityId: 'avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
@@ -71,7 +71,7 @@ test('rejects foreign hosts and mismatched filenames', async () => {
     const response = await request(messageListener, {
         type: 'VRCHAT_ASSET_DOWNLOAD',
         url: 'https://example.com/api/1/file/file_11111111-2222-3333-4444-555555555555/7/file',
-        filename: 'VRChat_Avatar_deadbeef_PC_v7.vrca',
+        filename: 'avtr_deadbeef-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v7.vrca',
         requestId: 'request_deadbeef',
         assetKind: 'avatar',
         entityId: 'avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
@@ -85,7 +85,7 @@ test('accepts an inventory item only with its own VRCP filename', async () => {
     const message = {
         type: 'VRCHAT_ASSET_DOWNLOAD',
         url: 'https://vrchat.com/api/1/file/file_11111111-2222-3333-4444-555555555555/3/file',
-        filename: 'VRChat_Prop_aaaaaaaa_Android_v3.vrcp',
+        filename: 'prop_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_Android_v3.vrcp',
         requestId: 'request_prop',
         assetKind: 'prop',
         entityId: 'prop_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
@@ -94,8 +94,8 @@ test('accepts an inventory item only with its own VRCP filename', async () => {
     assert.equal(downloads.length, 1);
 
     for (const change of [
-        { filename: 'VRChat_Prop_aaaaaaaa_Android_v3.vrca' },
-        { filename: 'VRChat_Prop_deadbeef_Android_v3.vrcp' },
+        { filename: 'prop_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_Android_v3.vrca' },
+        { filename: 'prop_deadbeef-bbbb-4ccc-8ddd-eeeeeeeeeeee_Android_v3.vrcp' },
         { entityId: 'avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' },
     ]) {
         assert.equal((await request(messageListener, { ...message, ...change })).ok, false);
@@ -169,7 +169,7 @@ test('uses the private session only where the browser supports the option', asyn
     const message = {
         type: 'VRCHAT_ASSET_DOWNLOAD',
         url: fileUrl,
-        filename: 'VRChat_Avatar_aaaaaaaa_PC_v7.vrca',
+        filename: 'avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v7.vrca',
         requestId: 'request_private',
         assetKind: 'avatar',
         entityId: `avtr_${uuid}`,

@@ -63,6 +63,16 @@ The mark describes the header only. It does not prove that the file is complete 
 
 The controls contain no ads or trackers and do not disable or evade your content blocker. If a blocker stops one of the page's requests to the VRChat API, the extension or Tampermonkey repeats that request outside the page, and controls that are removed from the page are added again.
 
+### File names
+
+Files are named `ID_platform_version`, with the complete ID of the world, avatar, or item:
+
+| Asset | Example |
+| --- | --- |
+| World | `wrld_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v12.vrcw` |
+| Avatar | `avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_Android_v3.vrca` |
+| Inventory item | `prop_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_iOS_v2.vrcp` |
+
 ### Download checks
 
 Downloads are accepted only over HTTPS and from allowed VRChat domains. The extension's background script also validates the asset UUID, official file path, expected extension, request identifier, and safe output filename.
@@ -75,10 +85,12 @@ On GitHub, select **Code > Download ZIP** and extract the ZIP to a permanent fol
 
 | Browser | Folder | Extensions page | Minimum version |
 | --- | --- | --- | --- |
-| Google Chrome | `chrome` | `chrome://extensions` | 103 |
-| Microsoft Edge | `edge` | `edge://extensions` | 103 |
-| Opera and Opera GX | `opera` | `opera://extensions` | 89 |
-| Firefox | `firefox` | `about:debugging#/runtime/this-firefox` | 140 |
+| Google Chrome | `chrome` | `chrome://extensions` | 150 |
+| Microsoft Edge | `edge` | `edge://extensions` | 150 |
+| Opera and Opera GX | `opera` | `opera://extensions` | 134 (Chromium 150) |
+| Firefox | `firefox` | `about:debugging#/runtime/this-firefox` | 150 |
+
+Opera numbers its versions differently: 134 is the first one built on Chromium 150. The browsers refuse to load the extension in an older version. The Tampermonkey version supports the same browser versions but does not check them.
 
 **Chrome, Edge, Opera, and Opera GX**
 
@@ -100,14 +112,14 @@ Firefox removes a temporary add-on when it closes. A permanent installation in t
 
 The userscript is in the root of the repository and has the same features as the extensions. Use one or the other, not both.
 
-**Direct install link:** <https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js>
+**Direct install link:** <https://mel1242.github.io/vrcw-download-script/>
 
-With Tampermonkey set up (steps 1 and 2), opening this link shows Tampermonkey's installation page.
+With Tampermonkey set up (steps 1 and 2), this link opens Tampermonkey's installation page and then takes you to `https://vrchat.com/home`, also if you cancel. The script file itself is at <https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js>; installing from there works too, but does not open VRChat.
 
 1. Install Tampermonkey from its official website or your browser's extension store.
-2. In Opera, Opera GX, Chrome, and other Chromium browsers, open the extensions page (`opera://extensions`, `chrome://extensions`), select **Details** for Tampermonkey, and turn on **Allow User Scripts**. In versions without that switch, enable **Developer mode** instead.
+2. In Opera, Opera GX, Chrome, and other Chromium browsers, open the extensions page (`opera://extensions`, `chrome://extensions`), select **Details** for Tampermonkey, and turn on **Allow User Scripts**.
 3. Open the direct install link above and select **Install** (or **Update**) in Tampermonkey.
-4. Sign in to `vrchat.com` and reload the page.
+4. VRChat opens. Sign in if necessary.
 
 **Nothing appears on VRChat?** Step 2 is missing: without that switch Tampermonkey installs the script but the browser never runs it, and the script cannot show a message about it.
 
@@ -199,6 +211,10 @@ Tampermonkey installs a change only when the version number is higher. For every
 2. Add an entry for that version at the top of `RELEASE_NOTES`, in every language. Users see this text after the update.
 3. Run `npm run build` and `npm run verify`. The tests fail if a step was missed.
 4. Merge into `main`. This publishes the version to everyone who uses the Tampermonkey version.
+
+### Install page
+
+`docs/` contains the page behind the direct install link. GitHub Pages serves it when **Settings > Pages** is set to **Deploy from a branch**, branch `main`, folder `/docs`.
 
 ## License
 
