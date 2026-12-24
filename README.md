@@ -6,7 +6,8 @@ A Manifest V3 browser extension and Tampermonkey userscript that add authorized 
 - `.vrca` avatar packages only when the signed-in account is the uploader;
 - `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
 - PC, Android, and iOS platform selection;
-- a version menu that lists the **version, size, and date** of every package exposed by VRChat;
+- the size of the latest package on every control, and a version menu that lists the **version, size, and date** of every package exposed by VRChat;
+- an interface in English, Japanese, Simplified Chinese, and Russian that follows the browser's language;
 - strict validation of hosts, paths, file types, identifiers, and output filenames before a download begins.
 
 The public release **does not convert `__data` cache files**, install native executables, or use `nativeMessaging`.
@@ -15,7 +16,7 @@ The public release **does not convert `__data` cache files**, install native exe
 
 ## Interface preview
 
-These screenshots show the v5.2.0 extension running on VRChat's website code with sample data. The names, versions, sizes, and dates are not real assets.
+These screenshots show the v5.3.0 extension running on VRChat's website code with sample data. The names, versions, sizes, and dates are not real assets.
 
 ### Extension popup
 
@@ -45,7 +46,9 @@ Before downloading a VRCA, it checks twice that the returned `authorId` matches 
 
 Before downloading a VRCP, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Item packages are not limited to items you uploaded, so make sure you have permission to use the file.
 
-Sizes and dates come from VRChat's file metadata; a size is the size of the download, and a date is the local date on which that version was created. A value VRChat does not expose is shown as `—` in the menu. World and avatar detail pages show the selected version immediately. Cards load versions only when you open the version menu, so browsing a list sends no extra package requests.
+Sizes and dates come from VRChat's file metadata; a size is the size of the download, and a date is the local date on which that version was created. While the newest version is selected, the control shows its size, for example **Latest 76.3 MB**; an older version is shown with its version number, size, and date. `—` means that VRChat does not expose the value to your account, which is always the case for avatars uploaded by someone else.
+
+Loading a size takes up to two API requests per asset. Cards therefore load it only when they come into view, two at a time, and loading pauses for a minute if VRChat reports a rate limit.
 
 Downloads are accepted only over HTTPS and from allowed VRChat domains. The extension service worker also validates the asset UUID, official file path, expected extension, request identifier, and safe output filename.
 
@@ -71,6 +74,12 @@ The same unpacked-extension process works in other Chromium browsers through `ch
 5. Sign in to `vrchat.com` and reload the page.
 
 The native extension and userscript provide the same main download interface. You do not need to install both.
+
+## Language
+
+The interface uses the first of your browser's preferred languages that has a translation: English, Japanese, Simplified Chinese (also used for Traditional Chinese), or Russian. Other languages fall back to English. Change the language in your browser's settings and reload the page. The extension description on the browser's extensions page follows the language of the browser itself.
+
+Controls and messages are named in English in this document.
 
 ## Usage
 
@@ -112,7 +121,8 @@ The extension does not request or store passwords, authentication tokens, two-fa
 | `vrcwDownloader.user.js` | Asset detection, interface, ownership and inventory validation, and package selection. |
 | `background.js` | Native browser downloads and progress tracking with additional validation. |
 | `popup.html`, `popup.css`, `popup.js` | Extension status and quick links. |
-| `tests/` | Permission, package-selection, inventory, security, and public-surface tests. |
+| `_locales/` | Translations of the popup and the extension description. Website controls are translated in `vrcwDownloader.user.js`. |
+| `tests/` | Permission, package-selection, inventory, localization, security, and public-surface tests. |
 
 ## Development and testing
 

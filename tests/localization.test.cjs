@@ -1,0 +1,164 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const root = path.join(__dirname, '..');
+const read = relativePath => fs.readFileSync(path.join(root, relativePath), 'utf8');
+const scriptPath = path.join(root, 'vrcwDownloader.user.js');
+const source = fs.readFileSync(scriptPath, 'utf8');
+const injectionPoint = '    // Controls';
+assert.ok(source.includes(injectionPoint), 'test injection point missing');
+
+const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_API__ = {
+        humanError,
+        messages: MESSAGES,
+        makeAsset,
+        queuePreload,
+        requestJson,
+        specs: ASSET_TYPES,
+        text,
+        VrcwError,
+    };
+    return;
+
+${injectionPoint}`);
+
+const localeFolders = ['en', 'ja', 'zh_CN', 'ru'];
+
+function load(languages, overrides = {}) {
+    const context = {
+        AbortController,
+        Event: class Event {},
+        URL,
+        clearTimeout,
+        console: { debug() {}, error() {}, info() {}, warn() {} },
+        document: {
+            createElement() { return {}; },
+            dispatchEvent() {},
+            getElementById() { return null; },
+            head: { appendChild() {} },
+        },
+        location: { origin: 'https://vrchat.com', pathname: '/' },
+        navigator: { languages },
+        setTimeout,
+        ...overrides,
+    };
+    vm.runInNewContext(instrumented, context, { filename: scriptPath });
+    return context.__VRCW_TEST_API__;
+}
+
+test('follows the browser language order and falls back to English', () => {
+    const cases = [
+        [['ja'], 'ja'],
+        [['ja-JP', 'en-US'], 'ja'],
+        [['zh-CN'], 'zh-CN'],
+        [['zh-TW'], 'zh-CN'],
+        [['ru-RU'], 'ru'],
+        [['en-US', 'ja'], 'en'],
+        [['fr-FR', 'ru', 'en'], 'ru'],
+        [['fr-FR'], 'en'],
+        [['constructor'], 'en'],
+        [[], 'en'],
+        [undefined, 'en'],
+    ];
+    for (const [languages, expected] of cases) {
+        assert.equal(load(languages).text.languageTag, expected, JSON.stringify(languages));
+    }
+});
+
+test('every language defines every message', () => {
+    const { messages } = load(['en']);
+    assert.deepEqual(Object.keys(messages), ['en', 'ja', 'zh', 'ru']);
+    const english = messages.en;
+    const probe = (value, ...args) => typeof value === 'function' ? value(...args) : value;
+
+    for (const [locale, table] of Object.entries(messages)) {
+        assert.deepEqual(Object.keys(table), Object.keys(english), locale);
+        for (const [key, value] of Object.entries(table)) {
+            const label = `${locale}.${key}`;
+            assert.equal(typeof value, typeof english[key], label);
+            if (typeof value === 'function') {
+                assert.equal(value.length, english[key].length, label);
+                const result = probe(value, 'first', 'second');
+                assert.match(result, value.length ? /first/i : /./, label);
+                if (value.length > 1) assert.match(result, /second/, label);
+                assert.doesNotMatch(result, /undefined|\[object/, label);
+            } else if (typeof value === 'object') {
+                assert.deepEqual(Object.keys(value), Object.keys(english[key]), label);
+                assert.ok(Object.values(value).every(Boolean), label);
+            } else {
+                assert.ok(value.trim(), label);
+            }
+        }
+    }
+});
+
+test('shows errors in the browser language with the matching asset name', () => {
+    const { humanError, makeAsset, specs, VrcwError } = load(['ja-JP']);
+    const hidden = asset => humanError(new VrcwError('bundle_url_unavailable', '', {
+        details: { asset, platform: 'android' },
+    })).full;
+    const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    assert.match(hidden(makeAsset(specs.world, `wrld_${id}`)), /^このワールドには.*Android版.*アップロードしたアカウント/);
+    // Uploading is unrelated to inventory items, so the hint is left out.
+    assert.match(hidden(makeAsset(specs.prop, `prop_${id}`)), /^このアイテムには.*公開していません。$/);
+});
+
+test('extension popup and description are translated consistently', () => {
+    const manifest = JSON.parse(read('manifest.json'));
+    assert.equal(manifest.default_locale, 'en');
+    assert.deepEqual(fs.readdirSync(path.join(root, '_locales')).sort(), [...localeFolders].sort());
+
+    const english = JSON.parse(read('_locales/en/messages.json'));
+    const popupHtml = read('popup.html');
+    const popupKeys = [...popupHtml.matchAll(/data-i18n="([^"]+)">([^<]+)</g)];
+    assert.equal(popupKeys.length, 6);
+    for (const [, key, content] of popupKeys) assert.equal(content, english[key].message);
+
+    for (const folder of localeFolders) {
+        const messages = JSON.parse(read(`_locales/${folder}/messages.json`));
+        assert.deepEqual(Object.keys(messages), Object.keys(english), folder);
+        for (const [key, { message }] of Object.entries(messages)) assert.ok(message.trim(), `${folder}.${key}`);
+        // Browser stores and Chromium limit the description to 132 characters.
+        assert.ok(messages.extensionDescription.message.length <= 132, folder);
+        assert.match(read('popup.js'), new RegExp(`'${folder}'`));
+    }
+});
+
+test('loads card sizes two at a time and pauses after a rate limit', async () => {
+    let status = 429;
+    const timers = [];
+    const api = load(['en'], {
+        clearTimeout() {},
+        setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; },
+        async fetch() { return { ok: status === 200, status, async json() { return {}; } }; },
+    });
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+
+    const started = [];
+    const finish = [];
+    const load3 = name => () => new Promise(resolve => {
+        started.push(name);
+        finish.push(resolve);
+    });
+    for (const name of ['a', 'b', 'c']) api.queuePreload(name, load3(name));
+    await settle();
+    assert.deepEqual(started, ['a', 'b']);
+    finish[0]();
+    await settle();
+    assert.deepEqual(started, ['a', 'b', 'c']);
+    finish.forEach(resolve => resolve());
+    await settle();
+
+    await assert.rejects(api.requestJson('https://vrchat.com/api/1/test'), error => error?.status === 429);
+    timers.length = 0;
+    api.queuePreload('d', load3('d'));
+    await settle();
+    assert.deepEqual(started, ['a', 'b', 'c']);
+    assert.equal(timers.length, 1);
+    assert.ok(timers[0].delay > 50_000 && timers[0].delay <= 60_000);
+});

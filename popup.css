@@ -25,7 +25,7 @@ main {
     letter-spacing: .06em;
 }
 
-.status span {
+.status i {
     width: 9px;
     height: 9px;
     border-radius: 50%;

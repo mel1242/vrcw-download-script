@@ -8,15 +8,15 @@
 </head>
 <body>
     <main>
-        <div class="status"><span aria-hidden="true"></span> Extension active</div>
+        <div class="status"><i aria-hidden="true"></i> <span data-i18n="active">Extension active</span></div>
         <h1>VRChat Asset Downloader</h1>
-        <p>Open worlds, your own avatars, or your inventory items and download only the packages VRChat authorizes for your session.</p>
+        <p data-i18n="intro">Open worlds, your own avatars, or your inventory items and download only the packages VRChat authorizes for your session.</p>
         <div class="actions">
-            <button id="openWorlds" type="button">Open worlds</button>
-            <button id="openAvatars" type="button">Open favorite avatars</button>
-            <button id="openInventory" type="button">Open inventory items</button>
+            <button id="openWorlds" type="button" data-i18n="openWorlds">Open worlds</button>
+            <button id="openAvatars" type="button" data-i18n="openAvatars">Open favorite avatars</button>
+            <button id="openInventory" type="button" data-i18n="openInventory">Open inventory items</button>
         </div>
-        <small id="version"></small>
+        <small><span data-i18n="version">Version</span> <span id="version"></span></small>
     </main>
     <script src="popup.js"></script>
 </body>
