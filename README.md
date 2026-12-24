@@ -113,7 +113,7 @@ Downloads need no further settings. Tampermonkey refuses to save file extensions
 
 Tampermonkey checks this repository's `main` branch once a day by default and installs a higher version by itself. The next time you open or reload VRChat, the script says that it was updated and lists the changes, on the page and as a desktop notification. To check immediately, open the Tampermonkey menu on any page and select **Utilities > Check for userscript updates**.
 
-- A copy installed from a local file, or older than 5.5.0, has no update address or may ask for permission. Install it once from the link in step 3.
+- Versions before 5.5.0 contain no update address. If yours came from a local file, install the current version once from the link in step 3; from then on it updates itself, wherever it was installed from.
 - Tampermonkey asks for confirmation when a new version needs access to more sites, and does not update a script that you have edited.
 - The browser extensions are loaded from a folder and do not update themselves.
 
