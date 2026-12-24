@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      5.7.0
+// @version      5.7.1
 // @description  Adds VRCW world, VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、VRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
@@ -33,7 +33,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '5.7.0';
+    const SCRIPT_VERSION = '5.7.1';
     const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const STYLE_ID = 'vrcw-downloader-style';
@@ -127,6 +127,8 @@
     const INVENTORY_MAX_PAGES = 10;
     const INVENTORY_RETRY_MS = 60 * 1000;
     const VALUE_SEPARATOR = ' · ';
+    // Shows a single world, to launch it or to join an instance from a link.
+    const LAUNCH_ROUTE_RE = /^\/home\/launch(?:\/|$)/;
     const FILE_PATH_RE = /^\/api\/1\/file\/(file_[0-9a-zA-Z-]+)\/(\d+)\/file(?:\/variant\/([a-z0-9_-]+))?\/?$/i;
     // Bundles of cosmetics are on a host of their own, without file versions.
     const COSMETIC_HOST = 'assets.vrchat.com';
@@ -495,6 +497,7 @@
             cursor: default;
         }
         .vrcw-row.vrcw-detail { margin: 12px 0; }
+        .vrcw-row.vrcw-launch { margin: 0; }
         .vrcw-dl-btn,
         .vrcw-ver-trigger {
             display: flex;
@@ -839,6 +842,13 @@
     const UPDATE_URL = 'https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js';
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
+        {
+            version: '5.7.1',
+            en: ['On the page for launching a world or joining an instance from a link, the controls are now as large as on the world page.'],
+            ja: ['ワールドの簡易表示ページと招待ページで、操作ボタンをワールドページと同じゆったりした大きさで表示するようになりました。'],
+            zh: ['在启动世界或通过链接加入实例的页面上，控件现在与世界页面上的一样大。'],
+            ru: ['На странице запуска мира и входа в инстанс по ссылке кнопки теперь такие же крупные, как на странице мира.'],
+        },
         {
             version: '5.7.0',
             en: [
@@ -3162,9 +3172,11 @@
                     'img, video, [style*="background-image"], [class*="image" i]',
                 );
                 if (!hasVisual) return;
-                const compact = useCompactControls(card, framed, asset);
+                const launch = LAUNCH_ROUTE_RE.test(location.pathname);
+                const compact = !launch && useCompactControls(card, framed, asset);
                 reconcileControls(framed || card, asset, 'flow', compact, () => {
                     const controls = makeControls(asset, { compact, placement: 'flow' });
+                    controls.classList.toggle('vrcw-launch', launch);
                     placeInFlow(card, framed, controls, asset);
                     return controls;
                 });

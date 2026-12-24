@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VRChat Authorized Asset Downloader",
-  "version": "5.7.0",
+  "version": "5.7.1",
   "description": "__MSG_extensionDescription__",
   "default_locale": "en",
   "homepage_url": "https://github.com/maikyes/vrchat-authorized-asset-downloader",
