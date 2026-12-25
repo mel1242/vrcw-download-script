@@ -25,15 +25,15 @@ function area(initial = {}) {
 
 function background({
     running = '1.0.0', inFolder = running, script = inFolder, published = running,
-    installType = 'development', origin = 'chrome-extension://test/', userAgent = 'Chrome/150.0.0.0 Safari/537.36',
+    installType = 'development', manifest = 'chrome', origin = 'chrome-extension://test/', userAgent = 'Chrome/150.0.0.0 Safari/537.36',
 } = {}) {
     const listeners = {};
     const event = name => ({ addListener(listener) { listeners[name] = listener; } });
-    const calls = { fetched: [], reloads: 0, storeChecks: 0, scripts: [], tabs: [] };
+    const calls = { fetched: [], reloads: 0, storeChecks: 0, scripts: [], registered: [], tabs: [] };
     const state = { inFolder, script, published };
     const session = area();
     const local = area();
-    const contentScripts = JSON.parse(read('src/manifest.json')).content_scripts;
+    const { content_scripts, manifest_version } = JSON.parse(read(`${manifest}/manifest.json`));
     vm.runInNewContext(read('src/background.js'), {
         AbortController, AbortSignal, URL, clearTimeout, setTimeout,
         console: { error() {}, warn() {} },
@@ -48,7 +48,7 @@ function background({
             downloads: { download() {}, onChanged: event('downloadChanged') },
             management: { async getSelf() { return { installType }; } },
             runtime: {
-                getManifest: () => ({ version: running, content_scripts: contentScripts }),
+                getManifest: () => ({ version: running, content_scripts, manifest_version }),
                 getURL: file => origin + file,
                 onInstalled: event('installed'),
                 onMessage: event('message'),
@@ -56,7 +56,11 @@ function background({
                 reload() { calls.reloads++; },
                 async requestUpdateCheck() { calls.storeChecks++; return { status: 'no_update' }; },
             },
-            scripting: { async executeScript(options) { calls.scripts.push(options); } },
+            scripting: {
+                async executeScript(options) { calls.scripts.push(options); },
+                async registerContentScripts(scripts) { calls.registered.push(...scripts); },
+                async unregisterContentScripts() { calls.registered.length = 0; },
+            },
             storage: { local, session },
             tabs: {
                 async create({ url }) { calls.tabs.push(url); },
@@ -90,6 +94,10 @@ test('looks in the folder of the browser in use', async () => {
         await check();
         assert.ok(calls.fetched[0].endsWith(`/main/${folder}/manifest.json`), folder);
     }
+    // Whatever the browser, a Manifest V2 folder must not receive the V3 files.
+    const v2 = background({ manifest: 'mv2', userAgent: 'Chrome/150.0.0.0 Safari/537.36 Edg/150.0.0.0' });
+    await v2.check();
+    assert.ok(v2.calls.fetched[0].endsWith('/main/mv2/manifest.json'));
 });
 
 test('switches to new files in the folder once they are complete', async () => {
@@ -145,6 +153,29 @@ test('brings open pages to the new version and announces it once', async () => {
     assert.equal(firefox.calls.scripts.length, 0);
     await firefox.send('VRCHAT_ASSET_UPDATE_PAGE');
     assert.deepEqual(firefox.calls.tabs, [`https://github.com/${REPOSITORY}/blob/main/docs/guide.md#automatic-updates`]);
+});
+
+test('registers the page script that the Opera manifest does not declare', async () => {
+    const opera = background({ manifest: 'opera', running: '1.1.0' });
+    opera.listeners.installed({ reason: 'install' });
+    await settle();
+    const matches = ['https://vrchat.com/*', 'https://www.vrchat.com/*'];
+    const script = { id: 'card-ids', js: ['card-ids.js'], matches, runAt: 'document_start', world: 'MAIN' };
+    assert.deepEqual(JSON.parse(JSON.stringify(opera.calls.registered)), [script]);
+    assert.equal(opera.calls.scripts.length, 0);
+    opera.listeners.installed({ reason: 'update', previousVersion: '1.0.0' });
+    await settle();
+    assert.equal(opera.calls.registered.length, 1);
+    assert.deepEqual(opera.calls.scripts.map(({ files, world }) => [files[0], world]).slice(0, 2), [
+        ['content.js', 'ISOLATED'], ['card-ids.js', 'MAIN'],
+    ]);
+
+    for (const manifest of ['chrome', 'mv2']) {
+        const other = background({ manifest });
+        other.listeners.installed({ reason: 'install' });
+        await settle();
+        assert.equal(other.calls.registered.length, 0, manifest);
+    }
 });
 
 test('only VRChat pages can ask for updates', async () => {

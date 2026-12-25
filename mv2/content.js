@@ -1,0 +1,3547 @@
+// ==UserScript==
+// @name         VRChat Authorized Asset Downloader
+// @namespace    https://vrchat.com/
+// @version      5.7.1
+// @description  Adds VRCW world, VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
+// @description:ja     VRChatのサイトに、VRCWワールド、VRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
+// @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
+// @description:ru     Добавляет на сайт VRChat кнопки скачивания миров VRCW, аватаров VRCA и предметов из вашего инвентаря (VRCP, эмодзи, стикеры, косметика, аксессуары).
+// @author       VRCUploader Team + Opera GX compatibility edition
+// @license      GPL-3.0-or-later
+// @homepageURL  https://github.com/maikyes/vrchat-authorized-asset-downloader
+// @supportURL   https://github.com/maikyes/vrchat-authorized-asset-downloader/issues
+// @source       https://github.com/VRCUploader/vrcw-download-script
+// @icon         https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/icons/tampermonkey.png
+// @updateURL    https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js
+// @downloadURL  https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js
+// @match        https://vrchat.com/*
+// @match        https://www.vrchat.com/*
+// @run-at       document-idle
+// @noframes
+// @grant        GM_download
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_notification
+// @connect      vrchat.com
+// @connect      www.vrchat.com
+// @connect      api.vrchat.cloud
+// @connect      vrchat.cloud
+// @connect      raw.githubusercontent.com
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    const SCRIPT_VERSION = '5.7.1';
+    const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
+        `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const STYLE_ID = 'vrcw-downloader-style';
+    const DISPOSE_EVENT = 'vrcw-downloader:dispose';
+    const UUID_PATTERN = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+    const ASSET_TYPES = Object.freeze({
+        world: Object.freeze({
+            kind: 'world',
+            idPattern: new RegExp(`(wrld_${UUID_PATTERN})`),
+            routePattern: new RegExp(`^/home/world/(wrld_${UUID_PATTERN})(?:/|$)`),
+            apiCollection: 'worlds',
+            extension: 'vrcw',
+            linkSelector: 'a[href*="/home/world/wrld_"]',
+            cardSelector: '[aria-label="World Card"], [data-testid*="world-card" i]',
+            infoSelector: '[aria-label="World Info"], [data-testid*="world-info" i]',
+            cardAriaLabel: 'World Card',
+            source: 'world',
+        }),
+        avatar: Object.freeze({
+            kind: 'avatar',
+            idPattern: new RegExp(`(avtr_${UUID_PATTERN})`),
+            routePattern: new RegExp(`^/home/avatar/(avtr_${UUID_PATTERN})(?:/|$)`),
+            apiCollection: 'avatars',
+            extension: 'vrca',
+            linkSelector: 'a[href*="/home/avatar/avtr_"]',
+            cardSelector: '[aria-label="Avatar Card"], [data-testid*="avatar-card" i]',
+            infoSelector: '[aria-label="Avatar Info"], [data-testid*="avatar-info" i]',
+            cardAriaLabel: 'Avatar Card',
+            source: 'avatar',
+        }),
+        // Inventory items have no page or link of their own: cards are matched
+        // against the signed-in account's inventory (see fetchInventoryItems).
+        prop: Object.freeze({
+            kind: 'prop',
+            idPattern: new RegExp(`(prop_${UUID_PATTERN})`),
+            apiCollection: 'props',
+            extension: 'vrcp',
+            mimeType: 'application/x-prop',
+            source: 'prop',
+            requiresInventory: true,
+        }),
+        // VRChat names no file type for the next two, so a type that it reports
+        // is kept (looseExtension) and `extension` is the general Unity one.
+        accessory: Object.freeze({
+            kind: 'accessory',
+            idPattern: new RegExp(`(avp_${UUID_PATTERN})`),
+            apiCollection: 'avatarparts',
+            extension: 'assetbundle',
+            looseExtension: /^vrc[a-z0-9]{1,3}$/,
+            label: 'BUNDLE',
+            source: 'accessory',
+            requiresInventory: true,
+        }),
+        // Drones, portals, warp effects, loading screens, and emoji effects.
+        cosmetic: Object.freeze({
+            kind: 'cosmetic',
+            idPattern: new RegExp(`(aab_${UUID_PATTERN})`),
+            apiCollection: 'adminassetbundles',
+            extension: 'assetbundle',
+            looseExtension: /^vrc[a-z0-9]{1,3}$/,
+            label: 'BUNDLE',
+            source: 'cosmetic',
+            requiresInventory: true,
+        }),
+        // The picture of an emoji or a sticker: one file for every platform.
+        image: Object.freeze({
+            kind: 'image',
+            idPattern: new RegExp(`(file_${UUID_PATTERN})`),
+            extension: 'png',
+            looseExtension: /^(?:png|jpe?g|gif|webp)$/,
+            source: 'image',
+            requiresInventory: true,
+        }),
+    });
+    const ASSET_SPECS = Object.freeze(Object.values(ASSET_TYPES));
+    const LINKED_SPECS = Object.freeze(ASSET_SPECS.filter(spec => spec.linkSelector));
+    const ASSET_LINK = LINKED_SPECS.map(spec => spec.linkSelector).join(', ');
+    // The item types on each inventory page.
+    const INVENTORY_TYPES = Object.freeze({
+        items: 'prop',
+        accessories: 'accessory',
+        cosmetics: 'droneskin,portalskin,warpeffect,loadingscreen',
+        emojis: 'emoji',
+        stickers: 'sticker',
+    });
+    const INVENTORY_ROUTE_RE = new RegExp(
+        `^/home/inventory/(${Object.keys(INVENTORY_TYPES).join('|')})(?:/([a-z-]+))?/?$`, 'i');
+    const INVENTORY_ITEM_ID_RE = new RegExp(`^invt?_${UUID_PATTERN}$`);
+    const IDENTIFY_EVENT = 'vrcw-downloader:identify';
+    const INVENTORY_PAGE_SIZE = 100;
+    const INVENTORY_MAX_PAGES = 10;
+    const INVENTORY_RETRY_MS = 60 * 1000;
+    const VALUE_SEPARATOR = ' · ';
+    // Shows a single world, to launch it or to join an instance from a link.
+    const LAUNCH_ROUTE_RE = /^\/home\/launch(?:\/|$)/;
+    const FILE_PATH_RE = /^\/api\/1\/file\/(file_[0-9a-zA-Z-]+)\/(\d+)\/file(?:\/variant\/([a-z0-9_-]+))?\/?$/i;
+    // Bundles of cosmetics are on a host of their own, without file versions.
+    const COSMETIC_HOST = 'assets.vrchat.com';
+    const COSMETIC_PATH_RE = /^\/adminfiles\/(adfl_[^/]+)$/;
+    // /image/…/256 is a reduced copy of the original /file/….
+    const IMAGE_PATH_RE = /^\/api\/1\/(?:file|image)\/(file_[0-9a-zA-Z-]+)\/(\d+)\/(?:file|\d+)\/?$/;
+    const API_TIMEOUT_MS = 18000;
+    const CACHE_TTL_MS = 5 * 60 * 1000;
+    const CACHE_LIMIT = 120;
+    const API_PAUSE_MS = 60 * 1000;
+    const PRELOAD_CONCURRENCY = 2;
+    const HEADER_BYTES = 16;
+    const PLATFORM_STORAGE_KEY = 'vrcwDownloader.preferredPlatform';
+
+    // Stop an older copy if the script/extension is re-injected without a reload.
+    document.dispatchEvent(new Event(DISPOSE_EVENT));
+
+    const PLATFORMS = [
+        { id: 'standalonewindows', label: 'PC' },
+        { id: 'android', label: 'Android' },
+        { id: 'ios', label: 'iOS' },
+    ];
+    // Pictures are the same on every platform.
+    const IMAGE_PLATFORM = { id: 'image', label: 'Image' };
+
+    // Every locale defines the same keys (tests/localization.test.cjs).
+    // Tampermonkey's own setting names stay in English in every language.
+    const MESSAGES = Object.freeze({
+        en: {
+            languageTag: 'en',
+            nouns: { world: 'world', avatar: 'avatar', prop: 'item' },
+            download: extension => `Download ${extension.toUpperCase()}`,
+            downloadTitle: (platform, extension) => `Download ${platform} (.${extension}) bundle`,
+            image: 'Image',
+            downloadImageTitle: extension => `Download the original image (.${extension})`,
+            latestShort: 'Latest',
+            fetching: 'Fetching…',
+            downloading: percent => percent == null ? 'Downloading…' : `Downloading… ${percent}%`,
+            downloaded: version => `Downloaded v${version} ✓`,
+            started: version => `Download started v${version} ✓`,
+            opened: version => `Download opened v${version} ✓`,
+            loginShort: 'Log in first',
+            login: 'Log in to vrchat.com and reload the page.',
+            accessShort: 'Access denied',
+            access: noun => `Your account does not have access to this ${noun}'s files.`,
+            clientOnlyShort: extension => `VRChat blocked ${extension.toUpperCase()}`,
+            clientOnly: noun => `VRChat requires a verified client to download ${noun} bundles. The extension cannot bypass a server-side 403 response.`,
+            notInInventoryShort: 'Not in inventory',
+            notInInventory: 'This item is not in the signed-in account\'s inventory. Reload the page and retry.',
+            rateShort: 'Wait and retry',
+            rate: 'VRChat temporarily rate-limited requests. Wait a moment and retry.',
+            timeoutShort: 'Timed out',
+            timeout: 'VRChat took too long to respond. Please retry.',
+            noPackagesShort: 'No bundles',
+            noPackages: noun => `This ${noun} exposes no downloadable bundles for your session.`,
+            noPlatformShort: platform => `No ${platform}`,
+            noPlatform: (noun, platform) => `This ${noun} has no ${platform} bundle available.`,
+            bundleUrlHiddenShort: platform => `${platform} found — URL hidden`,
+            bundleUrlHidden: (noun, platform) =>
+                `This ${noun} has a ${platform} bundle, but VRChat did not expose its download URL to this account.`,
+            uploaderHint: ' Sign in with the uploader account and retry.',
+            networkShort: 'Network error',
+            network: 'Could not reach the VRChat API. Check your connection and retry.',
+            unsafeShort: 'URL rejected',
+            unsafe: 'VRChat returned an unexpected download URL, so it was blocked for safety.',
+            fileTypeShort: 'Wrong file type',
+            fileType: extension => `VRChat did not confirm this file as .${extension}; the download was blocked.`,
+            downloadDisabledShort: 'Enable downloads',
+            downloadDisabled: 'Enable Download Mode: Browser API in Tampermonkey.',
+            whitelistShort: extension => `Allow .${extension}`,
+            whitelist: extension => `Add ${extension} to Whitelisted File Extensions in Tampermonkey > Settings > Downloads.`,
+            permissionShort: 'Allow downloads',
+            permission: 'Grant Tampermonkey the browser downloads permission.',
+            genericShort: 'Error — retry',
+            generic: 'The download could not be completed. Open the console for details.',
+            latest: 'Latest',
+            versionColumns: ['Version', 'Size', 'Date'],
+            versionCount: count => `Versions: ${count}`,
+            searchingOlder: 'Searching for older versions…',
+            olderFailed: 'Some older versions could not be loaded. Click to retry.',
+            notEncrypted: 'Not encrypted',
+            installedVersion: version => `v${version} is installed`,
+            updatedVersion: version => `Updated to v${version}`,
+            updateAvailable: version => `v${version} is available`,
+            updateWithTampermonkey: 'Select Update, then confirm it in Tampermonkey. VRChat reloads by itself when you come back to this tab.',
+            updateWithExtension: 'Select Update and allow the browser to replace the files in the extension\'s folder.',
+            updateWithFirefox: 'Firefox cannot replace the files by itself. Select Update to open the instructions.',
+            update: 'Update',
+            later: 'Later',
+            close: 'Close',
+            loading: 'Loading…',
+            platformPicker: 'Choose platform',
+            versionPicker: 'Choose version',
+            menuErrorRetry: 'Click to retry',
+        },
+        ja: {
+            languageTag: 'ja',
+            nouns: { world: 'ワールド', avatar: 'アバター', prop: 'アイテム' },
+            download: extension => `${extension.toUpperCase()}をダウンロード`,
+            downloadTitle: (platform, extension) => `${platform}版のバンドル（.${extension}）をダウンロード`,
+            image: '画像',
+            downloadImageTitle: extension => `元の画像（.${extension}）をダウンロード`,
+            latestShort: '最新',
+            fetching: '取得中…',
+            downloading: percent => percent == null ? 'ダウンロード中…' : `ダウンロード中… ${percent}%`,
+            downloaded: version => `v${version} ダウンロード完了 ✓`,
+            started: version => `v${version} ダウンロード開始 ✓`,
+            opened: version => `v${version} ダウンロードを開きました ✓`,
+            loginShort: 'ログインが必要',
+            login: 'vrchat.comにログインして、ページを再読み込みしてください。',
+            accessShort: 'アクセス不可',
+            access: noun => `このアカウントには、この${noun}のファイルにアクセスする権限がありません。`,
+            clientOnlyShort: extension => `VRChatが${extension.toUpperCase()}を拒否`,
+            clientOnly: noun => `${noun}のバンドルをダウンロードするには、VRChatの認証済みクライアントが必要です。サーバーの403応答を、この拡張機能で回避することはできません。`,
+            notInInventoryShort: 'インベントリにありません',
+            notInInventory: 'このアイテムは、ログイン中のアカウントのインベントリにありません。ページを再読み込みして、もう一度お試しください。',
+            rateShort: '少し待って再試行',
+            rate: 'VRChatがリクエストを一時的に制限しています。少し待ってから、もう一度お試しください。',
+            timeoutShort: 'タイムアウト',
+            timeout: 'VRChatからの応答に時間がかかりすぎました。もう一度お試しください。',
+            noPackagesShort: 'バンドルなし',
+            noPackages: noun => `この${noun}には、現在のアカウントでダウンロードできるバンドルがありません。`,
+            noPlatformShort: platform => `${platform}版なし`,
+            noPlatform: (noun, platform) => `この${noun}には、${platform}版のバンドルがありません。`,
+            bundleUrlHiddenShort: platform => `${platform}版あり・URL非公開`,
+            bundleUrlHidden: (noun, platform) =>
+                `この${noun}には${platform}版のバンドルがありますが、VRChatはこのアカウントにダウンロードURLを公開していません。`,
+            uploaderHint: 'アップロードしたアカウントでログインして、もう一度お試しください。',
+            networkShort: '通信エラー',
+            network: 'VRChat APIに接続できませんでした。通信環境を確認して、もう一度お試しください。',
+            unsafeShort: 'URLを拒否',
+            unsafe: 'VRChatから想定外のダウンロードURLが返されたので、安全のためブロックしました。',
+            fileTypeShort: 'ファイル形式が不一致',
+            fileType: extension => `このファイルが.${extension}であることをVRChatの情報で確認できなかったため、ダウンロードを中止しました。`,
+            downloadDisabledShort: 'ダウンロードを有効化',
+            downloadDisabled: 'TampermonkeyのDownload ModeをBrowser APIに設定してください。',
+            whitelistShort: extension => `.${extension}を許可`,
+            whitelist: extension => `TampermonkeyのSettings > DownloadsにあるWhitelisted File Extensionsに、${extension}を追加してください。`,
+            permissionShort: 'ダウンロードを許可',
+            permission: 'Tampermonkeyに、ブラウザーのダウンロード権限を許可してください。',
+            genericShort: 'エラー・再試行',
+            generic: 'ダウンロードを完了できませんでした。詳しくはコンソールを確認してください。',
+            latest: '最新',
+            versionColumns: ['バージョン', 'サイズ', '日付'],
+            versionCount: count => `${count}件のバージョン`,
+            searchingOlder: '過去のバージョンを検索中…',
+            olderFailed: '一部の過去バージョンを読み込めませんでした。クリックで再試行します。',
+            notEncrypted: '暗号化なし',
+            installedVersion: version => `v${version}をインストールしました`,
+            updatedVersion: version => `v${version}に更新しました`,
+            updateAvailable: version => `v${version}に更新できます`,
+            updateWithTampermonkey: '「更新」を押し、Tampermonkeyの画面でも更新を確定してください。このタブに戻ると、VRChatが自動で再読み込みされます。',
+            updateWithExtension: '「更新」を押し、拡張機能のフォルダーにあるファイルの置き換えを許可してください。',
+            updateWithFirefox: 'Firefoxでは自動で置き換えられません。「更新」を押すと手順が開きます。',
+            update: '更新',
+            later: '後で',
+            close: '閉じる',
+            loading: '読み込み中…',
+            platformPicker: 'プラットフォームを選択',
+            versionPicker: 'バージョンを選択',
+            menuErrorRetry: 'クリックで再試行',
+        },
+        zh: {
+            languageTag: 'zh-CN',
+            nouns: { world: '世界', avatar: '虚拟形象', prop: '物品' },
+            download: extension => `下载 ${extension.toUpperCase()}`,
+            downloadTitle: (platform, extension) => `下载 ${platform} 版资源包（.${extension}）`,
+            image: '图片',
+            downloadImageTitle: extension => `下载原始图片（.${extension}）`,
+            latestShort: '最新',
+            fetching: '正在获取…',
+            downloading: percent => percent == null ? '正在下载…' : `正在下载… ${percent}%`,
+            downloaded: version => `已下载 v${version} ✓`,
+            started: version => `已开始下载 v${version} ✓`,
+            opened: version => `已打开下载 v${version} ✓`,
+            loginShort: '请先登录',
+            login: '请登录 vrchat.com，然后刷新页面。',
+            accessShort: '无访问权限',
+            access: noun => `你的账号无权访问此${noun}的文件。`,
+            clientOnlyShort: extension => `VRChat 拒绝了 ${extension.toUpperCase()}`,
+            clientOnly: noun => `VRChat 要求使用经过验证的客户端下载${noun}资源包。本扩展无法绕过服务器返回的 403 响应。`,
+            notInInventoryShort: '不在库存中',
+            notInInventory: '当前登录账号的库存中没有此物品。请刷新页面后重试。',
+            rateShort: '请稍后重试',
+            rate: 'VRChat 暂时限制了请求频率，请稍后重试。',
+            timeoutShort: '请求超时',
+            timeout: 'VRChat 响应时间过长，请重试。',
+            noPackagesShort: '没有资源包',
+            noPackages: noun => `此${noun}没有可供当前账号下载的资源包。`,
+            noPlatformShort: platform => `没有 ${platform} 版`,
+            noPlatform: (noun, platform) => `此${noun}没有 ${platform} 版资源包。`,
+            bundleUrlHiddenShort: platform => `有 ${platform} 版，链接未公开`,
+            bundleUrlHidden: (noun, platform) =>
+                `此${noun}有 ${platform} 版资源包，但 VRChat 未向当前账号提供下载链接。`,
+            uploaderHint: '请使用上传者的账号登录后重试。',
+            networkShort: '网络错误',
+            network: '无法连接 VRChat API，请检查网络后重试。',
+            unsafeShort: '链接被拒绝',
+            unsafe: 'VRChat 返回了异常的下载链接，为安全起见已将其拦截。',
+            fileTypeShort: '文件类型不符',
+            fileType: extension => `VRChat 未确认此文件为 .${extension} 格式，因此已阻止下载。`,
+            downloadDisabledShort: '请启用下载',
+            downloadDisabled: '请在 Tampermonkey 中将 Download Mode 设为 Browser API。',
+            whitelistShort: extension => `请允许 .${extension}`,
+            whitelist: extension => `请在 Tampermonkey 的 Settings > Downloads 中，将 ${extension} 添加到 Whitelisted File Extensions。`,
+            permissionShort: '请允许下载',
+            permission: '请授予 Tampermonkey 浏览器下载权限。',
+            genericShort: '出错，请重试',
+            generic: '下载未能完成，详情请查看控制台。',
+            latest: '最新',
+            versionColumns: ['版本', '大小', '日期'],
+            versionCount: count => `共 ${count} 个版本`,
+            searchingOlder: '正在查找旧版本…',
+            olderFailed: '部分旧版本加载失败，点击重试。',
+            notEncrypted: '未加密',
+            installedVersion: version => `已安装 v${version}`,
+            updatedVersion: version => `已更新到 v${version}`,
+            updateAvailable: version => `可更新到 v${version}`,
+            updateWithTampermonkey: '请点击“更新”，然后在 Tampermonkey 中确认。返回此标签页时，VRChat 会自动重新加载。',
+            updateWithExtension: '请点击“更新”，并允许浏览器替换扩展程序文件夹中的文件。',
+            updateWithFirefox: 'Firefox 无法自动替换文件。点击“更新”可查看说明。',
+            update: '更新',
+            later: '稍后',
+            close: '关闭',
+            loading: '正在加载…',
+            platformPicker: '选择平台',
+            versionPicker: '选择版本',
+            menuErrorRetry: '点击重试',
+        },
+        ru: {
+            languageTag: 'ru',
+            // Genitive case: every message below uses "этого <noun>".
+            nouns: { world: 'мира', avatar: 'аватара', prop: 'предмета' },
+            download: extension => `Скачать ${extension.toUpperCase()}`,
+            downloadTitle: (platform, extension) => `Скачать пакет для ${platform} (.${extension})`,
+            image: 'Картинка',
+            downloadImageTitle: extension => `Скачать исходное изображение (.${extension})`,
+            latestShort: 'Посл.',
+            fetching: 'Получение данных…',
+            downloading: percent => percent == null ? 'Скачивание…' : `Скачивание… ${percent}%`,
+            downloaded: version => `Скачано: v${version} ✓`,
+            started: version => `Скачивание начато: v${version} ✓`,
+            opened: version => `Скачивание открыто: v${version} ✓`,
+            loginShort: 'Сначала войдите',
+            login: 'Войдите на vrchat.com и перезагрузите страницу.',
+            accessShort: 'Нет доступа',
+            access: noun => `У вашей учётной записи нет доступа к файлам этого ${noun}.`,
+            clientOnlyShort: extension => `VRChat отклонил ${extension.toUpperCase()}`,
+            clientOnly: noun => `Чтобы скачать пакет этого ${noun}, VRChat требует проверенный клиент. Расширение не может обойти ответ сервера 403.`,
+            notInInventoryShort: 'Нет в инвентаре',
+            notInInventory: 'Этого предмета нет в инвентаре текущей учётной записи. Перезагрузите страницу и повторите попытку.',
+            rateShort: 'Подождите и повторите',
+            rate: 'VRChat временно ограничил число запросов. Немного подождите и повторите попытку.',
+            timeoutShort: 'Время истекло',
+            timeout: 'VRChat слишком долго не отвечает. Повторите попытку.',
+            noPackagesShort: 'Нет пакетов',
+            noPackages: noun => `У этого ${noun} нет пакетов, доступных для скачивания с вашей учётной записи.`,
+            noPlatformShort: platform => `Нет для ${platform}`,
+            noPlatform: (noun, platform) => `У этого ${noun} нет пакета для ${platform}.`,
+            bundleUrlHiddenShort: platform => `${platform}: ссылка скрыта`,
+            bundleUrlHidden: (noun, platform) =>
+                `У этого ${noun} есть пакет для ${platform}, но VRChat не предоставил вашей учётной записи ссылку на скачивание.`,
+            uploaderHint: ' Войдите под учётной записью автора и повторите попытку.',
+            networkShort: 'Ошибка сети',
+            network: 'Не удалось связаться с API VRChat. Проверьте подключение и повторите попытку.',
+            unsafeShort: 'Ссылка отклонена',
+            unsafe: 'VRChat вернул неожиданную ссылку на скачивание, поэтому она заблокирована в целях безопасности.',
+            fileTypeShort: 'Неверный тип файла',
+            fileType: extension => `VRChat не подтвердил, что это файл .${extension}, поэтому скачивание заблокировано.`,
+            downloadDisabledShort: 'Включите скачивание',
+            downloadDisabled: 'Выберите в Tampermonkey режим Download Mode: Browser API.',
+            whitelistShort: extension => `Разрешите .${extension}`,
+            whitelist: extension => `Добавьте ${extension} в список Whitelisted File Extensions в Tampermonkey: Settings > Downloads.`,
+            permissionShort: 'Разрешите скачивание',
+            permission: 'Предоставьте Tampermonkey разрешение браузера на скачивание файлов.',
+            genericShort: 'Ошибка, повторите',
+            generic: 'Не удалось завершить скачивание. Подробности см. в консоли.',
+            latest: 'Последняя',
+            versionColumns: ['Версия', 'Размер', 'Дата'],
+            versionCount: count => `Версий: ${count}`,
+            searchingOlder: 'Поиск старых версий…',
+            olderFailed: 'Не удалось загрузить часть старых версий. Нажмите, чтобы повторить.',
+            notEncrypted: 'Без шифрования',
+            installedVersion: version => `Установлена версия ${version}`,
+            updatedVersion: version => `Обновлено до версии ${version}`,
+            updateAvailable: version => `Доступна версия ${version}`,
+            updateWithTampermonkey: 'Нажмите «Обновить» и подтвердите обновление в Tampermonkey. Когда вы вернётесь на эту вкладку, VRChat перезагрузится сам.',
+            updateWithExtension: 'Нажмите «Обновить» и разрешите браузеру заменить файлы в папке расширения.',
+            updateWithFirefox: 'Firefox не может заменить файлы сам. Нажмите «Обновить», чтобы открыть инструкцию.',
+            update: 'Обновить',
+            later: 'Позже',
+            close: 'Закрыть',
+            loading: 'Загрузка…',
+            platformPicker: 'Выбрать платформу',
+            versionPicker: 'Выбрать версию',
+            menuErrorRetry: 'Нажмите, чтобы повторить',
+        },
+    });
+    const UNKNOWN_VALUE = '—';
+    const PENDING_VALUE = '…';
+    const UNLOCKED_MARK = '\u{1F513}\uFE0E';
+
+    // The first of the browser's preferred languages that has a translation.
+    function pickLocale(languages) {
+        for (const language of languages || []) {
+            const base = String(language).toLowerCase().split(/[-_]/)[0];
+            if (Object.hasOwn(MESSAGES, base)) return base;
+        }
+        return 'en';
+    }
+
+    const locale = pickLocale(globalThis.navigator?.languages);
+    const text = MESSAGES[locale];
+
+    function makeAsset(spec, id) {
+        const match = String(id || '').match(spec.idPattern);
+        if (!match || match[1] !== id) return null;
+        return { kind: spec.kind, id, spec };
+    }
+
+    function assetFromValue(value) {
+        const raw = String(value || '');
+        for (const spec of LINKED_SPECS) {
+            const match = raw.match(spec.idPattern);
+            if (match) return makeAsset(spec, match[1]);
+        }
+        return null;
+    }
+
+    function assetKey(asset) {
+        return `${asset.kind}:${asset.id}`;
+    }
+
+    function assetNoun(asset) {
+        if (asset?.spec?.requiresInventory) return text.nouns.prop;
+        return text.nouns[asset?.kind] || text.nouns.world;
+    }
+
+    class VrcwError extends Error {
+        constructor(code, message, { status = 0, details = null } = {}) {
+            super(message);
+            this.name = 'VrcwError';
+            this.code = code;
+            this.status = status;
+            this.details = details;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Styling
+    // ------------------------------------------------------------------
+
+    document.getElementById(STYLE_ID)?.remove();
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    // Colors, radius and typography follow VRChat's own buttons and dropdowns:
+    // primary #064B5C, neutral #333, panel #181B1F, highlight #6AE3F9.
+    style.textContent = `
+        .vrcw-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: stretch;
+            margin: 12px;
+            min-width: 0;
+            cursor: default;
+        }
+        .vrcw-row.vrcw-detail { margin: 12px 0; }
+        .vrcw-row.vrcw-launch { margin: 0; }
+        .vrcw-dl-btn,
+        .vrcw-ver-trigger {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            min-width: 0;
+            min-height: 38px;
+            margin: 0;
+            padding: 5px 12px;
+            box-sizing: border-box;
+            font-family: inherit;
+            font-size: 16px;
+            font-weight: 400;
+            line-height: 1.2;
+            color: #fff;
+            border: 2px solid transparent;
+            border-radius: 4px;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+        .vrcw-dl-btn {
+            flex: 1 1 auto;
+            background: #064b5c;
+            border-color: #064b5c;
+        }
+        .vrcw-dl-btn:hover { background: #04333f; }
+        .vrcw-dl-btn[disabled] { opacity: .72; cursor: wait; }
+        .vrcw-dl-btn.err { background: #8f1d2c; border-color: #8f1d2c; }
+        .vrcw-dl-btn.ok { background: #1c6b3c; border-color: #1c6b3c; }
+        .vrcw-icon { flex: 0 0 auto; width: 1em; height: 1em; fill: currentColor; }
+        .vrcw-dl-btn[data-busy] .vrcw-icon,
+        .vrcw-dl-btn.err .vrcw-icon,
+        .vrcw-dl-btn.ok .vrcw-icon { display: none; }
+        .vrcw-lbl {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .vrcw-ver-trigger .vrcw-lbl > span { white-space: nowrap; }
+
+        .vrcw-ver { position: relative; display: flex; flex: 0 1 auto; min-width: 0; }
+        .vrcw-ver-trigger {
+            flex: 1 1 auto;
+            background: #333;
+            border-color: #333;
+        }
+        .vrcw-ver-trigger::after {
+            content: "";
+            flex: 0 0 auto;
+            border: 5px solid transparent;
+            border-top-color: currentColor;
+            border-bottom-width: 0;
+        }
+        .vrcw-ver-trigger:hover { border-color: #666; }
+        /* The button takes the free space, but a picker that wraps onto its
+           own line on a narrow screen still fills that line. */
+        .vrcw-row:not(.vrcw-compact) .vrcw-dl-btn { flex-grow: 999; }
+        .vrcw-row:not(.vrcw-compact) .vrcw-ver { flex-grow: 1; }
+        .vrcw-ver-trigger[disabled] { opacity: .65; cursor: wait; }
+
+        .vrcw-compact .vrcw-dl-btn,
+        .vrcw-compact .vrcw-ver-trigger {
+            min-height: 28px;
+            padding: 3px 6px;
+            gap: 5px;
+            border-width: 1px;
+            font-size: 12px;
+        }
+        .vrcw-compact .vrcw-dl-btn { flex: 0 1 auto; }
+        .vrcw-row.vrcw-compact { margin: 6px 0; gap: 5px; }
+
+        /* A tile of the world lists is only 224px wide, and everything has to
+           fit on one line: the download button is therefore just its icon. */
+        .vrcw-row.vrcw-overlay {
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            max-width: calc(100% - 12px);
+            flex-wrap: nowrap;
+            margin: 0;
+            gap: 3px;
+            z-index: 20;
+        }
+        /* Avatar tiles are wider, with platform icons in the top right corner. */
+        .vrcw-overlay[data-asset-kind="avatar"] { max-width: calc(100% - 44px); }
+        /* On the same line as the unfavorite button, 34px by 32px, in the top
+           right corner of a favorite world. */
+        button ~ .vrcw-row.vrcw-overlay { top: 2px; left: 4px; max-width: calc(100% - 40px); }
+        .vrcw-overlay .vrcw-dl-btn,
+        .vrcw-overlay .vrcw-ver-trigger { padding: 3px 4px; gap: 3px; font-size: 11.5px; }
+        /* No space around the text, as the tiles are narrow. If it is still not
+           enough, the arrow wraps onto a second line, which is cut off. */
+        .vrcw-overlay .vrcw-ver-trigger {
+            flex-wrap: wrap;
+            align-content: flex-start;
+            justify-content: flex-start;
+            height: 28px;
+            padding: 0;
+            gap: 0 2px;
+            overflow: hidden;
+        }
+        /* Centers the capital letters themselves. With the line height alone,
+           Chromium draws them more than 1px above the middle. */
+        .vrcw-overlay .vrcw-dl-btn { padding-block: 0; }
+        .vrcw-overlay .vrcw-lbl { line-height: 26px; }
+        @supports (text-box: trim-both cap alphabetic) {
+            .vrcw-overlay .vrcw-lbl {
+                text-box: trim-both cap alphabetic;
+                padding-block: calc((26px - 1cap) / 2);
+            }
+        }
+        /* The platform is about half as wide: let both lose the same width, but
+           only the version is ever shortened. */
+        .vrcw-overlay .vrcw-ver:not(:last-child) { flex-shrink: 1.8; min-width: min-content; }
+        .vrcw-overlay .vrcw-dl-btn { flex-shrink: 0; min-width: 26px; }
+        .vrcw-overlay .vrcw-dl-btn:not([data-busy], .ok, .err) .vrcw-lbl { display: none; }
+        .vrcw-overlay .vrcw-ver-trigger::after { border-width: 4px 4px 0; }
+        /* A status needs the space of the pickers until it is over. After an
+           error, another platform can be chosen at once. */
+        .vrcw-overlay .vrcw-dl-btn:is([data-busy], .ok) ~ .vrcw-ver,
+        .vrcw-overlay .vrcw-dl-btn.err ~ .vrcw-ver:last-child { display: none; }
+        .vrcw-overlay .vrcw-dl-btn.err { flex-shrink: 1; }
+        .vrcw-overlay .vrcw-dl-btn.err + .vrcw-ver:not(:last-child) { flex-shrink: 99; }
+
+        .vrcw-row.vrcw-inventory { margin: 8px 0 0; }
+        .vrcw-inventory .vrcw-dl-btn,
+        .vrcw-inventory .vrcw-ver-trigger { font-size: 13px; }
+        .vrcw-inventory .vrcw-dl-btn { flex: 1 1 auto; }
+        .vrcw-inventory .vrcw-ver:last-child { flex: 1 1 auto; }
+        .vrcw-inventory .vrcw-ver + .vrcw-ver { flex-basis: 100%; }
+        .vrcw-inventory .vrcw-ver:last-child .vrcw-lbl { white-space: normal; }
+        /* A status text needs the width of the picker on the same line. */
+        .vrcw-inventory .vrcw-dl-btn:is([data-busy], .ok, .err) + .vrcw-ver { display: none; }
+        /* Leaves room for VRChat's "New" badge, which hangs below the card. */
+        .vrcw-inventory:not(:last-child) { margin-bottom: 18px; }
+
+        .vrcw-ver-menu {
+            position: fixed;
+            min-width: 145px;
+            max-width: calc(100vw - 16px);
+            max-height: min(480px, calc(100vh - 16px));
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            color: #fff;
+            background: #181b1f;
+            border: 2px solid #064b5c;
+            border-radius: 4px;
+            z-index: 2147483646;
+            box-shadow: 0 6px 20px rgba(0,0,0,.55);
+            font-size: 14px;
+            line-height: 1.2;
+        }
+        .vrcw-ver-item,
+        .vrcw-ver-msg {
+            display: block;
+            box-sizing: border-box;
+            width: 100%;
+            margin: 0;
+            padding: 9px 12px;
+            background: none;
+            border: 0;
+            color: #fff;
+            font: inherit;
+            text-align: left;
+        }
+        .vrcw-ver-item { cursor: pointer; white-space: nowrap; }
+        .vrcw-ver-item:hover { background: #064b5c; }
+        .vrcw-ver-item.active { color: #6ae3f9; background: rgba(6, 75, 92, .55); }
+        .vrcw-ver-msg { max-width: 310px; }
+        .vrcw-ver-msg.err { color: #ff9a9a; }
+        button.vrcw-ver-msg { cursor: pointer; }
+        button.vrcw-ver-msg:hover { background: #333; }
+
+        .vrcw-ver-head,
+        .vrcw-ver-entry {
+            display: grid;
+            grid-template-columns: minmax(112px, 1fr) 74px 92px 20px;
+            gap: 12px;
+            align-items: center;
+            font-variant-numeric: tabular-nums;
+        }
+        .vrcw-ver-head {
+            position: sticky;
+            top: 0;
+            padding: 7px 12px;
+            color: #9c9c9c;
+            background: #181b1f;
+            border-bottom: 1px solid #464646;
+            font-size: 12px;
+        }
+        .vrcw-ver-head > :nth-child(n+2),
+        .vrcw-ver-entry > :nth-child(n+2) { text-align: right; }
+        .vrcw-ver-entry > :last-child {
+            color: #6ae3f9;
+            font-size: 18px;
+            line-height: 17px;
+        }
+        @media (max-width: 400px) {
+            .vrcw-ver-head,
+            .vrcw-ver-entry {
+                grid-template-columns: minmax(88px, 1fr) 64px 92px 18px;
+                gap: 6px;
+                padding-right: 8px;
+                padding-left: 8px;
+            }
+        }
+        .vrcw-ver-foot {
+            position: sticky;
+            bottom: 0;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 4px 12px;
+            box-sizing: border-box;
+            width: 100%;
+            padding: 7px 12px;
+            color: #9c9c9c;
+            background: #181b1f;
+            border-top: 1px solid #464646;
+            font-size: 12px;
+        }
+        button.vrcw-ver-foot {
+            border-width: 1px 0 0;
+            color: #ff9a9a;
+            font-family: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
+        .vrcw-ver-tag {
+            margin-left: 6px;
+            padding: 1px 6px;
+            color: #113637;
+            background: #6ae3f9;
+            border-radius: 999px;
+            font-size: 11px;
+        }
+        .vrcw-news {
+            position: fixed;
+            right: 16px;
+            bottom: 16px;
+            z-index: 2147483645;
+            box-sizing: border-box;
+            width: 360px;
+            max-width: calc(100vw - 32px);
+            max-height: calc(100vh - 32px);
+            overflow-y: auto;
+            padding: 14px 16px;
+            color: #fff;
+            background: #181b1f;
+            border: 2px solid #064b5c;
+            border-radius: 8px;
+            box-shadow: 0 6px 20px rgba(0,0,0,.55);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        .vrcw-news-app { color: #9c9c9c; font-size: 12px; }
+        .vrcw-news-title { color: #6ae3f9; font-size: 16px; font-weight: 700; }
+        .vrcw-news ul { margin: 8px 0 12px; padding: 0 0 0 20px; list-style: disc; }
+        .vrcw-news li { margin: 4px 0; }
+        .vrcw-news p { margin: 8px 0 12px; }
+        .vrcw-news-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+        .vrcw-news button {
+            padding: 6px 16px;
+            color: #fff;
+            background: #064b5c;
+            border: 2px solid #064b5c;
+            border-radius: 4px;
+            font: inherit;
+            cursor: pointer;
+        }
+        .vrcw-news button:hover { border-color: #086c84; }
+        .vrcw-ver-tag.vrcw-ver-unity { color: #d0d0d0; background: #464646; }
+        .vrcw-news button:focus-visible,
+        .vrcw-dl-btn:focus-visible,
+        .vrcw-ver-trigger:focus-visible,
+        .vrcw-ver-item:focus-visible,
+        .vrcw-ver-msg.err:focus-visible {
+            outline: 2px solid #6ae3f9;
+            outline-offset: -2px;
+        }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+
+    // ------------------------------------------------------------------
+    // API and caching
+    // ------------------------------------------------------------------
+
+    const packageCache = new Map();
+    const fileCache = new Map();
+    const versionCache = new Map();
+    const historyCache = new Map();
+    const fileInfoCache = new Map();
+
+    // Showing a size takes up to two requests per asset. Background loading is
+    // therefore queued, and it stops for a while once VRChat answers with 429.
+    // Requests the user starts by clicking never wait in this queue.
+    const preloadQueue = new Map();
+    // Checks for the open version menu; these run before card preloads.
+    const menuQueue = new Map();
+    let preloadsRunning = 0;
+    let preloadTimer = null;
+    let apiPausedUntil = 0;
+
+    function queuePreload(key, load, queue = preloadQueue) {
+        queue.set(key, load);
+        runPreloads();
+    }
+
+    function runPreloads() {
+        clearTimeout(preloadTimer);
+        const pause = apiPausedUntil - Date.now();
+        if (pause > 0) {
+            if (menuQueue.size || preloadQueue.size) preloadTimer = setTimeout(runPreloads, pause);
+            return;
+        }
+        while (preloadsRunning < PRELOAD_CONCURRENCY && (menuQueue.size || preloadQueue.size)) {
+            const queue = menuQueue.size ? menuQueue : preloadQueue;
+            const [key, load] = queue.entries().next().value;
+            queue.delete(key);
+            preloadsRunning++;
+            Promise.resolve().then(load).catch(error => {
+                console.debug('[VRChat Assets] Preload failed:', error);
+            }).finally(() => {
+                preloadsRunning--;
+                runPreloads();
+            });
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Updates: installed by Tampermonkey or the browser without telling the user
+    // ------------------------------------------------------------------
+
+    const LAST_VERSION_KEY = 'lastVersion';
+    const UPDATE_LATER_KEY = 'vrcwUpdateLater';
+    // GitHub serves a file for up to five minutes before it looks for a new one.
+    const UPDATE_CHECK_MS = 5 * 60 * 1000;
+    const UPDATE_LATER_MS = 24 * 60 * 60 * 1000;
+    const UPDATE_URL = 'https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js';
+    // Newest first. Every version needs an entry in every language.
+    const RELEASE_NOTES = Object.freeze([
+        {
+            version: '5.7.1',
+            en: ['On the page for launching a world or joining an instance from a link, the controls are now as large as on the world page.'],
+            ja: ['ワールドの簡易表示ページと招待ページで、操作ボタンをワールドページと同じゆったりした大きさで表示するようになりました。'],
+            zh: ['在启动世界或通过链接加入实例的页面上，控件现在与世界页面上的一样大。'],
+            ru: ['На странице запуска мира и входа в инстанс по ссылке кнопки теперь такие же крупные, как на странице мира.'],
+        },
+        {
+            version: '5.7.0',
+            en: [
+                'While VRChat is open, the script looks for a new version every few minutes and offers it on the page.',
+                'The Chrome, Edge, and Opera extensions can now replace their own files with a new version, and pages that are already open switch to it.',
+            ],
+            ja: [
+                'VRChatを開いている間、数分ごとに新しいバージョンを確認し、見つかるとページ上でお知らせするようになりました。',
+                'Chrome・Edge・Opera用の拡張機能は、自分のファイルを新しいバージョンに置き換えられるようになりました。開いているページもそのまま切り替わります。',
+            ],
+            zh: [
+                '打开 VRChat 期间，脚本每隔几分钟检查一次新版本，发现后会在页面上提示。',
+                'Chrome、Edge 和 Opera 扩展程序现在可以将自身文件替换为新版本，已打开的页面也会随之切换。',
+            ],
+            ru: [
+                'Пока открыт VRChat, скрипт каждые несколько минут проверяет, есть ли новая версия, и предлагает её на странице.',
+                'Расширения для Chrome, Edge и Opera теперь могут заменять свои файлы новой версией, и открытые страницы сразу переходят на неё.',
+            ],
+        },
+        {
+            version: '5.6.1',
+            en: [
+                'On favorite worlds in the world lists, the controls are now on the same line as the trash button, and there is less empty space around their text.',
+                'File sizes are now shorter, for example 76.3MB instead of 76.3 MB.',
+                'Avatars that other people uploaded can now be downloaded when VRChat shares their files. If it does not share them, the button reports that the URL is hidden.',
+            ],
+            ja: [
+                'ワールド一覧のお気に入りワールドで、操作ボタンがごみ箱ボタンと同じ1行に収まるようになりました。一覧のボタンは左寄せにし、文字の左右の余白をなくしました。',
+                'ファイルサイズの数字と単位の間の空白をなくしました（例：76.3MB）。',
+                '他の人がアップロードしたアバターも、VRChatがファイルを公開していればダウンロードできるようになりました。公開されていない場合は、ボタンに「URL非公開」と表示されます。',
+            ],
+            zh: [
+                '在世界列表的收藏世界上，控件现在与垃圾桶按钮显示在同一行，并去掉了文字两侧的空白。',
+                '文件大小的数字与单位之间不再有空格（例如 76.3MB）。',
+                '现在也可以下载他人上传的虚拟形象，前提是 VRChat 公开了其文件。如果未公开，按钮会提示 URL 未公开。',
+            ],
+            ru: [
+                'На избранных мирах в списках кнопки теперь находятся в одной строке с корзиной, а пустое место вокруг их текста убрано.',
+                'Размер файлов теперь пишется без пробела, например 76.3MB.',
+                'Аватары, загруженные другими людьми, теперь можно скачать, если VRChat открывает их файлы. Если он их не открывает, кнопка сообщает, что URL скрыт.',
+            ],
+        },
+        {
+            version: '5.6.0',
+            en: [
+                'Emojis, stickers, cosmetics, and accessories in your inventory can now be downloaded, including archived ones.',
+                'In the world lists, the controls now fit on one line. The download button there is just its icon.',
+                'Downloaded files are now named ID_platform_version, for example wrld_…_PC_v12.vrcw, with the complete world, avatar, or item ID.',
+                'Chrome, Edge, or Firefox 150 or newer, or Opera or Opera GX 134 or newer (Chromium 150), is now required.',
+            ],
+            ja: [
+                'インベントリの絵文字、ステッカー、コスメティック、アクセサリーもダウンロードできるようになりました（アーカイブ済みも含みます）。',
+                'ワールド一覧の操作ボタンが1行に収まるようになりました。一覧のダウンロードボタンはアイコンだけの表示です。',
+                'ダウンロードしたファイルの名前が「ID_プラットフォーム_バージョン」になりました（例：wrld_…_PC_v12.vrcw）。IDはワールド、アバター、アイテムのIDです。',
+                '動作に必要なブラウザーは、Chrome・Edge・Firefoxは150以降、Opera・Opera GXは134以降（Chromium 150相当）になりました。',
+            ],
+            zh: [
+                '现在可以下载库存中的表情、贴纸、装扮和配饰，包括已归档的物品。',
+                '世界列表中的控件现在显示在一行内，其中的下载按钮只显示图标。',
+                '下载文件的名称改为“ID_平台_版本”，例如 wrld_…_PC_v12.vrcw，其中包含完整的世界、虚拟形象或物品 ID。',
+                '浏览器最低要求改为 Chrome、Edge、Firefox 150，或 Opera、Opera GX 134（相当于 Chromium 150）。',
+            ],
+            ru: [
+                'Теперь можно скачивать эмодзи, стикеры, косметику и аксессуары из инвентаря, в том числе архивные.',
+                'В списках миров кнопки теперь помещаются в одну строку. Кнопка скачивания там — только значок.',
+                'Скачанные файлы теперь называются «ID_платформа_версия», например wrld_…_PC_v12.vrcw, с полным ID мира, аватара или предмета.',
+                'Теперь требуется Chrome, Edge или Firefox версии 150 и новее либо Opera или Opera GX версии 134 и новее (Chromium 150).',
+            ],
+        },
+        {
+            version: '5.5.0',
+            en: [
+                'Downloads now work in Tampermonkey, including on Opera GX, without adding the file extensions to its settings.',
+                'New versions are installed automatically, and the changes are shown here after each update.',
+            ],
+            ja: [
+                'Opera GXなどのTampermonkeyで、拡張子の許可設定をしなくてもダウンロードできるようになりました。',
+                '新しいバージョンが自動で適用され、更新のたびに変更内容をここでお知らせします。',
+            ],
+            zh: [
+                '在 Opera GX 等浏览器的 Tampermonkey 中，无需在设置中添加文件扩展名即可下载。',
+                '新版本会自动安装，每次更新后都会在此显示更新内容。',
+            ],
+            ru: [
+                'Скачивание в Tampermonkey, в том числе в Opera GX, теперь работает без добавления расширений файлов в настройки.',
+                'Новые версии устанавливаются автоматически, а после каждого обновления здесь показываются изменения.',
+            ],
+        },
+    ]);
+
+    function compareVersions(left, right) {
+        const parts = value => String(value).split('.').map(part => Number.parseInt(part, 10) || 0);
+        const [a, b] = [parts(left), parts(right)];
+        for (let index = 0; index < Math.max(a.length, b.length); index++) {
+            const difference = (a[index] || 0) - (b[index] || 0);
+            if (difference) return difference;
+        }
+        return 0;
+    }
+
+    // The changes since the version that ran last. Without a known version,
+    // only the current one is described.
+    function releaseNotesSince(previous, notes = RELEASE_NOTES) {
+        const changes = previous
+            ? notes.filter(({ version }) => compareVersions(version, previous) > 0)
+            : notes.slice(0, 1);
+        return changes.flatMap(entry => entry[locale]);
+    }
+
+    function updateNews(previous) {
+        const changes = releaseNotesSince(previous);
+        if (!changes.length) return null;
+        return {
+            title: previous
+                ? text.updatedVersion(SCRIPT_VERSION)
+                : text.installedVersion(SCRIPT_VERSION),
+            changes,
+        };
+    }
+
+    // Returns the news once per version, and only in Tampermonkey. The
+    // extensions keep track of it in their background script.
+    function takeUpdateNews() {
+        if (typeof GM_getValue !== 'function' || typeof GM_setValue !== 'function') return null;
+        const previous = GM_getValue(LAST_VERSION_KEY, null);
+        if (previous === SCRIPT_VERSION) return null;
+        GM_setValue(LAST_VERSION_KEY, SCRIPT_VERSION);
+        return updateNews(previous);
+    }
+
+    // Reads the version of the published script; the first lines are enough.
+    function readPublishedVersion(request) {
+        return new Promise((resolve, reject) => {
+            const fail = reason => reject(new VrcwError('network', 'Update check failed', { details: reason }));
+            request({
+                method: 'GET',
+                url: UPDATE_URL,
+                headers: { Range: 'bytes=0-1023' },
+                anonymous: true,
+                timeout: API_TIMEOUT_MS,
+                onload({ status, responseText }) {
+                    const version = String(responseText).match(/^\/\/ @version\s+([\d.]+)\s*$/m)?.[1];
+                    if ([200, 206].includes(status) && version) resolve(version);
+                    else fail(status);
+                },
+                onerror: fail,
+                ontimeout: fail,
+            });
+        });
+    }
+
+    // Returns the newer version that the user can install, and the version
+    // from which an extension has just been updated.
+    async function findUpdate() {
+        const request = gmRequestFunction();
+        if (request) {
+            // The user can switch updates off for each script in Tampermonkey.
+            const isAllowed = typeof GM_info !== 'object' || GM_info?.scriptWillUpdate !== false;
+            return { version: isAllowed ? await readPublishedVersion(request) : null, updatedFrom: null };
+        }
+        if (extensionRuntime()) return askExtension({ type: 'VRCHAT_ASSET_UPDATE_CHECK' });
+        return { version: null, updatedFrom: null };
+    }
+
+    function isUpdateWanted(version) {
+        if (!version || compareVersions(version, SCRIPT_VERSION) <= 0) return false;
+        try {
+            const [postponed, until] = (localStorage.getItem(UPDATE_LATER_KEY) || '').split('|');
+            return postponed !== version || !(Number(until) > Date.now());
+        } catch {
+            return true;
+        }
+    }
+
+    function postponeUpdate(version) {
+        try {
+            localStorage.setItem(UPDATE_LATER_KEY, `${version}|${Date.now() + UPDATE_LATER_MS}`);
+        } catch {
+            // Without storage the page offers the update again after a reload.
+        }
+    }
+
+    function gmRequestFunction() {
+        try {
+            return typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function gmDownloadFunction() {
+        try {
+            return typeof GM_download === 'function' ? GM_download : null;
+        } catch {
+            return null;
+        }
+    }
+
+    async function requestJsonNative(url) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+        try {
+            const response = await fetch(url, {
+                credentials: 'include',
+                headers: { Accept: 'application/json' },
+                signal: controller.signal,
+            });
+            if (!response.ok) {
+                throw new VrcwError('http', `VRChat API returned HTTP ${response.status}`, {
+                    status: response.status,
+                });
+            }
+            return await response.json();
+        } catch (error) {
+            if (error instanceof VrcwError) throw error;
+            if (error?.name === 'AbortError') {
+                throw new VrcwError('timeout', 'VRChat API request timed out');
+            }
+            throw new VrcwError('network', error?.message || 'VRChat API request failed', {
+                details: error,
+            });
+        } finally {
+            clearTimeout(timeout);
+        }
+    }
+
+    function requestJsonWithGM(url) {
+        const request = gmRequestFunction();
+        if (!request) {
+            return Promise.reject(new VrcwError('network', 'GM_xmlhttpRequest is unavailable'));
+        }
+
+        return new Promise((resolve, reject) => {
+            try {
+                request({
+                    method: 'GET',
+                    url,
+                    headers: { Accept: 'application/json' },
+                    timeout: API_TIMEOUT_MS,
+                    anonymous: false,
+                    withCredentials: true,
+                    onload(response) {
+                        const status = Number(response.status) || 0;
+                        if (status < 200 || status >= 300) {
+                            reject(new VrcwError('http', `VRChat API returned HTTP ${status}`, {
+                                status,
+                            }));
+                            return;
+                        }
+                        try {
+                            const data = typeof response.response === 'object' && response.response !== null
+                                ? response.response
+                                : JSON.parse(response.responseText || 'null');
+                            resolve(data);
+                        } catch (error) {
+                            reject(new VrcwError('network', 'VRChat returned invalid JSON', {
+                                details: error,
+                            }));
+                        }
+                    },
+                    ontimeout() {
+                        reject(new VrcwError('timeout', 'VRChat API request timed out'));
+                    },
+                    onerror(error) {
+                        reject(new VrcwError('network', 'GM_xmlhttpRequest failed', {
+                            details: error,
+                        }));
+                    },
+                });
+            } catch (error) {
+                reject(new VrcwError('network', error?.message || 'GM_xmlhttpRequest failed', {
+                    details: error,
+                }));
+            }
+        });
+    }
+
+    function askExtension(message) {
+        const runtime = extensionRuntime();
+        if (!runtime) return Promise.reject(new VrcwError('network', 'No extension context'));
+        return new Promise((resolve, reject) => {
+            const fail = reason => reject(new VrcwError('network', 'Extension request failed', {
+                details: reason,
+            }));
+            try {
+                runtime.sendMessage(message, response => {
+                    const runtimeError = globalThis.chrome?.runtime?.lastError;
+                    if (runtimeError || !response?.ok) fail(runtimeError || response?.error);
+                    else resolve(response);
+                });
+            } catch (error) {
+                fail(error);
+            }
+        });
+    }
+
+    async function requestJsonWithExtension(url) {
+        const { status, data } = await askExtension({ type: 'VRCHAT_API_GET', url });
+        if (status < 200 || status >= 300) {
+            throw new VrcwError('http', `VRChat API returned HTTP ${status}`, { status });
+        }
+        return data;
+    }
+
+    // Content blockers act on requests made by the page. When one of those
+    // fails without an answer from VRChat, repeat it outside the page.
+    async function requestJson(url) {
+        try {
+            try {
+                return await requestJsonNative(url);
+            } catch (error) {
+                if (!['network', 'timeout'].includes(error?.code)) throw error;
+                if (gmRequestFunction()) return await requestJsonWithGM(url);
+                if (extensionRuntime()) return await requestJsonWithExtension(url);
+                throw error;
+            }
+        } catch (error) {
+            if (error?.status === 429) apiPausedUntil = Date.now() + API_PAUSE_MS;
+            throw error;
+        }
+    }
+
+    function memoized(map, key, loader) {
+        const now = Date.now();
+        const existing = map.get(key);
+        if (existing && existing.expiresAt > now) return existing.promise;
+        if (existing) map.delete(key);
+
+        const entry = {
+            expiresAt: now + CACHE_TTL_MS,
+            promise: Promise.resolve().then(loader),
+        };
+        map.set(key, entry);
+        entry.promise.catch(() => {
+            if (map.get(key) === entry) map.delete(key);
+        });
+
+        while (map.size > CACHE_LIMIT) {
+            map.delete(map.keys().next().value);
+        }
+        return entry.promise;
+    }
+
+    function packageAssetUrl(pkg) {
+        const values = [
+            pkg?.assetUrl,
+            pkg?.assetUrl?.url,
+            pkg?.assetUrlObject?.url,
+            pkg?.unityPackageUrl,
+            pkg?.unityPackageUrl?.url,
+            pkg?.unityPackageUrlObject?.unityPackageUrl,
+            pkg?.unityPackageUrlObject?.url,
+        ];
+        const value = values.find(candidate =>
+            typeof candidate === 'string' && candidate.trim());
+        return value ? value.trim() : '';
+    }
+
+    function normalizePlatformId(value) {
+        const platform = String(value || '').trim().toLowerCase();
+        if (['standalonewindows', 'windows', 'pc'].includes(platform)) {
+            return 'standalonewindows';
+        }
+        if (platform === 'quest') return 'android';
+        return platform;
+    }
+
+    function readPackages(data) {
+        if (!data) return [];
+
+        const packages = [];
+        const entities = Array.isArray(data)
+            ? data
+            : [data, data.world, data.avatar];
+
+        for (const entity of entities) {
+            if (!entity || typeof entity !== 'object') continue;
+
+            const nested = Array.isArray(entity.unityPackages)
+                ? entity.unityPackages.filter(pkg => pkg && typeof pkg === 'object')
+                : [];
+            packages.push(...nested);
+
+            if (entity.platform) packages.push(entity);
+
+            // Avatar/world detail responses may expose the desktop bundle on the
+            // entity even when its PC unityPackages entry has no URL.
+            const topLevelUrl = packageAssetUrl(entity);
+            if (!entity.platform && topLevelUrl) {
+                const pcDescriptor = nested.find(pkg =>
+                    normalizePlatformId(pkg.platform) === 'standalonewindows');
+                packages.push({
+                    ...(pcDescriptor || {}),
+                    platform: 'standalonewindows',
+                    assetUrl: topLevelUrl,
+                });
+            }
+        }
+
+        return packages;
+    }
+
+    function mapApiError(error, asset = null) {
+        const details = { ...(error?.details || {}), asset };
+        if (error?.status === 401) {
+            return new VrcwError('auth', 'VRChat login is required', { status: 401, details });
+        }
+        if (error?.status === 403) {
+            return new VrcwError('forbidden', 'VRChat denied access', { status: 403, details });
+        }
+        if (error?.status === 429) {
+            return new VrcwError('rate_limit', 'VRChat rate limit reached', { status: 429, details });
+        }
+        return error;
+    }
+
+    async function fetchCurrentUser(asset = null) {
+        let data;
+        try {
+            data = await requestJson('https://vrchat.com/api/1/auth/user');
+        } catch (error) {
+            throw mapApiError(error, asset);
+        }
+        if (!/^usr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(data?.id || '')) {
+            throw new VrcwError('auth', 'VRChat did not return an authenticated user', {
+                details: { asset },
+            });
+        }
+        return data;
+    }
+
+    async function verifyInventoryItem(asset) {
+        const held = asset.inventoryItem;
+        const missing = () => new VrcwError('not_in_inventory', 'Item is not in the current inventory', {
+            details: { asset },
+        });
+        if (!held?.id) throw missing();
+
+        const currentUser = await fetchCurrentUser(asset);
+        let item;
+        try {
+            if (held.isGlobal) {
+                const items = await requestJson('https://vrchat.com/api/1/inventory/global');
+                item = Array.isArray(items) ? items.find(entry => entry?.id === held.id) : null;
+            } else {
+                item = await requestJson(
+                    `https://vrchat.com/api/1/inventory/${encodeURIComponent(held.id)}`,
+                );
+            }
+        } catch (error) {
+            if (error?.status === 404) throw missing();
+            throw mapApiError(error, asset);
+        }
+        // Global items belong to every account and therefore carry no holder.
+        if (!item || (!held.isGlobal && item.holderId !== currentUser.id)) throw missing();
+        const assets = inventoryItemAssets(item);
+        if (assets.length && !assets.some(entry => entry.id === asset.id)) throw missing();
+    }
+
+    async function verifyDownloadPermission(asset) {
+        // Worlds and avatars need no check here: VRChat decides whether to return a URL.
+        if (asset.spec.requiresInventory) await verifyInventoryItem(asset);
+    }
+
+    async function fetchUnityPackages(asset) {
+        if (asset.kind === 'image') return [{ platform: IMAGE_PLATFORM.id, assetUrl: asset.url }];
+
+        const base = `https://vrchat.com/api/1/${asset.spec.apiCollection}/${encodeURIComponent(asset.id)}`;
+        const endpoints = asset.kind === 'world' ? [base, `${base}/files`] : [base];
+        const errors = [];
+
+        for (const url of endpoints) {
+            try {
+                const data = await requestJson(url);
+                const packages = readPackages(data);
+                if (packages.length && asset.kind === 'cosmetic') {
+                    // Only the bundle as a whole has a date.
+                    return packages.map(pkg => ({ created_at: data._updated_at, ...pkg }));
+                }
+                if (packages.length) return packages;
+            } catch (error) {
+                errors.push(error);
+            }
+        }
+
+        const apiError = errors.find(error => [401, 403, 429].includes(error?.status));
+        if (apiError) throw mapApiError(apiError, asset);
+        const transportError = errors.find(error => ['timeout', 'network'].includes(error?.code));
+        if (transportError) throw transportError;
+        throw new VrcwError('no_packages', 'No downloadable bundles were returned', {
+            details: { asset },
+        });
+    }
+
+    function getPackages(asset) {
+        return memoized(packageCache, assetKey(asset), () => fetchUnityPackages(asset));
+    }
+
+    function platformLabel(platformId) {
+        return [...PLATFORMS, IMAGE_PLATFORM].find(platform => platform.id === platformId)?.label ||
+            platformId;
+    }
+
+    function isAllowedVrchatHost(hostname) {
+        const host = String(hostname || '').toLowerCase();
+        return host === 'vrchat.com' ||
+            host === 'www.vrchat.com' ||
+            host === 'api.vrchat.cloud' ||
+            host === COSMETIC_HOST ||
+            host.endsWith('.vrchat.cloud');
+    }
+
+    function normalizeAssetUrl(value) {
+        let url;
+        try {
+            url = new URL(value, location.origin);
+        } catch {
+            throw new VrcwError('unsafe_url', 'Invalid asset URL');
+        }
+        if (url.protocol !== 'https:' || !isAllowedVrchatHost(url.hostname)) {
+            throw new VrcwError('unsafe_url', `Unexpected asset host: ${url.hostname}`);
+        }
+        if (url.hostname === 'api.vrchat.cloud') {
+            url.hostname = 'vrchat.com';
+        }
+        return url.href;
+    }
+
+    function matchCosmeticFile(url) {
+        return url.hostname === COSMETIC_HOST ? url.pathname.match(COSMETIC_PATH_RE)?.[1] : null;
+    }
+
+    function parsePackageAsset(pkg) {
+        if (!pkg || typeof pkg !== 'object') return null;
+        const raw = packageAssetUrl(pkg);
+        if (!raw) return null;
+
+        let url;
+        let parsedUrl;
+        try {
+            url = normalizeAssetUrl(raw);
+            parsedUrl = new URL(url);
+        } catch {
+            return null;
+        }
+
+        const cosmeticFile = matchCosmeticFile(parsedUrl);
+        if (cosmeticFile) {
+            return {
+                fileId: cosmeticFile,
+                version: Number(pkg.assetVersion) || 1,
+                url,
+                variant: String(pkg.variant || '').toLowerCase() || 'standard',
+                variantSuffix: '',
+                assetVersion: Number(pkg.assetVersion || 0),
+                createdAt: pkg.created_at || null,
+                unityVersion: String(pkg.unityVersion || ''),
+                hasFileRecord: false,
+            };
+        }
+
+        const match = parsedUrl.pathname.match(FILE_PATH_RE);
+        if (!match || parsedUrl.hostname === COSMETIC_HOST) return null;
+        const version = Number.parseInt(match[2], 10);
+        const pathVariant = String(match[3] || '').toLowerCase();
+        const declaredVariant = String(pkg.variant || '').toLowerCase();
+        const variant = pathVariant || declaredVariant || 'standard';
+
+        return {
+            fileId: match[1],
+            version,
+            url,
+            variant,
+            variantSuffix: pathVariant ? `/variant/${pathVariant}` : '',
+            assetVersion: Number(pkg.assetVersion || 0),
+            createdAt: pkg.created_at || null,
+            unityVersion: String(pkg.unityVersion || ''),
+            hasFileRecord: true,
+        };
+    }
+
+    function readSizeBytes(value) {
+        const size = Number(value);
+        return Number.isFinite(size) && size > 0 ? size : null;
+    }
+
+    function formatFileSize(value) {
+        const bytes = readSizeBytes(value);
+        if (!bytes) return '';
+        // VRChat's own "World Size" label also uses 1024-based units.
+        const units = ['KB', 'MB', 'GB'];
+        let size = bytes / 1024;
+        let unit = 0;
+        while (size >= 1024 && unit < units.length - 1) {
+            size /= 1024;
+            unit++;
+        }
+        const decimals = unit === 0 ? 0 : unit === 1 ? 1 : 2;
+        return `${size.toFixed(decimals)}${units[unit]}`;
+    }
+
+    function formatVersionDate(value) {
+        if (!value) return '';
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '';
+        const pad = part => String(part).padStart(2, '0');
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    }
+
+    function versionValues(entry) {
+        return [
+            `v${entry.version}`,
+            formatFileSize(entry.sizeBytes),
+            formatVersionDate(entry.createdAt),
+        ].filter(Boolean);
+    }
+
+    function describeVersion(entry) {
+        return versionValues(entry).join(VALUE_SEPARATOR);
+    }
+
+    // Every usable package of a platform; the first one is the current version.
+    function rankPackages(packages, platform) {
+        const requestedPlatform = normalizePlatformId(platform);
+        const candidates = packages
+            .filter(pkg => normalizePlatformId(pkg?.platform) === requestedPlatform)
+            .map(parsePackageAsset)
+            .filter(Boolean);
+        const knownCandidates = candidates.filter(candidate =>
+            ['standard', 'security'].includes(candidate.variant));
+        const eligible = knownCandidates.length ? knownCandidates : candidates;
+
+        const variantPriority = value => {
+            if (value === 'standard') return 0;
+            if (value === 'security') return 1;
+            return 2;
+        };
+        eligible.sort((left, right) =>
+            right.assetVersion - left.assetVersion ||
+            variantPriority(left.variant) - variantPriority(right.variant) ||
+            right.version - left.version);
+        return eligible;
+    }
+
+    function selectCanonicalPackage(packages, platform) {
+        return rankPackages(packages, platform)[0] || null;
+    }
+
+    function versionKey(entry) {
+        return `${entry.fileId}:${entry.version}`;
+    }
+
+    function readFileVersions(data, fileId) {
+        if (!data || !Array.isArray(data.versions)) return [];
+        const result = [];
+
+        for (const entry of data.versions) {
+            const version = Number(entry?.version);
+            if (!Number.isInteger(version) || version < 1 || entry?.deleted === true) continue;
+
+            const versionStatus = String(entry?.status || '').toLowerCase();
+            const fileStatus = String(entry?.file?.status || '').toLowerCase();
+            if (versionStatus !== 'complete' || fileStatus !== 'complete') continue;
+            if (!entry.file || typeof entry.file.url !== 'string' || !entry.file.url) continue;
+
+            let metadataUrl;
+            try {
+                metadataUrl = new URL(normalizeAssetUrl(entry.file.url));
+            } catch {
+                continue;
+            }
+            const metadataMatch = metadataUrl.pathname.match(FILE_PATH_RE);
+            if (
+                !metadataMatch ||
+                metadataMatch[1] !== fileId ||
+                Number.parseInt(metadataMatch[2], 10) !== version
+            ) continue;
+
+            result.push({
+                version,
+                url: metadataUrl.href,
+                fileId,
+                sizeBytes: readSizeBytes(entry.file.sizeInBytes),
+                createdAt: entry.created_at || null,
+                verified: true,
+                source: 'file',
+            });
+        }
+        return result;
+    }
+
+    function getFileMetadata(fileId) {
+        return memoized(fileCache, fileId, () =>
+            requestJson(`https://vrchat.com/api/1/file/${encodeURIComponent(fileId)}`));
+    }
+
+    // Variant bundles (…/file/variant/security) differ in size from the base
+    // file, and some sessions cannot read file metadata at all.
+    async function fetchBundleSize(asset, entry) {
+        // Pictures, accessories and cosmetics: ask the file host itself.
+        if (asset.spec.looseExtension) return (await inspectFile(entry))?.size || null;
+        if (!['standard', 'security'].includes(entry.variant)) return null;
+        try {
+            const analysis = await requestJson(
+                `https://vrchat.com/api/1/analysis/${encodeURIComponent(entry.fileId)}/${entry.version}/${entry.variant}`,
+            );
+            return readSizeBytes(analysis?.fileSize);
+        } catch (error) {
+            console.debug('[VRChat Assets] Bundle size unavailable:', error);
+            return null;
+        }
+    }
+
+    function validateFileType(asset, metadata) {
+        if (asset.spec.looseExtension) return;
+        const expected = `.${asset.spec.extension}`;
+        const actual = String(metadata?.extension || '').trim().toLowerCase();
+        const mimeType = String(metadata?.mimeType || '').trim().toLowerCase();
+        if (asset.spec.mimeType && mimeType === asset.spec.mimeType) return;
+        if (actual !== expected) {
+            throw new VrcwError('wrong_file_type', `Expected ${expected}, got ${actual || 'unknown'}`, {
+                details: { asset, expected, actual },
+            });
+        }
+    }
+
+    function savedExtension(asset, metadata) {
+        const actual = String(metadata?.extension || '').trim().toLowerCase().replace(/^\./, '');
+        return asset.spec.looseExtension?.test(actual) ? actual : asset.spec.extension;
+    }
+
+    async function loadVersions(asset, platform) {
+        const packages = await getPackages(asset);
+        const canonical = selectCanonicalPackage(packages, platform);
+        if (!canonical) {
+            // A retry must fetch a fresh avatar response instead of reusing a
+            // successful but incomplete package list for five minutes.
+            packageCache.delete(assetKey(asset));
+            const requestedPlatform = normalizePlatformId(platform);
+            const platformPackages = packages.filter(pkg =>
+                normalizePlatformId(pkg?.platform) === requestedPlatform);
+            if (platformPackages.length) {
+                throw new VrcwError(
+                    'bundle_url_unavailable',
+                    `${platformLabel(platform)} bundle exists but its URL is unavailable`,
+                    {
+                        details: {
+                            platform,
+                            asset,
+                            packageCount: platformPackages.length,
+                        },
+                    },
+                );
+            }
+            throw new VrcwError('no_platform', `No ${platformLabel(platform)} bundle`, {
+                details: { platform, asset },
+            });
+        }
+
+        const versions = new Map([[
+            canonical.version,
+            {
+                version: canonical.version,
+                url: canonical.url,
+                fileId: canonical.fileId,
+                variant: canonical.variant,
+                sizeBytes: null,
+                createdAt: canonical.createdAt,
+                unityVersion: canonical.unityVersion,
+                verified: true,
+                source: asset.spec.source,
+            },
+        ]]);
+
+        // File metadata may be partial, so the exact unityPackages URL remains
+        // usable unless VRChat explicitly marks that same version invalid.
+        let extension = asset.spec.extension;
+        try {
+            const metadata = canonical.hasFileRecord
+                ? await getFileMetadata(canonical.fileId)
+                : null;
+            validateFileType(asset, metadata);
+            extension = savedExtension(asset, metadata);
+
+            const verifiedVersions = readFileVersions(metadata, canonical.fileId);
+            const canonicalMetadata = Array.isArray(metadata?.versions)
+                ? metadata.versions.find(entry => Number(entry?.version) === canonical.version)
+                : null;
+            if (canonicalMetadata) {
+                const versionStatus = String(canonicalMetadata.status || '').toLowerCase();
+                const fileStatus = String(canonicalMetadata.file?.status || '').toLowerCase();
+                const explicitlyInvalid = canonicalMetadata.deleted === true ||
+                    versionStatus !== 'complete' ||
+                    fileStatus !== 'complete' ||
+                    typeof canonicalMetadata.file?.url !== 'string' ||
+                    !canonicalMetadata.file.url;
+                if (explicitlyInvalid) versions.delete(canonical.version);
+                else if (canonicalMetadata.created_at) {
+                    versions.get(canonical.version).createdAt = canonicalMetadata.created_at;
+                }
+            }
+
+            for (const entry of verifiedVersions) {
+                // A variant package exists only for the current version. Keep
+                // it, and add the older versions that the file itself lists.
+                if (canonical.variantSuffix && entry.version >= canonical.version) continue;
+                versions.set(entry.version, {
+                    ...entry,
+                    variant: canonical.variantSuffix ? 'standard' : canonical.variant,
+                    unityVersion: canonical.unityVersion,
+                });
+            }
+        } catch (error) {
+            if (error?.code === 'wrong_file_type') throw error;
+            console.debug('[VRChat Assets] File metadata fallback:', error);
+        }
+
+        const current = versions.get(canonical.version);
+        if (current && !current.sizeBytes) current.sizeBytes = await fetchBundleSize(asset, current);
+
+        const result = [...versions.values()]
+            .map(entry => ({ ...entry, extension }))
+            .sort((a, b) => b.version - a.version);
+        if (!result.length) {
+            throw new VrcwError('no_platform', `No ${platformLabel(platform)} bundle`, {
+                details: { platform, asset },
+            });
+        }
+        return result;
+    }
+
+    function getVersions(asset, platform) {
+        return memoized(versionCache, `${assetKey(asset)}:${platform}`, () =>
+            loadVersions(asset, platform));
+    }
+
+    // An upload made with another Unity version is a separate file with its own
+    // history, so older versions are often spread over several files.
+    async function loadHistory(asset, platform) {
+        const versions = await getVersions(asset, platform);
+        const found = new Map(versions.map(entry => [versionKey(entry), entry]));
+        const others = new Map();
+        for (const pkg of rankPackages(await getPackages(asset), platform)) {
+            if (pkg.fileId === versions[0].fileId) continue;
+            if (!others.has(pkg.fileId)) others.set(pkg.fileId, []);
+            others.get(pkg.fileId).push(pkg);
+        }
+
+        let complete = true;
+        for (const [fileId, packages] of others) {
+            const { unityVersion, hasFileRecord } = packages[0];
+            const addPackages = () => {
+                for (const pkg of packages) {
+                    found.set(versionKey(pkg), { ...pkg, sizeBytes: null, source: 'package' });
+                }
+            };
+            if (!hasFileRecord) {
+                addPackages();
+                continue;
+            }
+            try {
+                const metadata = await getFileMetadata(fileId);
+                validateFileType(asset, metadata);
+                for (const entry of readFileVersions(metadata, fileId)) {
+                    found.set(versionKey(entry), {
+                        ...entry,
+                        variant: 'standard',
+                        unityVersion,
+                        extension: savedExtension(asset, metadata),
+                    });
+                }
+            } catch (error) {
+                console.debug('[VRChat Assets] Older file unavailable:', error);
+                if (error?.code === 'wrong_file_type') continue;
+                complete = false;
+                addPackages();
+            }
+        }
+
+        const [latest, ...older] = found.values();
+        const time = entry => Date.parse(entry.createdAt || '') || 0;
+        older.sort((left, right) => time(right) - time(left) || right.version - left.version);
+        return { versions: [latest, ...older], complete };
+    }
+
+    function getHistory(asset, platform) {
+        const key = `${assetKey(asset)}:${platform}`;
+        return memoized(historyCache, key, async () => {
+            const history = await loadHistory(asset, platform);
+            // Do not remember a partial result, so that a retry asks again.
+            if (!history.complete) historyCache.delete(key);
+            return history;
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Encryption and size: read the first bytes of a file, never the file itself
+    // ------------------------------------------------------------------
+
+    function readHeaderWithGM(url) {
+        const request = gmRequestFunction();
+        return new Promise((resolve, reject) => {
+            const fail = reason => reject(new VrcwError('network', 'File header unavailable', {
+                details: reason,
+            }));
+            const handle = request({
+                method: 'GET',
+                url,
+                headers: { Range: `bytes=0-${HEADER_BYTES - 1}` },
+                responseType: 'arraybuffer',
+                timeout: API_TIMEOUT_MS,
+                anonymous: false,
+                withCredentials: true,
+                onprogress(progress) {
+                    // The server ignored the range: stop instead of loading it all.
+                    if (Number(progress?.loaded) > 65536) {
+                        handle?.abort?.();
+                        fail('range ignored');
+                    }
+                },
+                onload(response) {
+                    if (![200, 206].includes(Number(response.status)) || !response.response) {
+                        fail(response.status);
+                        return;
+                    }
+                    const bytes = new Uint8Array(response.response);
+                    const total = /^content-range:.*\/(\d+)\s*$/im.exec(response.responseHeaders || '');
+                    resolve({
+                        header: String.fromCharCode(...bytes.subarray(0, HEADER_BYTES)),
+                        size: total ? total[1] : Number(response.status) === 200 && bytes.length,
+                    });
+                },
+                ontimeout: fail,
+                onerror: fail,
+            });
+        });
+    }
+
+    async function readFileHeader(url) {
+        if (gmRequestFunction()) return readHeaderWithGM(url);
+        return askExtension({ type: 'VRCHAT_ASSET_HEADER', url });
+    }
+
+    function isPlainBundle(header) {
+        return /^Unity(?:FS|Web|Raw|Archive)\0/.test(header);
+    }
+
+    // The first bytes and the size of a file, or null if it is not readable.
+    async function inspectFile(entry) {
+        const url = validateDownloadUrl(entry.url);
+        if (fileInfoCache.has(url)) return fileInfoCache.get(url);
+        try {
+            const { header, size } = await readFileHeader(url);
+            const info = { header, size: readSizeBytes(size) };
+            fileInfoCache.set(url, info);
+            return info;
+        } catch (error) {
+            console.debug('[VRChat Assets] File check skipped:', error);
+            if (/\b429$/.test(String(error?.details))) apiPausedUntil = Date.now() + API_PAUSE_MS;
+            return null;
+        }
+    }
+
+    // true: standard Unity bundle, false: anything else, null: not readable.
+    async function isUnencrypted(entry) {
+        const info = await inspectFile(entry);
+        return info && isPlainBundle(info.header);
+    }
+
+    // ------------------------------------------------------------------
+    // Inventory: match the cards of the page with the items of the account
+    // ------------------------------------------------------------------
+
+    // Cards show no identifier, and emojis and stickers are drawn on a canvas
+    // without even a name. The site's own code (React) keeps the ID of the item
+    // as the key of its card, on a property of the element.
+    function readCardItemId(card) {
+        // Firefox hides the page's properties from scripts behind this one.
+        const element = card.wrappedJSObject || card;
+        const property = Object.keys(element).find(name => name.startsWith('__reactFiber$'));
+        let node = property && element[property];
+        for (let depth = 0; node && depth < 4; depth++, node = node.return) {
+            if (INVENTORY_ITEM_ID_RE.test(node.key)) return node.key;
+        }
+        return '';
+    }
+
+    function cardItemId(card) {
+        const itemId = readCardItemId(card);
+        if (itemId || !extensionRuntime()) return itemId;
+        // Content scripts of extensions do not see those properties, so
+        // card-ids.js, which runs in the page itself, answers this event.
+        card.dispatchEvent(new CustomEvent(IDENTIFY_EVENT, { bubbles: true }));
+        const answer = card.getAttribute('data-vrcw-item') || '';
+        return INVENTORY_ITEM_ID_RE.test(answer) ? answer : '';
+    }
+
+    function inventoryCardKey(imageUrl, name) {
+        const image = String(imageUrl || '').trim();
+        const label = String(name || '').trim();
+        if (!image || !label) return '';
+        const fileId = image.match(/file_[0-9a-f-]{36}/i)?.[0];
+        return `${fileId ? fileId.toLowerCase() : image}|${label}`;
+    }
+
+    // type: one item type, or several separated by commas.
+    async function fetchInventoryItems({ type, archived }) {
+        const items = [];
+        for (let page = 0; page < INVENTORY_MAX_PAGES; page++) {
+            const query = new URLSearchParams({
+                n: String(INVENTORY_PAGE_SIZE),
+                offset: String(page * INVENTORY_PAGE_SIZE),
+                types: type,
+                archived: String(archived),
+            });
+            let data;
+            try {
+                data = await requestJson(`https://vrchat.com/api/1/inventory?${query}`);
+            } catch (error) {
+                throw mapApiError(error);
+            }
+            const batch = Array.isArray(data?.data) ? data.data : [];
+            items.push(...batch);
+            if (batch.length < INVENTORY_PAGE_SIZE || items.length >= Number(data.totalCount)) break;
+        }
+
+        if (!archived) {
+            try {
+                const globals = await requestJson('https://vrchat.com/api/1/inventory/global');
+                if (Array.isArray(globals)) {
+                    items.push(...globals
+                        .filter(item => type.split(',').includes(item?.itemType))
+                        .map(item => ({ ...item, isGlobal: true })));
+                }
+            } catch (error) {
+                console.debug('[VRChat Assets] Global inventory unavailable:', error);
+            }
+        }
+        return items;
+    }
+
+    function makeImageAsset(value) {
+        let url;
+        try {
+            url = new URL(normalizeAssetUrl(value));
+        } catch {
+            return null;
+        }
+        const match = url.pathname.match(IMAGE_PATH_RE);
+        const asset = match && makeAsset(ASSET_TYPES.image, match[1]);
+        if (!asset) return null;
+        asset.url = `https://vrchat.com/api/1/file/${asset.id}/${match[2]}/file`;
+        return asset;
+    }
+
+    // Everything an item offers; the first one is what its card shows.
+    function inventoryItemAssets(item) {
+        const metadata = item?.metadata;
+        const bundle = makeAsset(ASSET_TYPES.prop, metadata?.propId) ||
+            makeAsset(ASSET_TYPES.accessory, metadata?.avatarpartId) ||
+            makeAsset(ASSET_TYPES.cosmetic, metadata?.assetBundleId);
+        const image = makeImageAsset(metadata?.imageUrl) || makeImageAsset(item?.imageUrl);
+        // Emojis and stickers are pictures; some emojis have an effect as well.
+        const isPicture = ['emoji', 'sticker'].includes(item?.itemType);
+        if (!isPicture && bundle) return [bundle];
+        return [image, bundle].filter(Boolean);
+    }
+
+    function indexInventoryItems(index, items) {
+        for (const item of items) {
+            if (typeof item?.id !== 'string') continue;
+            const assets = inventoryItemAssets(item);
+            if (!assets.length) continue;
+            for (const asset of assets) {
+                asset.inventoryItem = { id: item.id, isGlobal: item.isGlobal === true };
+            }
+            const [asset, effect] = assets;
+            if (effect) asset.effect = effect;
+
+            index.set(item.id, new Map([[asset.id, asset]]));
+            const key = inventoryCardKey(item.metadata?.imageUrl || item.imageUrl, item.name);
+            if (!key) continue;
+            if (!index.has(key)) index.set(key, new Map());
+            index.get(key).set(asset.id, asset);
+        }
+        return index;
+    }
+
+    function findInventoryAsset(index, { itemId, imageUrl, name }) {
+        const matches = index.get(itemId || inventoryCardKey(imageUrl, name));
+        // Never guess between two different items that look identical.
+        return matches?.size === 1 ? matches.values().next().value : null;
+    }
+
+    // ------------------------------------------------------------------
+    // Downloads: Tampermonkey, native Manifest V3 extension, then fallback
+    // ------------------------------------------------------------------
+
+    function validateDownloadUrl(value) {
+        const url = new URL(normalizeAssetUrl(value));
+        if (!matchCosmeticFile(url) &&
+            (url.hostname === COSMETIC_HOST || !FILE_PATH_RE.test(url.pathname))) {
+            throw new VrcwError('unsafe_url', 'Unexpected VRChat download path');
+        }
+        return url.href;
+    }
+
+    // ID_platform_version, with the complete ID of the world, avatar, or item.
+    function makeFilename(asset, platform, { version, extension }) {
+        const platformName = platformLabel(platform).replace(/[^a-z0-9_-]+/gi, '_');
+        return `${asset.id}_${platformName}_v${version}.${extension || asset.spec.extension}`;
+    }
+
+    function mapDownloadError(reason, asset = null) {
+        const raw = String(
+            reason?.error || reason?.code || reason?.name || reason?.message || '',
+        ).toLowerCase();
+        const status = Number(reason?.status || reason?.statusCode || 0);
+        if (
+            ['avatar', 'prop', 'accessory', 'cosmetic'].includes(asset?.kind) &&
+            (status === 403 || raw.includes('403') || raw.includes('forbidden'))
+        ) {
+            return new VrcwError(
+                'client_verification_required',
+                `VRChat rejected the ${asset.kind} bundle download`,
+                { status: 403, details: { asset, reason } },
+            );
+        }
+        if (
+            raw.includes('not_enabled') ||
+            raw.includes('not_supported') ||
+            raw.includes('disabled')
+        ) {
+            return new VrcwError('download_not_enabled', 'Managed downloads are disabled', {
+                details: reason,
+            });
+        }
+        if (raw.includes('not_whitelisted') || raw.includes('whitelist')) {
+            return new VrcwError('download_not_whitelisted', 'The file extension is not whitelisted', {
+                details: reason,
+            });
+        }
+        if (raw.includes('not_permitted') || raw.includes('permission')) {
+            return new VrcwError('download_not_permitted', 'Downloads permission is missing', {
+                details: reason,
+            });
+        }
+        if (raw.includes('timeout')) {
+            return new VrcwError('timeout', 'Download timed out', { details: reason });
+        }
+        return new VrcwError('download_failed', 'Managed download failed', {
+            details: reason,
+        });
+    }
+
+    function attachAssetDetails(error, asset) {
+        if (error instanceof VrcwError) {
+            error.details = { ...(error.details || {}), asset };
+        }
+        return error;
+    }
+
+    function downloadWithGM(url, filename, onProgress, asset) {
+        const download = gmDownloadFunction();
+        if (!download) return null;
+
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const finish = callback => value => {
+                if (settled) return;
+                settled = true;
+                callback(value);
+            };
+            try {
+                download({
+                    url,
+                    name: filename,
+                    saveAs: false,
+                    conflictAction: 'uniquify',
+                    onprogress(event) {
+                        const loaded = Number(event?.loaded) || 0;
+                        const total = Number(event?.total) || 0;
+                        if (total > 0) onProgress?.(loaded, total);
+                    },
+                    onload: finish(() => resolve({ state: 'complete', method: 'tampermonkey' })),
+                    onerror: finish(reason => reject(mapDownloadError(reason, asset))),
+                    ontimeout: finish(reason => reject(new VrcwError('timeout', 'Download timed out', {
+                        details: reason,
+                    }))),
+                });
+            } catch (error) {
+                reject(mapDownloadError(error, asset));
+            }
+        });
+    }
+
+    // GM_download refuses file extensions that are not in Tampermonkey's own
+    // list, which has none of VRChat's. Load the file and save it from the page.
+    function downloadWithRequest(url, filename, onProgress, asset) {
+        const request = gmRequestFunction();
+        if (!request) return null;
+
+        return new Promise((resolve, reject) => {
+            const fail = reason => reject(mapDownloadError(reason, asset));
+            request({
+                method: 'GET',
+                url,
+                responseType: 'blob',
+                anonymous: false,
+                withCredentials: true,
+                onprogress(event) {
+                    const loaded = Number(event?.loaded) || 0;
+                    const total = Number(event?.total) || 0;
+                    if (total > 0) onProgress?.(loaded, total);
+                },
+                onload(response) {
+                    if (Number(response.status) !== 200 || !response.response) {
+                        fail({ status: response.status, error: `HTTP ${response.status}` });
+                        return;
+                    }
+                    saveBlob(response.response, filename);
+                    resolve({ state: 'complete', method: 'tampermonkey-request' });
+                },
+                onerror: fail,
+                onabort: fail,
+                ontimeout: () => fail({ error: 'timeout' }),
+            });
+        });
+    }
+
+    function saveBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        // The browser may still be asking where to save the file.
+        setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+    }
+
+    function extensionRuntime() {
+        const runtime = globalThis.chrome?.runtime;
+        return runtime?.id && typeof runtime.sendMessage === 'function' ? runtime : null;
+    }
+
+    function extensionRequestId() {
+        return globalThis.crypto?.randomUUID?.() ||
+            `vrcw:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+    }
+
+    function downloadWithExtension(url, filename, onProgress, asset) {
+        const runtime = extensionRuntime();
+        if (
+            !runtime ||
+            typeof runtime.onMessage?.addListener !== 'function' ||
+            typeof runtime.onMessage?.removeListener !== 'function'
+        ) return null;
+
+        return new Promise((resolve, reject) => {
+            const requestId = extensionRequestId();
+            let settled = false;
+            const timeout = setTimeout(() => {
+                finish(reject, new VrcwError('timeout', 'Extension download status timed out'));
+            }, 4 * 60 * 60 * 1000);
+
+            function cleanup() {
+                clearTimeout(timeout);
+                runtime.onMessage.removeListener(onStatus);
+            }
+
+            function finish(callback, value) {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                callback(value);
+            }
+
+            function onStatus(message) {
+                if (
+                    message?.type !== 'VRCW_DOWNLOAD_STATUS' ||
+                    message.requestId !== requestId
+                ) return;
+
+                if (message.state === 'progress') {
+                    const loaded = Number(message.loaded) || 0;
+                    const total = Number(message.total) || 0;
+                    if (total > 0) onProgress?.(loaded, total);
+                    return;
+                }
+                if (message.state === 'complete') {
+                    finish(resolve, { state: 'complete', method: 'extension' });
+                    return;
+                }
+                if (message.state === 'interrupted') {
+                    finish(reject, mapDownloadError({ error: message.error }, asset));
+                }
+            }
+
+            runtime.onMessage.addListener(onStatus);
+            try {
+                runtime.sendMessage({
+                    type: 'VRCHAT_ASSET_DOWNLOAD',
+                    url,
+                    filename,
+                    requestId,
+                    assetKind: asset.kind,
+                    entityId: asset.id,
+                }, response => {
+                    const runtimeError = globalThis.chrome?.runtime?.lastError;
+                    if (runtimeError) {
+                        finish(reject, new VrcwError('download_failed', runtimeError.message, {
+                            details: runtimeError,
+                        }));
+                        return;
+                    }
+                    if (!response?.ok) {
+                        finish(reject, mapDownloadError(response?.error || response, asset));
+                    }
+                });
+            } catch (error) {
+                finish(reject, mapDownloadError(error, asset));
+            }
+        });
+    }
+
+    function downloadNatively(url, filename) {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.referrerPolicy = 'no-referrer';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        return Promise.resolve({ state: 'opened', method: 'browser-fallback' });
+    }
+
+    async function downloadBundle(entry, asset, platform, onProgress) {
+        await verifyDownloadPermission(asset);
+        const url = validateDownloadUrl(entry.url);
+        const filename = makeFilename(asset, platform, entry);
+        const preStartErrors = new Set([
+            'download_not_enabled',
+            'download_not_whitelisted',
+            'download_not_permitted',
+        ]);
+        let fallbackReason = null;
+
+        // For file types that it knows, such as .png, Tampermonkey first asks for
+        // one more permission. Pictures are small, so save them from the page.
+        const isPicture = asset.kind === 'image' && gmRequestFunction();
+        const gmAttempt = isPicture ? null : downloadWithGM(url, filename, onProgress, asset);
+        if (gmAttempt) {
+            try {
+                return await gmAttempt;
+            } catch (error) {
+                attachAssetDetails(error, asset);
+                if (!preStartErrors.has(error?.code)) throw error;
+                fallbackReason = error;
+            }
+        }
+        if (gmAttempt || isPicture) {
+            const requestAttempt = downloadWithRequest(url, filename, onProgress, asset);
+            if (requestAttempt) {
+                try {
+                    return await requestAttempt;
+                } catch (error) {
+                    attachAssetDetails(error, asset);
+                    const hasAnswer = Number(error?.details?.status) > 0;
+                    if (error?.code !== 'download_failed' || hasAnswer) throw error;
+                    // Tampermonkey blocks redirects to hosts it does not know. The
+                    // browser follows them, but opens the link only right after
+                    // the click; later, only the Tampermonkey setting helps.
+                    if (navigator.userActivation?.isActive) return downloadNatively(url, filename);
+                    fallbackReason ||= error;
+                }
+            }
+        }
+
+        const extensionAttempt = downloadWithExtension(url, filename, onProgress, asset);
+        if (extensionAttempt) {
+            try {
+                return await extensionAttempt;
+            } catch (error) {
+                attachAssetDetails(error, asset);
+                if (!preStartErrors.has(error?.code)) throw error;
+                fallbackReason ||= error;
+            }
+        }
+
+        if (fallbackReason) throw fallbackReason;
+        const result = await downloadNatively(url, filename);
+        return result;
+    }
+
+    function humanError(error) {
+        const asset = error?.details?.asset || null;
+        const noun = assetNoun(asset);
+        const extension = asset?.spec?.extension || 'vrcw';
+        const platform = platformLabel(error?.details?.platform);
+        switch (error?.code) {
+            case 'auth': return { short: text.loginShort, full: text.login };
+            case 'forbidden': return { short: text.accessShort, full: text.access(noun) };
+            case 'client_verification_required':
+                return { short: text.clientOnlyShort(asset?.spec.label || extension), full: text.clientOnly(noun) };
+            case 'not_in_inventory':
+                return { short: text.notInInventoryShort, full: text.notInInventory };
+            case 'rate_limit': return { short: text.rateShort, full: text.rate };
+            case 'timeout': return { short: text.timeoutShort, full: text.timeout };
+            case 'no_packages': return { short: text.noPackagesShort, full: text.noPackages(noun) };
+            case 'bundle_url_unavailable':
+                return {
+                    short: text.bundleUrlHiddenShort(platform),
+                    full: text.bundleUrlHidden(noun, platform) +
+                        (asset?.spec.requiresInventory ? '' : text.uploaderHint),
+                };
+            case 'no_platform':
+                return {
+                    short: text.noPlatformShort(platform),
+                    full: text.noPlatform(noun, platform),
+                };
+            case 'network': return { short: text.networkShort, full: text.network };
+            case 'unsafe_url': return { short: text.unsafeShort, full: text.unsafe };
+            case 'wrong_file_type':
+                return { short: text.fileTypeShort, full: text.fileType(extension) };
+            case 'download_not_enabled':
+                return { short: text.downloadDisabledShort, full: text.downloadDisabled };
+            case 'download_not_whitelisted':
+                return { short: text.whitelistShort(extension), full: text.whitelist(extension) };
+            case 'download_not_permitted':
+                return { short: text.permissionShort, full: text.permission };
+            default: return { short: text.genericShort, full: text.generic };
+        }
+    }
+
+    function logControlError(error) {
+        const expected = [
+            'auth', 'forbidden', 'not_in_inventory', 'client_verification_required',
+            'rate_limit', 'no_packages', 'bundle_url_unavailable',
+            'no_platform', 'wrong_file_type', 'download_not_enabled',
+            'download_not_whitelisted', 'download_not_permitted',
+        ];
+        const method = expected.includes(error?.code) ? 'info' : 'error';
+        console[method]('[VRChat Assets]', error);
+    }
+
+    // ------------------------------------------------------------------
+    // Controls
+    // ------------------------------------------------------------------
+
+    let activeMenuCloser = null;
+    let activeMenuTrigger = null;
+    let menuSequence = 0;
+    // Remember failed preloads, so that a page that keeps re-rendering cannot
+    // repeat the same rejected request.
+    const preloadFailures = new Map();
+    // Cards load their size only once they are actually on screen.
+    const cardPreloaders = new WeakMap();
+    const cardVisibility = new IntersectionObserver(entries => {
+        for (const { target, isIntersecting } of entries) {
+            const load = cardPreloaders.get(target);
+            if (isIntersecting && load) queuePreload(target, load);
+            else preloadQueue.delete(target);
+        }
+    }, { rootMargin: '200px 0px' });
+    function makeDownloadIcon() {
+        const namespace = 'http://www.w3.org/2000/svg';
+        const icon = document.createElementNS(namespace, 'svg');
+        icon.setAttribute('class', 'vrcw-icon');
+        icon.setAttribute('viewBox', '0 0 16 16');
+        icon.setAttribute('aria-hidden', 'true');
+        const shape = document.createElementNS(namespace, 'path');
+        shape.setAttribute('d', 'M7 1h2v7.6l2.8-2.8 1.4 1.4L8 12.4 2.8 7.2l1.4-1.4L7 8.6V1zM2 13h12v2H2v-2z');
+        icon.appendChild(shape);
+        return icon;
+    }
+
+    function makeLabel() {
+        const label = document.createElement('span');
+        label.className = 'vrcw-lbl';
+        return label;
+    }
+
+    function readPreferredPlatform() {
+        try {
+            const value = localStorage.getItem(PLATFORM_STORAGE_KEY);
+            if (PLATFORMS.some(platform => platform.id === value)) return value;
+        } catch {
+            // Storage can be blocked; PC remains the safe default.
+        }
+        return 'standalonewindows';
+    }
+
+    function savePreferredPlatform(value) {
+        try {
+            localStorage.setItem(PLATFORM_STORAGE_KEY, value);
+        } catch {
+            // Preference persistence is optional.
+        }
+    }
+
+    function swallow(event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+
+    function stopPropagation(event) {
+        event.stopPropagation();
+    }
+
+    function makeControls(asset, { compact = false, placement = 'flow' } = {}) {
+        const row = document.createElement('div');
+        row.className = compact ? 'vrcw-row vrcw-compact' : 'vrcw-row';
+        row.lang = text.languageTag;
+        row.dataset.assetKind = asset.kind;
+        row.dataset.assetId = asset.id;
+        if (asset.kind === 'world') row.dataset.worldId = asset.id;
+        if (asset.kind === 'avatar') row.dataset.avatarId = asset.id;
+        row.dataset.placement = placement;
+        row.dataset.scriptVersion = SCRIPT_VERSION;
+        row.dataset.scriptInstance = INSTANCE_ID;
+        row.addEventListener('click', swallow);
+        row.addEventListener('mousedown', stopPropagation);
+        row.addEventListener('pointerdown', stopPropagation);
+        row.addEventListener('keydown', stopPropagation);
+
+        // null follows the newest version; otherwise the chosen version entry.
+        let selected = null;
+        const platforms = asset.kind !== 'image'
+            ? PLATFORMS
+            : [IMAGE_PLATFORM, ...(asset.effect ? PLATFORMS : [])];
+        let platform = asset.kind === 'image' ? IMAGE_PLATFORM.id : readPreferredPlatform();
+        const versionsByPlatform = new Map();
+        const pickerTriggers = [];
+        let loadGeneration = 0;
+        let onPlatformChange = null;
+        let versionTrigger = null;
+
+        function readLocalVersions(platformId) {
+            const cached = versionsByPlatform.get(platformId);
+            if (!cached || cached.expiresAt <= Date.now()) {
+                versionsByPlatform.delete(platformId);
+                return null;
+            }
+            return cached.list;
+        }
+
+        function storeLocalVersions(platformId, list, hasHistory = false) {
+            versionsByPlatform.set(platformId, {
+                list,
+                hasHistory,
+                expiresAt: Date.now() + CACHE_TTL_MS,
+            });
+        }
+
+        row.append(makeButton());
+        if (platforms.length > 1) row.append(makePlatformPicker());
+        row.append(makeVersionPicker());
+        refreshVersionTrigger();
+        if (placement === 'detail') {
+            void preloadVersions();
+        } else {
+            cardPreloaders.set(row, preloadVersions);
+            cardVisibility.observe(row);
+        }
+        return row;
+
+        // An emoji can have an effect: its picture and that bundle are two assets.
+        function chosenAsset() {
+            return asset.effect && platform !== IMAGE_PLATFORM.id ? asset.effect : asset;
+        }
+
+        function platformText(id) {
+            return id === IMAGE_PLATFORM.id ? text.image : platformLabel(id);
+        }
+
+        function selectedEntry(list) {
+            return selected || list[0];
+        }
+
+        function preloadKey() {
+            return `${assetKey(chosenAsset())}:${platform}`;
+        }
+
+        function recentPreloadFailure() {
+            const failure = preloadFailures.get(preloadKey());
+            return failure && failure.expiresAt > Date.now() ? failure : null;
+        }
+
+        // Newest version: "Latest 76.3MB". Any other: "v9 · 66.4MB · 2025-04-27".
+        function refreshVersionTrigger() {
+            const list = readLocalVersions(platform);
+            const entry = selected || list?.[0] || null;
+            const failure = entry ? null : recentPreloadFailure();
+            const description = entry ? describeVersion(entry) : failure?.message || text.loading;
+
+            if (!selected) {
+                const size = entry
+                    ? formatFileSize(entry.sizeBytes) || UNKNOWN_VALUE
+                    : failure ? UNKNOWN_VALUE : PENDING_VALUE;
+                setTriggerLabel(versionTrigger, [compact ? text.latestShort : text.latest, size], ' ');
+            } else {
+                // Tiles are too narrow for the date; the tooltip has it.
+                const values = versionValues(entry);
+                setTriggerLabel(versionTrigger, placement === 'overlay' ? values.slice(0, 2) : values);
+            }
+            versionTrigger.title = description;
+            versionTrigger.setAttribute(
+                'aria-label',
+                `${text.versionPicker}: ${versionTrigger.textContent} (${description})`,
+            );
+        }
+
+        async function preloadVersions() {
+            if (recentPreloadFailure() || readLocalVersions(platform)) {
+                cardVisibility.unobserve(row);
+                return;
+            }
+            const requestedPlatform = platform;
+            const key = preloadKey();
+            try {
+                const list = await getVersions(chosenAsset(), requestedPlatform);
+                if (!list[0].sizeBytes && apiPausedUntil > Date.now()) {
+                    // Only the size request was rate-limited; load it again later.
+                    versionCache.delete(key);
+                    throw new VrcwError('rate_limit', 'Size request was rate-limited');
+                }
+                storeLocalVersions(requestedPlatform, list);
+            } catch (error) {
+                console.debug('[VRChat Assets] Version preload skipped:', error);
+                if (error?.code === 'rate_limit') {
+                    if (row.isConnected) queuePreload(row, preloadVersions);
+                    return;
+                }
+                preloadFailures.set(key, {
+                    message: humanError(error).full,
+                    expiresAt: Date.now() + CACHE_TTL_MS,
+                });
+            }
+            cardVisibility.unobserve(row);
+            if (requestedPlatform === platform) refreshVersionTrigger();
+        }
+
+        function makeButton() {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'vrcw-dl-btn';
+            const label = makeLabel();
+            label.setAttribute('aria-live', 'polite');
+            button.append(makeDownloadIcon(), label);
+            let statusTimer = null;
+            showIdle();
+
+            function showIdle() {
+                const { kind, spec } = chosenAsset();
+                if (kind === 'image') {
+                    label.textContent = text.image;
+                    button.title = text.downloadImageTitle(spec.extension);
+                } else {
+                    label.textContent = compact
+                        ? spec.label || spec.extension.toUpperCase()
+                        : text.download(spec.extension);
+                    button.title = text.downloadTitle(platformLabel(platform), spec.extension);
+                }
+                button.setAttribute('aria-label', button.title);
+            }
+
+            function clearStatusTimer() {
+                if (statusTimer) clearTimeout(statusTimer);
+                statusTimer = null;
+            }
+
+            function setBusy(busy) {
+                button.disabled = busy;
+                button.setAttribute('aria-busy', String(busy));
+                for (const trigger of pickerTriggers) trigger.disabled = busy;
+                if (busy) button.dataset.busy = '1';
+                else delete button.dataset.busy;
+            }
+
+            function reset() {
+                clearStatusTimer();
+                setBusy(false);
+                button.classList.remove('err', 'ok');
+                delete row.dataset.error;
+                showIdle();
+            }
+
+            function showSuccess(message) {
+                setBusy(false);
+                button.classList.remove('err');
+                button.classList.add('ok');
+                label.textContent = message;
+                statusTimer = setTimeout(reset, 3200);
+            }
+
+            function showError(error) {
+                setBusy(false);
+                button.classList.remove('ok');
+                button.classList.add('err');
+                const message = humanError(error);
+                label.textContent = compact ? message.short : `${message.short} — ${text.menuErrorRetry}`;
+                button.title = message.full;
+                button.setAttribute('aria-label', `${message.full} ${text.menuErrorRetry}`);
+                row.dataset.error = error?.code || 'unknown';
+                // On a tile the message takes the place of the version picker.
+                if (placement !== 'flow') statusTimer = setTimeout(reset, 8000);
+            }
+
+            button.addEventListener('mousedown', stopPropagation);
+            button.addEventListener('click', async event => {
+                swallow(event);
+                if (button.dataset.busy) return;
+
+                clearStatusTimer();
+                button.classList.remove('err', 'ok');
+                const requestedPlatform = platform;
+                const requestedAsset = chosenAsset();
+                setBusy(true);
+
+                try {
+                    label.textContent = text.fetching;
+                    let list = readLocalVersions(requestedPlatform);
+                    if (!list) {
+                        list = await getVersions(requestedAsset, requestedPlatform);
+                        storeLocalVersions(requestedPlatform, list);
+                        refreshVersionTrigger();
+                    }
+
+                    const entry = selectedEntry(list);
+
+                    label.textContent = text.downloading(null);
+                    const result = await downloadBundle(
+                        entry,
+                        requestedAsset,
+                        requestedPlatform,
+                        (loaded, total) => {
+                            const percent = Math.max(0, Math.min(100, Math.round((loaded / total) * 100)));
+                            label.textContent = compact ? `${percent}%` : text.downloading(percent);
+                        },
+                    );
+
+                    if (result.state === 'complete') {
+                        showSuccess(text.downloaded(entry.version));
+                    } else if (result.state === 'started') {
+                        showSuccess(text.started(entry.version));
+                    } else {
+                        showSuccess(text.opened(entry.version));
+                    }
+                    if (result.warning) {
+                        const warning = humanError(result.warning).full;
+                        button.title = warning;
+                        button.setAttribute('aria-label', warning);
+                    }
+                } catch (error) {
+                    logControlError(error);
+                    showError(error);
+                }
+            });
+
+            onPlatformChange = () => {
+                // An error belongs to the platform that produced it. Clear it
+                // immediately when the user switches platforms so an Android
+                // result can never remain painted while the picker says PC
+                // (or vice versa).
+                reset();
+            };
+            return button;
+        }
+
+        function setTriggerLabel(trigger, values, separator = VALUE_SEPARATOR) {
+            // One span per value, so that a narrow card wraps between values:
+            // never inside a date, and never leaving a separator on its own line.
+            trigger.querySelector('.vrcw-lbl').replaceChildren(
+                ...values.flatMap((value, index) => {
+                    const part = document.createElement('span');
+                    const isLast = index === values.length - 1;
+                    part.textContent = isLast ? value : value + separator.trimEnd();
+                    return isLast ? [part] : [part, ' '];
+                }),
+            );
+        }
+
+        function makeDropdown({ triggerText, ariaLabel, buildItems }) {
+            const picker = document.createElement('div');
+            picker.className = 'vrcw-ver';
+
+            const trigger = document.createElement('button');
+            trigger.type = 'button';
+            trigger.className = 'vrcw-ver-trigger';
+            trigger.appendChild(makeLabel());
+            setTriggerLabel(trigger, [triggerText]);
+            trigger.setAttribute('aria-label', ariaLabel);
+            trigger.setAttribute('aria-haspopup', 'menu');
+            trigger.setAttribute('aria-expanded', 'false');
+            picker.appendChild(trigger);
+            pickerTriggers.push(trigger);
+
+            let menu = null;
+
+            const closeOnOutside = event => {
+                if (menu && !menu.contains(event.target) && !trigger.contains(event.target)) close(false);
+            };
+            const onScroll = event => {
+                if (menu && !menu.contains(event.target)) close(false);
+            };
+            const onResize = () => close(false);
+
+            function open() {
+                activeMenuCloser?.(false);
+                menu = document.createElement('div');
+                menu.id = `vrcw-menu-${++menuSequence}`;
+                menu.className = 'vrcw-ver-menu';
+                menu.lang = text.languageTag;
+                menu.setAttribute('role', 'menu');
+                menu.addEventListener('click', stopPropagation);
+                menu.addEventListener('mousedown', stopPropagation);
+                menu.addEventListener('keydown', onMenuKeydown);
+                document.body.appendChild(menu);
+
+                activeMenuCloser = close;
+                activeMenuTrigger = trigger;
+                trigger.setAttribute('aria-expanded', 'true');
+                trigger.setAttribute('aria-controls', menu.id);
+                document.addEventListener('click', closeOnOutside, true);
+                window.addEventListener('scroll', onScroll, true);
+                window.addEventListener('resize', onResize);
+
+                try {
+                    buildItems(menu, { showMessage, reposition, close, trigger });
+                    reposition();
+                } catch (error) {
+                    logControlError(error);
+                    showMessage(humanError(error).full, true);
+                }
+            }
+
+            function close(restoreFocus = false) {
+                if (!menu) return;
+                menu.remove();
+                menu = null;
+                menuQueue.clear();
+                trigger.setAttribute('aria-expanded', 'false');
+                trigger.removeAttribute('aria-controls');
+                document.removeEventListener('click', closeOnOutside, true);
+                window.removeEventListener('scroll', onScroll, true);
+                window.removeEventListener('resize', onResize);
+                if (activeMenuCloser === close) {
+                    activeMenuCloser = null;
+                    activeMenuTrigger = null;
+                }
+                if (restoreFocus && trigger.isConnected) trigger.focus();
+            }
+
+            function reposition() {
+                if (!menu?.isConnected) return;
+                const rect = trigger.getBoundingClientRect();
+                const margin = 8;
+                const menuWidth = menu.offsetWidth;
+                const menuHeight = menu.offsetHeight;
+                const left = Math.max(
+                    margin,
+                    Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - margin),
+                );
+                let top = rect.bottom + 4;
+                if (top + menuHeight > window.innerHeight - margin) {
+                    top = Math.max(margin, rect.top - menuHeight - 4);
+                }
+                menu.style.left = `${left}px`;
+                menu.style.top = `${top}px`;
+            }
+
+            function showMessage(message, isError = false, retry = null) {
+                if (!menu) return;
+                menu.textContent = '';
+                const status = document.createElement(isError && retry ? 'button' : 'div');
+                if (status instanceof HTMLButtonElement) status.type = 'button';
+                status.className = 'vrcw-ver-msg' + (isError ? ' err' : '');
+                status.textContent = message;
+                status.setAttribute('role', isError ? 'alert' : 'status');
+                if (retry) {
+                    status.addEventListener('click', event => {
+                        swallow(event);
+                        retry();
+                    });
+                }
+                menu.appendChild(status);
+                reposition();
+            }
+
+            function onMenuKeydown(event) {
+                if (!menu) return;
+                if (event.key === 'Escape') {
+                    swallow(event);
+                    close(true);
+                    return;
+                }
+
+                if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+                const items = [...menu.querySelectorAll('button:not([disabled])')];
+                if (!items.length) return;
+                swallow(event);
+
+                const current = items.indexOf(document.activeElement);
+                let next = 0;
+                if (event.key === 'End') next = items.length - 1;
+                else if (event.key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1;
+                else if (event.key === 'ArrowDown') next = current >= items.length - 1 ? 0 : current + 1;
+                items[next].focus();
+            }
+
+            trigger.addEventListener('mousedown', stopPropagation);
+            trigger.addEventListener('click', event => {
+                swallow(event);
+                menu ? close(false) : open();
+            });
+            trigger.addEventListener('keydown', event => {
+                if (event.key === 'Escape' && menu) {
+                    swallow(event);
+                    close(true);
+                } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !menu) {
+                    swallow(event);
+                    open();
+                    queueMicrotask(() => menu?.querySelector('button:not([disabled])')?.focus());
+                }
+            });
+
+            return { picker, trigger, close };
+        }
+
+        function makePlatformPicker() {
+            const { picker, trigger } = makeDropdown({
+                triggerText: platformText(platform),
+                ariaLabel: text.platformPicker,
+                buildItems(menu, { reposition, close }) {
+                    menu.textContent = '';
+
+                    for (const option of platforms) {
+                        const item = document.createElement('button');
+                        item.type = 'button';
+                        item.className = 'vrcw-ver-item' + (option.id === platform ? ' active' : '');
+                        item.textContent = platformText(option.id);
+                        item.setAttribute('role', 'menuitemradio');
+                        item.setAttribute('aria-checked', String(option.id === platform));
+                        item.addEventListener('click', event => {
+                            swallow(event);
+                            if (option.id !== platform) {
+                                platform = option.id;
+                                selected = null;
+                                loadGeneration++;
+                                if (option !== IMAGE_PLATFORM) savePreferredPlatform(platform);
+                                setTriggerLabel(trigger, [platformText(platform)]);
+                                refreshVersionTrigger();
+                                onPlatformChange?.();
+                                void preloadVersions();
+                            }
+                            close(true);
+                        });
+                        menu.appendChild(item);
+                    }
+                    reposition();
+                },
+            });
+            return picker;
+        }
+
+        function makeVersionPicker() {
+            let encryptionChecks = null;
+            const { picker, trigger } = makeDropdown({
+                triggerText: text.latest,
+                ariaLabel: text.versionPicker,
+                buildItems(menu, helpers) {
+                    const cached = readLocalVersions(platform);
+                    if (cached) render(cached, menu, helpers);
+                    else helpers.showMessage(text.loading);
+                    if (!versionsByPlatform.get(platform)?.hasHistory) load(menu, helpers);
+                },
+            });
+            versionTrigger = trigger;
+            return picker;
+
+            function makeCells(className, values) {
+                const line = document.createElement(className === 'vrcw-ver-head' ? 'div' : 'button');
+                line.className = className;
+                for (const value of values) {
+                    const cell = document.createElement('span');
+                    cell.textContent = value;
+                    line.appendChild(cell);
+                }
+                return line;
+            }
+
+            function makeTag(label, className = '') {
+                const tag = document.createElement('span');
+                tag.className = `vrcw-ver-tag ${className}`.trim();
+                tag.textContent = label;
+                return tag;
+            }
+
+            function describeItem(item, entry, isLatest, unlocked) {
+                const description = [
+                    describeVersion(entry) + (isLatest ? ` (${text.latest})` : ''),
+                    entry.unityVersion && `Unity ${entry.unityVersion}`,
+                    unlocked && text.notEncrypted,
+                ].filter(Boolean).join(VALUE_SEPARATOR);
+                item.title = description;
+                item.setAttribute('aria-label', description);
+            }
+
+            // Only rows that are scrolled into view are checked.
+            function watchEncryption(menu) {
+                encryptionChecks?.disconnect();
+                menuQueue.clear();
+                const checks = new Map();
+                encryptionChecks = new IntersectionObserver(rows => {
+                    for (const { target, isIntersecting } of rows) {
+                        if (!isIntersecting) {
+                            menuQueue.delete(target);
+                            continue;
+                        }
+                        queuePreload(target, async () => {
+                            if (!target.isConnected) return;
+                            encryptionChecks.unobserve(target);
+                            await checks.get(target)();
+                        }, menuQueue);
+                    }
+                }, { root: menu });
+                return (item, check) => {
+                    checks.set(item, check);
+                    encryptionChecks.observe(item);
+                };
+            }
+
+            function render(list, menu, { reposition, close }, retry = null) {
+                // The list is drawn again once older versions arrive: keep the
+                // reader's scroll position and keyboard focus.
+                const { scrollTop } = menu;
+                const focusedKey = menu.contains(document.activeElement)
+                    ? document.activeElement.dataset.key
+                    : null;
+                menu.textContent = '';
+                const head = makeCells('vrcw-ver-head', [...text.versionColumns, '']);
+                head.setAttribute('aria-hidden', 'true');
+                menu.appendChild(head);
+
+                const watch = watchEncryption(menu);
+                const activeKey = versionKey(selectedEntry(list));
+                list.forEach((entry, index) => {
+                    const isLatest = index === 0;
+                    const isActive = versionKey(entry) === activeKey;
+                    const item = makeCells('vrcw-ver-item vrcw-ver-entry', [
+                        `v${entry.version}`,
+                        formatFileSize(entry.sizeBytes) || UNKNOWN_VALUE,
+                        formatVersionDate(entry.createdAt) || UNKNOWN_VALUE,
+                        '',
+                    ]);
+                    item.type = 'button';
+                    item.dataset.key = versionKey(entry);
+                    item.classList.toggle('active', isActive);
+                    if (isLatest) item.firstChild.appendChild(makeTag(text.latest));
+                    else if (entry.fileId !== list[0].fileId && entry.unityVersion) {
+                        // Numbering restarts in another file; its Unity version
+                        // tells two entries with the same number apart.
+                        const unity = `Unity ${entry.unityVersion.split('.')[0]}`;
+                        item.firstChild.appendChild(makeTag(unity, 'vrcw-ver-unity'));
+                    }
+                    item.setAttribute('role', 'menuitemradio');
+                    item.setAttribute('aria-checked', String(isActive));
+                    describeItem(item, entry, isLatest, false);
+                    // The mark is about bundles; a picture is never encrypted.
+                    if (platform !== IMAGE_PLATFORM.id) watch(item, async () => {
+                        if (await isUnencrypted(entry) !== true) return;
+                        item.lastChild.textContent = UNLOCKED_MARK;
+                        describeItem(item, entry, isLatest, true);
+                    });
+                    item.addEventListener('click', event => {
+                        swallow(event);
+                        // Choosing the newest keeps following new uploads.
+                        selected = isLatest ? null : entry;
+                        refreshVersionTrigger();
+                        close(true);
+                    });
+                    menu.appendChild(item);
+                });
+
+                menu.appendChild(makeFooter(list, retry));
+                menu.scrollTop = scrollTop;
+                if (focusedKey) {
+                    [...menu.querySelectorAll('.vrcw-ver-entry')]
+                        .find(item => item.dataset.key === focusedKey)?.focus({ preventScroll: true });
+                }
+                reposition();
+            }
+
+            function makeFooter(list, retry) {
+                const foot = document.createElement(retry ? 'button' : 'div');
+                foot.className = 'vrcw-ver-foot';
+                if (retry) {
+                    foot.type = 'button';
+                    foot.textContent = text.olderFailed;
+                    foot.addEventListener('click', event => {
+                        swallow(event);
+                        retry();
+                    });
+                    return foot;
+                }
+                const status = document.createElement('span');
+                status.setAttribute('role', 'status');
+                status.textContent = versionsByPlatform.get(platform)?.hasHistory
+                    ? text.versionCount(list.length)
+                    : text.searchingOlder;
+                foot.append(status);
+                if (platform !== IMAGE_PLATFORM.id) {
+                    const legend = document.createElement('span');
+                    legend.textContent = `${UNLOCKED_MARK} ${text.notEncrypted}`;
+                    foot.append(legend);
+                }
+                return foot;
+            }
+
+            async function load(menu, helpers) {
+                const requestedPlatform = platform;
+                const requestedAsset = chosenAsset();
+                const generation = ++loadGeneration;
+                const isStale = () => generation !== loadGeneration ||
+                    requestedPlatform !== platform ||
+                    !menu.isConnected;
+                try {
+                    if (!readLocalVersions(requestedPlatform)) {
+                        const list = await getVersions(requestedAsset, requestedPlatform);
+                        if (isStale()) return;
+                        storeLocalVersions(requestedPlatform, list);
+                        refreshVersionTrigger();
+                        render(list, menu, helpers);
+                    }
+                    const { versions, complete } = await getHistory(requestedAsset, requestedPlatform);
+                    if (isStale()) return;
+                    storeLocalVersions(requestedPlatform, versions, complete);
+                    render(versions, menu, helpers, complete ? null : () => {
+                        render(versions, menu, helpers);
+                        load(menu, helpers);
+                    });
+                } catch (error) {
+                    logControlError(error);
+                    if (isStale()) return;
+                    const message = humanError(error);
+                    helpers.showMessage(message.full, true, () => {
+                        versionsByPlatform.delete(requestedPlatform);
+                        helpers.close(false);
+                        trigger.click();
+                    });
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Placement and SPA lifecycle
+    // ------------------------------------------------------------------
+
+    function currentAsset() {
+        for (const spec of LINKED_SPECS) {
+            const match = location.pathname.match(spec.routePattern);
+            if (match) return makeAsset(spec, match[1]);
+        }
+        return null;
+    }
+
+    let assetCountCache = new WeakMap();
+    function countAssets(element) {
+        const cached = assetCountCache.get(element);
+        if (cached != null) return cached;
+
+        const ids = new Set();
+        for (const anchor of element.querySelectorAll(ASSET_LINK)) {
+            const asset = assetFromValue(anchor.getAttribute('href'));
+            if (asset) ids.add(assetKey(asset));
+            if (ids.size > 1) break;
+        }
+        assetCountCache.set(element, ids.size);
+        return ids.size;
+    }
+
+    function isFramed(element) {
+        const computed = getComputedStyle(element);
+        const border = Number.parseFloat(computed.borderTopWidth) || 0;
+        const outline = Number.parseFloat(computed.outlineWidth) || 0;
+        return (border > 0 && computed.borderTopStyle !== 'none') ||
+            (outline > 0 && computed.outlineStyle !== 'none');
+    }
+
+    function findCard(anchor, asset) {
+        const labelledCard = anchor.closest(asset.spec.cardSelector);
+        if (labelledCard) {
+            let framed = isFramed(labelledCard) ? labelledCard : null;
+            if (!framed) {
+                let element = anchor.parentElement;
+                while (element && element !== labelledCard) {
+                    if (isFramed(element)) {
+                        framed = element;
+                        break;
+                    }
+                    element = element.parentElement;
+                }
+            }
+            return { card: labelledCard, framed };
+        }
+
+        let card = anchor;
+        let framed = null;
+        while (card.parentElement && card.parentElement !== document.body) {
+            if (countAssets(card.parentElement) > 1) break;
+            card = card.parentElement;
+            if (!framed && isFramed(card)) framed = card;
+        }
+        return { card, framed };
+    }
+
+    function overlayTile(anchor, asset) {
+        if (asset.kind === 'avatar') {
+            const card = anchor.closest(asset.spec.cardSelector);
+            const imageLink = card?.querySelector(
+                'a[aria-label="Avatar Image"][href*="/home/avatar/avtr_"]',
+            );
+            if (imageLink) return imageLink;
+        }
+
+        let element = anchor.parentElement;
+        while (element && element !== document.body && countAssets(element) <= 1) {
+            if (isFramed(element)) return element;
+            element = element.parentElement;
+        }
+        return anchor.parentElement;
+    }
+
+    function placeInFlow(card, framed, controls, asset) {
+        if (framed) {
+            framed.appendChild(controls);
+            return;
+        }
+
+        const links = [...card.querySelectorAll(asset.spec.linkSelector)];
+        const title = links.find(anchor => !anchor.querySelector('img')) || links[0];
+        if (title?.parentElement && card.contains(title.parentElement)) {
+            title.parentElement.insertAdjacentElement('afterend', controls);
+        } else {
+            card.appendChild(controls);
+        }
+    }
+
+    function placeOverlay(tile, controls) {
+        if (getComputedStyle(tile).position === 'static') tile.style.position = 'relative';
+        controls.classList.add('vrcw-overlay');
+        tile.appendChild(controls);
+    }
+
+    function useCompactControls(card, framed, asset) {
+        if (!framed) return true;
+        if (card.getAttribute('aria-label') === asset.spec.cardAriaLabel) return true;
+        if (card.closest('[role="dialog"]')) return true;
+        const width = card.getBoundingClientRect().width;
+        return width > 0 && width < 380;
+    }
+
+    let controlHostSequence = 0;
+    function controlHostId(container) {
+        let id = container.dataset.vrcwControlHost;
+        if (!/^vrcw-host-\d+$/.test(id || '')) {
+            id = `vrcw-host-${++controlHostSequence}`;
+            container.dataset.vrcwControlHost = id;
+        }
+        return id;
+    }
+
+    function reconcileControls(container, asset, placement, compact, create) {
+        const hostId = controlHostId(container);
+        const existing = [...container.querySelectorAll('.vrcw-row:not(.vrcw-detail)')]
+            .filter(row => row.dataset.controlHost === hostId);
+        const matching = existing.find(row =>
+            row.dataset.assetKind === asset.kind &&
+            row.dataset.assetId === asset.id &&
+            row.dataset.placement === placement &&
+            row.dataset.scriptVersion === SCRIPT_VERSION &&
+            row.dataset.scriptInstance === INSTANCE_ID);
+
+        for (const row of existing) {
+            if (row !== matching) row.remove();
+        }
+
+        if (matching) {
+            matching.classList.toggle('vrcw-compact', compact);
+            return matching;
+        }
+        const controls = create();
+        controls.dataset.controlHost = hostId;
+        return controls;
+    }
+
+    function addToCards(root) {
+        const pageAsset = currentAsset();
+        root.querySelectorAll(ASSET_LINK).forEach(anchor => {
+            const asset = assetFromValue(anchor.getAttribute('href'));
+            if (!asset || (pageAsset && assetKey(asset) === assetKey(pageAsset))) return;
+
+            const labelledCard = anchor.closest(asset.spec.cardSelector);
+            const avatarOverlay = asset.kind === 'avatar' && labelledCard;
+            if (avatarOverlay || getComputedStyle(anchor).position === 'absolute') {
+                const tile = overlayTile(anchor, asset);
+                if (!tile) return;
+                reconcileControls(tile, asset, 'overlay', true, () => {
+                    const controls = makeControls(asset, { compact: true, placement: 'overlay' });
+                    placeOverlay(tile, controls);
+                    return controls;
+                });
+            } else {
+                const { card, framed } = findCard(anchor, asset);
+                const hasVisual = labelledCard || card.querySelector(
+                    'img, video, [style*="background-image"], [class*="image" i]',
+                );
+                if (!hasVisual) return;
+                const launch = LAUNCH_ROUTE_RE.test(location.pathname);
+                const compact = !launch && useCompactControls(card, framed, asset);
+                reconcileControls(framed || card, asset, 'flow', compact, () => {
+                    const controls = makeControls(asset, { compact, placement: 'flow' });
+                    controls.classList.toggle('vrcw-launch', launch);
+                    placeInFlow(card, framed, controls, asset);
+                    return controls;
+                });
+            }
+        });
+    }
+
+    function findDetailTarget(asset) {
+        if (asset.kind === 'avatar') {
+            const content = document.querySelector('.home-content') || document.querySelector('main');
+            if (!content) return null;
+
+            const divider = content.querySelector('hr.tw\\:my-5') || content.querySelector('hr');
+            if (divider?.parentElement) {
+                return { element: divider.parentElement, after: divider, rank: 3 };
+            }
+
+            const infoHeading = [...content.querySelectorAll('h4')]
+                .find(heading => /^(?:avatar|listing) info$/i.test(heading.textContent.trim()));
+            const before = infoHeading?.parentElement || infoHeading;
+            if (before?.parentElement) {
+                return { element: before.parentElement, before, rank: 2 };
+            }
+            return { element: content, rank: 0 };
+        }
+
+        const info = document.querySelector(asset.spec.infoSelector);
+        if (info?.parentElement) return { element: info.parentElement, rank: 2 };
+
+        // The World Store tab has no info region; use the tab bar instead.
+        const tab = document.querySelector(`.home-content a[href$="/${asset.id}/info"]`);
+        const tabBar = tab?.parentElement?.parentElement;
+        if (tabBar?.parentElement) {
+            return { element: tabBar.parentElement, after: tabBar, rank: 1 };
+        }
+        return null;
+    }
+
+    function targetContainsControls(target, controls) {
+        if (controls.parentElement !== target.element) return false;
+        if (target.after) return target.after.nextElementSibling === controls;
+        if (target.before) return target.before.previousElementSibling === controls;
+        return true;
+    }
+
+    function placeDetailControls(target, controls) {
+        if (target.after) {
+            target.after.insertAdjacentElement('afterend', controls);
+        } else if (target.before) {
+            target.element.insertBefore(controls, target.before);
+        } else {
+            target.element.appendChild(controls);
+        }
+    }
+
+    function addToDetailPage() {
+        const asset = currentAsset();
+        const existing = [...document.querySelectorAll('.vrcw-detail')];
+
+        if (!asset) {
+            existing.forEach(row => row.remove());
+            return;
+        }
+
+        const matching = existing.find(row =>
+            row.dataset.assetKind === asset.kind &&
+            row.dataset.assetId === asset.id &&
+            row.dataset.scriptVersion === SCRIPT_VERSION &&
+            row.dataset.scriptInstance === INSTANCE_ID);
+        existing.forEach(row => {
+            if (row !== matching) row.remove();
+        });
+
+        const target = findDetailTarget(asset);
+        if (!target) return;
+        if (matching) {
+            const previousRank = Number(matching.dataset.detailTargetRank ?? -1);
+            if (target.rank >= previousRank && !targetContainsControls(target, matching)) {
+                placeDetailControls(target, matching);
+                matching.dataset.detailTargetRank = String(target.rank);
+            }
+            return;
+        }
+
+        const controls = makeControls(asset, { placement: 'detail' });
+        controls.classList.add('vrcw-detail');
+        controls.dataset.detailTargetRank = String(target.rank);
+        placeDetailControls(target, controls);
+    }
+
+    const inventoryIndex = new Map();
+    const inventoryLoads = new Map();
+    const unknownItems = new Set();
+
+    function currentInventory() {
+        const match = location.pathname.match(INVENTORY_ROUTE_RE);
+        if (!match) return null;
+        return {
+            type: INVENTORY_TYPES[match[1].toLowerCase()],
+            archived: String(match[2] || '').toLowerCase() === 'archived',
+        };
+    }
+
+    // Returns true once the items are known, and loads them if necessary.
+    function ensureInventory(inventory, reload = false) {
+        const key = `${inventory.type}:${inventory.archived}`;
+        const known = inventoryLoads.get(key);
+        if (known?.expiresAt > Date.now() && !(reload && known.isLoaded)) return known.isLoaded;
+
+        const load = { expiresAt: Date.now() + CACHE_TTL_MS, isLoaded: false };
+        inventoryLoads.set(key, load);
+        fetchInventoryItems(inventory).then(items => {
+            indexInventoryItems(inventoryIndex, items);
+            load.isLoaded = true;
+            scheduleRefresh(0);
+        }).catch(error => {
+            load.expiresAt = Date.now() + INVENTORY_RETRY_MS;
+            logControlError(error);
+        });
+        return false;
+    }
+
+    function addToInventory() {
+        const inventory = currentInventory();
+        if (!inventory) return;
+        const isLoaded = ensureInventory(inventory);
+        let hasNewItem = false;
+
+        const content = document.querySelector('.home-content') || document.body;
+        content.querySelectorAll('button canvas, button img[alt][src]').forEach(picture => {
+            const button = picture.closest('button');
+            const card = button.parentElement;
+            if (!card || button.closest('.vrcw-row')) return;
+            const itemId = cardItemId(card);
+            const asset = findInventoryAsset(inventoryIndex, {
+                itemId,
+                imageUrl: picture.getAttribute('src'),
+                name: picture.getAttribute('alt'),
+            });
+            if (!asset) {
+                // For example an emoji that was uploaded a moment ago: ask once.
+                if (isLoaded && itemId && !unknownItems.has(itemId)) {
+                    unknownItems.add(itemId);
+                    hasNewItem = true;
+                }
+                return;
+            }
+            reconcileControls(card, asset, 'inventory', true, () => {
+                const controls = makeControls(asset, { compact: true, placement: 'inventory' });
+                controls.classList.add('vrcw-inventory');
+                button.insertAdjacentElement('afterend', controls);
+                return controls;
+            });
+        });
+        if (hasNewItem) ensureInventory(inventory, true);
+    }
+
+    // ------------------------------------------------------------------
+    // News after an update, and the offer of a new version
+    // ------------------------------------------------------------------
+
+    const APP_NAME = 'VRChat Asset Downloader';
+    let updateTimer = null;
+    let lastUpdateCheck = 0;
+    let offeredVersion = null;
+
+    function showPanel({ title, changes = [], note = '', actions }) {
+        document.querySelectorAll('.vrcw-news').forEach(panel => panel.remove());
+        const panel = document.createElement('div');
+        panel.className = 'vrcw-news';
+        panel.lang = text.languageTag;
+        panel.setAttribute('role', 'status');
+        panel.dataset.scriptInstance = INSTANCE_ID;
+        const addText = (tag, className, content, parent = panel) => {
+            const element = document.createElement(tag);
+            if (className) element.className = className;
+            element.textContent = content;
+            parent.appendChild(element);
+            return element;
+        };
+        addText('div', 'vrcw-news-app', APP_NAME);
+        addText('div', 'vrcw-news-title', title);
+        if (note) addText('p', '', note);
+        if (changes.length) {
+            const list = addText('ul', '', '');
+            for (const change of changes) addText('li', '', change, list);
+        }
+        const buttons = addText('div', 'vrcw-news-actions', '');
+        for (const [label, action] of actions) {
+            const button = addText('button', '', label, buttons);
+            button.type = 'button';
+            button.addEventListener('click', () => {
+                panel.remove();
+                action?.();
+            });
+        }
+        document.body.appendChild(panel);
+    }
+
+    function announceUpdate(news) {
+        if (!news) return;
+        showPanel({ ...news, actions: [[text.close]] });
+        if (typeof GM_notification === 'function') {
+            GM_notification({
+                title: `${APP_NAME}: ${news.title}`,
+                text: news.changes.map(change => `・${change}`).join('\n'),
+                tag: 'vrcw-update',
+                silent: true,
+                timeout: 20000,
+            });
+        }
+    }
+
+    // Tampermonkey shows its confirmation in a tab of its own. The new version
+    // runs from the next time the page loads, so reload when the user returns.
+    function installWithTampermonkey() {
+        window.open(UPDATE_URL, '_blank', 'noopener');
+        const reload = () => {
+            if (document.hidden) return;
+            document.removeEventListener('visibilitychange', reload);
+            if (!disposed && !document.querySelector('.vrcw-dl-btn[data-busy]')) location.reload();
+        };
+        document.addEventListener('visibilitychange', reload);
+    }
+
+    function offerUpdate(version) {
+        if (offeredVersion === version || !isUpdateWanted(version)) return;
+        offeredVersion = version;
+        const isTampermonkey = Boolean(gmRequestFunction());
+        const isFirefox = extensionRuntime()?.getURL('').startsWith('moz-extension:');
+        showPanel({
+            title: text.updateAvailable(version),
+            note: isTampermonkey
+                ? text.updateWithTampermonkey
+                : (isFirefox ? text.updateWithFirefox : text.updateWithExtension),
+            actions: [
+                [text.later, () => postponeUpdate(version)],
+                [text.update, () => {
+                    if (isTampermonkey) installWithTampermonkey();
+                    else askExtension({ type: 'VRCHAT_ASSET_UPDATE_PAGE' }).catch(logControlError);
+                }],
+            ],
+        });
+    }
+
+    async function checkForUpdate() {
+        if (disposed || document.hidden || Date.now() - lastUpdateCheck < UPDATE_CHECK_MS) return;
+        lastUpdateCheck = Date.now();
+        try {
+            const { version, updatedFrom } = await findUpdate();
+            if (disposed) return;
+            if (updatedFrom) announceUpdate(updateNews(updatedFrom));
+            offerUpdate(version);
+        } catch (error) {
+            // The next check comes in a few minutes.
+            console.debug('[VRChat Assets] Update check failed:', error);
+        }
+    }
+
+    let observer = null;
+    let refreshTimer = null;
+    let disposed = false;
+
+    function observePage() {
+        if (disposed || !document.body) return;
+        observer?.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['href', 'data-scrollkey', 'aria-label'],
+        });
+    }
+
+    function refreshNow() {
+        if (disposed) return;
+        observer?.disconnect();
+        try {
+            if (activeMenuTrigger && !activeMenuTrigger.isConnected) {
+                activeMenuCloser?.(false);
+            }
+            assetCountCache = new WeakMap();
+            addToCards(document);
+            addToDetailPage();
+            addToInventory();
+        } finally {
+            observePage();
+        }
+    }
+
+    function scheduleRefresh(delay = 90) {
+        if (disposed) return;
+        if (refreshTimer) clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(() => {
+            refreshTimer = null;
+            refreshNow();
+        }, delay);
+    }
+
+    observer = new MutationObserver(mutations => {
+        const relevant = mutations.some(mutation => {
+            const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+            return !target?.closest('.vrcw-row, .vrcw-ver-menu');
+        });
+        if (relevant) scheduleRefresh();
+    });
+
+    let lastObservedUrl = location.href;
+    function detectLocationChange() {
+        if (location.href === lastObservedUrl) return;
+        lastObservedUrl = location.href;
+        scheduleRefresh(0);
+    }
+
+    const locationTimer = setInterval(detectLocationChange, 500);
+    const originalPushState = history.pushState;
+    const originalReplaceState = history.replaceState;
+    const pushStateWrapper = function (...args) {
+        const result = originalPushState.apply(this, args);
+        detectLocationChange();
+        return result;
+    };
+    const replaceStateWrapper = function (...args) {
+        const result = originalReplaceState.apply(this, args);
+        detectLocationChange();
+        return result;
+    };
+    history.pushState = pushStateWrapper;
+    history.replaceState = replaceStateWrapper;
+
+    window.addEventListener('popstate', detectLocationChange);
+    window.addEventListener('hashchange', detectLocationChange);
+
+    function dispose() {
+        disposed = true;
+        observer?.disconnect();
+        activeMenuCloser?.(false);
+        cardVisibility.disconnect();
+        preloadQueue.clear();
+        menuQueue.clear();
+        clearTimeout(preloadTimer);
+        if (refreshTimer) clearTimeout(refreshTimer);
+        clearInterval(locationTimer);
+        clearInterval(updateTimer);
+        document.removeEventListener('visibilitychange', checkForUpdate);
+        window.removeEventListener('popstate', detectLocationChange);
+        window.removeEventListener('hashchange', detectLocationChange);
+        if (history.pushState === pushStateWrapper) history.pushState = originalPushState;
+        if (history.replaceState === replaceStateWrapper) history.replaceState = originalReplaceState;
+        document.querySelectorAll('.vrcw-row, .vrcw-news').forEach(row => {
+            if (row.dataset.scriptInstance === INSTANCE_ID) row.remove();
+        });
+    }
+    document.addEventListener(DISPOSE_EVENT, dispose, { once: true });
+
+    function start() {
+        refreshNow();
+        announceUpdate(takeUpdateNews());
+        checkForUpdate();
+        updateTimer = setInterval(checkForUpdate, UPDATE_CHECK_MS);
+        document.addEventListener('visibilitychange', checkForUpdate);
+    }
+
+    if (document.body) {
+        start();
+    } else {
+        window.addEventListener('DOMContentLoaded', start, { once: true });
+    }
+})();

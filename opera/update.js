@@ -8,7 +8,7 @@
 const REPOSITORY = 'mel1242/vrcw-download-script';
 const FILE_NAME_RE = /^(?:[\w-]+\/)*[\w-]+(?:\.\w+)*$/;
 const parameters = new URLSearchParams(location.search);
-const folder = ['chrome', 'edge', 'opera'].find(name => name === parameters.get('folder'));
+const folder = ['chrome', 'edge', 'opera', 'mv2'].find(name => name === parameters.get('folder'));
 const button = document.getElementById('update');
 const statusText = document.getElementById('status');
 let messages;

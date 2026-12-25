@@ -211,6 +211,7 @@ function sendStatus(record, payload) {
 // ---------------------------------------------------------------------------
 
 function browserFolder() {
+    if (chrome.runtime.getManifest().manifest_version === 2) return 'mv2';
     if (IS_FIREFOX) return 'firefox';
     if (/\bEdg\//.test(navigator.userAgent)) return 'edge';
     return /\bOPR\//.test(navigator.userAgent) ? 'opera' : 'chrome';
@@ -320,17 +321,33 @@ chrome.runtime.onUpdateAvailable.addListener(() => {
     switchToUpdate().catch(error => console.error('[VRChat Assets] Update failed:', error));
 });
 
+// The Opera package does not declare card-ids.js, because developers report that
+// Opera's store refuses a manifest with "world". The browser keeps this
+// registration until the next update of the extension.
+async function registerPageScript([{ matches }]) {
+    const script = { js: ['card-ids.js'], world: 'MAIN' };
+    await chrome.scripting.unregisterContentScripts();
+    await chrome.scripting.registerContentScripts([{ id: 'card-ids', matches, runAt: 'document_start', ...script }]);
+    return script;
+}
+
 // Pages that are open keep the scripts of the old version, which can no longer
 // reach the extension. Put the new ones in; they remove the old controls.
 // Firefox does this by itself.
 chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
-    const { version, content_scripts: scripts } = chrome.runtime.getManifest();
+    const { version, content_scripts: declared } = chrome.runtime.getManifest();
+    const isComplete = declared.some(script => script.js.includes('card-ids.js'));
+    const pageScript = isComplete ? Promise.resolve(null) : registerPageScript(declared).catch(error => {
+        console.error('[VRChat Assets] Could not register card-ids.js:', error);
+        return null;
+    });
     if (reason !== 'update' || !previousVersion || previousVersion === version) return;
     updateRecorded = chrome.storage.local.set({ updatedFrom: previousVersion }).catch(() => {});
     if (IS_FIREFOX) return;
     void (async () => {
         await updateRecorded;
-        const tabs = await chrome.tabs.query({ url: scripts[0].matches });
+        const scripts = [...declared, await pageScript].filter(Boolean);
+        const tabs = await chrome.tabs.query({ url: declared[0].matches });
         await Promise.allSettled(tabs.flatMap(tab => scripts.map(script => chrome.scripting.executeScript({
             target: { tabId: tab.id },
             files: script.js,

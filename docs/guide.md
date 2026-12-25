@@ -117,10 +117,11 @@ On GitHub, select **Code > Download ZIP** and extract the ZIP to a permanent fol
 | Microsoft Edge | `edge` | `edge://extensions` | 150 |
 | Opera and Opera GX | `opera` | `opera://extensions` | 134 (Chromium 150) |
 | Firefox | `firefox` | `about:debugging#/runtime/this-firefox` | 150 |
+| Other Chromium-based browsers with Manifest V2 | `mv2` | `chrome://extensions` | Chromium 150 |
 
 Opera numbers its versions differently: 134 is the first one built on Chromium 150. The browsers refuse to load the extension in an older version. The Tampermonkey version supports the same browser versions but does not check them.
 
-**Chrome, Edge, Opera, and Opera GX**
+**Chrome, Edge, Opera, Opera GX, and other Chromium-based browsers**
 
 1. Open the extensions page and enable **Developer mode**.
 2. Select **Load unpacked** and choose the folder for your browser.
@@ -133,6 +134,18 @@ Opera numbers its versions differently: 134 is the first one built on Chromium 1
 3. Open `https://vrchat.com/home`, sign in, and reload the page.
 
 Firefox removes a temporary add-on when it closes. A permanent installation in the regular Firefox release needs a package signed by Mozilla, for example through your own [addons.mozilla.org](https://addons.mozilla.org/developers/) account; `npm run package` creates the `.xpi` file to submit. The Tampermonkey version below stays installed without this step.
+
+### Manifest V2
+
+The `mv2` folder, also available as a ZIP on the [releases page](https://github.com/mel1242/vrcw-download-script/releases), contains the same extension for Chromium-based browsers that still accept Manifest V2. It has the same functions, permissions, and updates. Extract the ZIP to a permanent folder and load that folder as described above.
+
+| Browser | Manifest V2 |
+| --- | --- |
+| Thorium 159, Brave (Chromium 159), Vivaldi (Chromium 156) | Works |
+| Edge 159, Opera and Opera GX (Chromium 159) | Works, but their own folders above are the better choice |
+| Google Chrome 159 | Refuses it: "unsupported manifest version" |
+
+Most of these browsers show a note that Manifest V2 is deprecated. If a browser drops it in a later version, remove the extension and load the `chrome` folder.
 
 **Updating from 5.3.0 or older:** the repository's root folder can no longer be loaded as an extension. Remove the old entry from the extensions page and load the folder for your browser.
 
@@ -167,7 +180,7 @@ While a VRChat page is open and visible, the script looks for a new version when
 | Installed as | What happens when a new version is published | What you have to do |
 | --- | --- | --- |
 | Extension from a browser store | The extension asks the store at once, instead of after several hours, and switches to the new version. | Nothing. A new version reaches the store only after the store's review. |
-| Extension from a folder: Chrome, Edge, Opera, Opera GX | The page offers the version. The extension replaces the files in its own folder with the newest ones from this repository and restarts. | Select **Update**, then **Update now**, and allow the change. The first time, also choose the folder. |
+| Extension from a folder: Chrome, Edge, Opera, Opera GX, Manifest V2 | The page offers the version. The extension replaces the files in its own folder with the newest ones from this repository and restarts. | Select **Update**, then **Update now**, and allow the change. The first time, also choose the folder. |
 | Extension from a folder: Firefox | The page offers the version. Firefox lets no extension write to a folder. | Replace the files in the folder. The rest happens by itself. |
 | Tampermonkey | Tampermonkey installs the version by itself, once a day by default. The page offers it earlier. | Nothing, or select **Update** on the page and in Tampermonkey to have it now. |
 
