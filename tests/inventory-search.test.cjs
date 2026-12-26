@@ -17,6 +17,7 @@ const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_
         PRIVATE_WORLDS,
         PUBLIC_AVATARS,
         SEARCH_PATHS,
+        assetFromId,
         createCatalog,
         getPackages,
         KNOWN_TEMPLATES,
@@ -329,6 +330,87 @@ test('finds items that the account does not own', async () => {
     const old = createHarness(publicRoutes, new Map([['vrcwTemplates', JSON.stringify({ items, until })]]));
     await old.api.createCatalog().loadTemplates(() => true);
     assert.deepEqual(templateRequests(old.requests), templateRequests(requests));
+});
+
+const listing = (number, extra) => ({
+    id: `prod_${uuid(number)}`, active: true, priceTokens: 800,
+    hydratedProducts: [{ id: `prod_${uuid(number + 100)}`, inventoryTemplateId: `invt_${uuid(number)}` }], ...extra,
+});
+const soldItem = (number, name, creator, extra) => ({
+    ...template(number, name, 'accessory', { avatarpartId: `avp_${uuid(number)}` }),
+    attribution: { creator: { customName: creator, userId: null }, publisher: null }, ...extra,
+});
+const accessory = number => ({
+    unityPackages: [{ platform: 'standalonewindows', assetUrl: fileUrl(number), assetVersion: 1 }],
+});
+const shopRoutes = {
+    '/inventory': inventory(item(21, 'Signal Halo', 'accessory', { avatarpartId: `avp_${uuid(21)}` }, {
+        attribution: { creator: { customName: 'Siromori' } },
+    })),
+    '/inventory/global': [],
+    '/inventory/drops': [{ templateIds: [`invt_${uuid(25)}`] }],
+    '/economy/store/shelves': query => {
+        const store = Number(query.get('storeId').slice(-1));
+        assert.equal(query.get('hydrateListings'), 'true');
+        if (store === 1) return 403;
+        return store ? [{ listings: null }, null] : [
+            { listings: [listing(21), listing(22), listing(23, { priceTokens: 0 }), null] },
+            { listings: [
+                listing(24, { priceTokens: undefined, listingVariants: [{ unitPriceTokens: 800 }] }),
+                listing(25), listing(26, { active: false }), listing(27, { archived: true }),
+            ] },
+        ];
+    },
+    [`/inventory/template/invt_${uuid(21)}`]: soldItem(21, 'Signal Halo', 'Siromori'),
+    [`/inventory/template/invt_${uuid(22)}`]: soldItem(22, 'ALICE Ribbon Halo', 'ALICE'),
+    [`/inventory/template/invt_${uuid(23)}`]: soldItem(23, 'Free Cap', 'VRChat'),
+    [`/inventory/template/invt_${uuid(24)}`]: template(24, 'Full Set', 'bundle', {
+        inventoryItemsToInstantiate: [`invt_${uuid(22)}`, `invt_${uuid(28)}`],
+    }),
+    [`/inventory/template/invt_${uuid(25)}`]: soldItem(25, 'Gift Hat', 'Skip4D'),
+    [`/inventory/template/invt_${uuid(28)}`]: soldItem(28, 'Hug Bear', 'ALICE'),
+    ...Object.fromEntries([21, 22, 23, 25, 28].map(number => [`/avatarparts/avp_${uuid(number)}`, accessory(number)])),
+};
+
+test('finds what the shop sells, also by its creator, and hands it out to those who have it', async () => {
+    const { api, requests, storage } = createHarness(shopRoutes);
+    const catalog = api.createCatalog();
+    await catalog.loadTemplates(() => true);
+    assert.deepEqual(names(api, catalog, 'halo'), ['2 ALICE Ribbon Halo', '2 Signal Halo']);
+    assert.deepEqual(names(api, catalog, '#alice'), ['3 ALICE Ribbon Halo', '3 Hug Bear']);
+    assert.deepEqual(names(api, catalog, '#siromori'), ['3 Signal Halo']);
+    assert.deepEqual(Array.from(catalog.search('free cap')[0].entry.tags), []);
+    // Not on sale any more.
+    assert.ok(![26, 27].some(number => templateRequests(requests).includes(`invt_${uuid(number)}`)));
+
+    const outcome = async (number, asset = api.assetFromId(`avp_${uuid(number)}`)) => {
+        try {
+            const [{ assetUrl }] = await api.getPackages(asset);
+            await api.verifyDownloadPermission(asset);
+            return assetUrl;
+        } catch ({ code }) {
+            return code;
+        }
+    };
+    const found = number => catalog.search(`avp_${uuid(number)}`)[0].entry.asset;
+    // In the inventory, free, handed out; then sold on its own and in a set.
+    for (const number of [21, 23, 25]) assert.equal(await outcome(number, found(number)), fileUrl(number));
+    for (const number of [22, 28]) {
+        assert.equal(await outcome(number, found(number)), 'not_purchased');
+        assert.equal(await outcome(number), 'not_purchased');
+        // The version menu and the download ask separately.
+        await assert.rejects(api.getPackages(found(number)), { code: 'not_purchased' });
+        await assert.rejects(api.verifyDownloadPermission(found(number)), { code: 'not_purchased' });
+    }
+
+    // The account has bought one of them in the meantime.
+    const bought = createHarness({
+        ...shopRoutes,
+        '/inventory': inventory(item(22, 'ALICE Ribbon Halo', 'accessory', { avatarpartId: `avp_${uuid(22)}` })),
+    }, storage);
+    const next = bought.api.createCatalog();
+    await next.loadTemplates(() => true);
+    assert.equal((await bought.api.getPackages(next.search('ribbon')[0].entry.asset)).length, 1);
 });
 
 test('stops reading templates when the search ends or VRChat refuses them', async () => {

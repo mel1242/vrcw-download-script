@@ -90,7 +90,7 @@ Emoji and sticker cards are drawn without a name or an image address, so a card 
 The search box is above the title of every inventory page. Hits appear while you type:
 
 - A search matches any part of a title. From three characters on, it also matches any part of an ID. Hits whose whole title or ID matches come first and are marked **Exact match**. Upper case, full-width letters, and extra spaces make no difference.
-- A search also matches the tags of an item: the tags and collections that VRChat gives it, **VRC+** for items of subscribers, and its category, such as *portal*. Start with **#** to leave out the IDs, for example `#winter`.
+- A search also matches the tags of an item: its creator, as in the VRChat shop, the tags and collections that VRChat gives it, **VRC+** for items of subscribers, and its category, such as *portal*. Start with **#** to leave out the IDs, for example `#winter`.
 - The menus to the left limit the hits to a category and sort them by match, date, or title. They also work without a search text, for example to list all portals. The date is the one on which the item was created, not the one on which you received it.
 - Each hit shows its image, title, category, tags, and ID, with an icon that copies the ID, followed by the download button and the platform and version menus.
 - Items (props and companions), cosmetics, accessories, emojis, and stickers are searched, including archived ones. The Photo Gallery is not.
@@ -102,9 +102,10 @@ Items that you do not own are found as well, as far as VRChat lists them:
 | --- | --- |
 | Drones, portals, warp effects, and loading screens | Title, ID, or tag, from VRChat's lists of published cosmetics. VRChat may not offer such a list for every kind. |
 | Items that VRChat has handed out in its drops, and the contents of their bundles | Title, ID, or tag. VRChat only lists the IDs of these items, so their details are loaded one per second while you search. The browser keeps them for 30 days. |
-| Anything else, for example an item that is only sold in the store | Its complete ID (`prop_…`, `file_…`, `aab_…`, `avp_…`, or the template ID `invt_…`) |
+| Items in the VRChat shop, such as accessories by creators | Title, ID, tag, or creator, for example `#alice`. Loaded like the items of drops. |
+| Anything else | Its complete ID (`prop_…`, `file_…`, `aab_…`, `avp_…`, or the template ID `invt_…`) |
 
-Items of drops that have not started yet are left out. VRChat decides whether your account receives a file, and its refusal is final. Being able to download an item grants no right to use it.
+Paid items from the shop show **Not purchased** if your account does not have them; only accounts that have them can download them. Items of drops that have not started yet are left out. VRChat decides whether your account receives a file, and its refusal is final. Being able to download an item grants no right to use it.
 
 ### Download by ID
 
