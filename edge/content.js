@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      5.7.1
+// @version      5.8.0
 // @description  Adds VRCW world, VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、VRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
@@ -33,7 +33,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '5.7.1';
+    const SCRIPT_VERSION = '5.8.0';
     const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const STYLE_ID = 'vrcw-downloader-style';
@@ -109,6 +109,8 @@
         }),
     });
     const ASSET_SPECS = Object.freeze(Object.values(ASSET_TYPES));
+    // The item types that can be downloaded by entering an ID.
+    const ID_SPECS = Object.freeze(ASSET_SPECS.filter(spec => spec.requiresInventory));
     const LINKED_SPECS = Object.freeze(ASSET_SPECS.filter(spec => spec.linkSelector));
     const ASSET_LINK = LINKED_SPECS.map(spec => spec.linkSelector).join(', ');
     // The item types on each inventory page.
@@ -129,6 +131,8 @@
     const VALUE_SEPARATOR = ' · ';
     // Shows a single world, to launch it or to join an instance from a link.
     const LAUNCH_ROUTE_RE = /^\/home\/launch(?:\/|$)/;
+    // The ID field is on every page of the site except the sign-in pages.
+    const ID_ROUTE_RE = /^\/home(?:\/(?!login|register|(?:email)?twofactorauth)|$)/;
     const FILE_PATH_RE = /^\/api\/1\/file\/(file_[0-9a-zA-Z-]+)\/(\d+)\/file(?:\/variant\/([a-z0-9_-]+))?\/?$/i;
     // Bundles of cosmetics are on a host of their own, without file versions.
     const COSMETIC_HOST = 'assets.vrchat.com';
@@ -223,6 +227,14 @@
             platformPicker: 'Choose platform',
             versionPicker: 'Choose version',
             menuErrorRetry: 'Click to retry',
+            idLabel: 'Download by ID',
+            idPlaceholder: 'Enter ID: prop_ file_ aab_ avp_',
+            idHalfWidth: 'Only half-width letters, digits, and symbols can be entered.',
+            idInvalid: 'Enter a complete ID that starts with prop_, file_, aab_, or avp_.',
+            idNotFound: 'VRChat found nothing with this ID.',
+            idNotImage: 'This file is not an image. Only images can be downloaded with a file_ ID.',
+            noImage: 'No image',
+            downloadComplete: 'Download complete ✓',
         },
         ja: {
             languageTag: 'ja',
@@ -290,6 +302,14 @@
             platformPicker: 'プラットフォームを選択',
             versionPicker: 'バージョンを選択',
             menuErrorRetry: 'クリックで再試行',
+            idLabel: 'IDでダウンロード',
+            idPlaceholder: 'IDを入力: prop_ file_ aab_ avp_',
+            idHalfWidth: '入力できるのは半角の英数字と記号だけです。',
+            idInvalid: 'prop_、file_、aab_、avp_のいずれかで始まるIDを、最後まで入力してください。',
+            idNotFound: 'このIDのデータは、VRChatで見つかりませんでした。',
+            idNotImage: 'このファイルは画像ではありません。file_のIDでダウンロードできるのは画像だけです。',
+            noImage: '画像なし',
+            downloadComplete: 'ダウンロードが完了しました ✓',
         },
         zh: {
             languageTag: 'zh-CN',
@@ -357,6 +377,14 @@
             platformPicker: '选择平台',
             versionPicker: '选择版本',
             menuErrorRetry: '点击重试',
+            idLabel: '按 ID 下载',
+            idPlaceholder: '输入 ID：prop_ file_ aab_ avp_',
+            idHalfWidth: '只能输入半角字母、数字和符号。',
+            idInvalid: '请输入以 prop_、file_、aab_ 或 avp_ 开头的完整 ID。',
+            idNotFound: 'VRChat 中找不到此 ID 对应的内容。',
+            idNotImage: '此文件不是图片。使用 file_ ID 只能下载图片。',
+            noImage: '无图片',
+            downloadComplete: '下载完成 ✓',
         },
         ru: {
             languageTag: 'ru',
@@ -425,6 +453,14 @@
             platformPicker: 'Выбрать платформу',
             versionPicker: 'Выбрать версию',
             menuErrorRetry: 'Нажмите, чтобы повторить',
+            idLabel: 'Скачать по ID',
+            idPlaceholder: 'Введите ID: prop_ file_ aab_ avp_',
+            idHalfWidth: 'Можно вводить только обычные латинские буквы, цифры и символы.',
+            idInvalid: 'Введите полный ID, который начинается с prop_, file_, aab_ или avp_.',
+            idNotFound: 'VRChat ничего не нашёл по этому ID.',
+            idNotImage: 'Этот файл — не изображение. По ID file_ можно скачать только изображения.',
+            noImage: 'Нет картинки',
+            downloadComplete: 'Скачивание завершено ✓',
         },
     });
     const UNKNOWN_VALUE = '—';
@@ -447,6 +483,19 @@
         const match = String(id || '').match(spec.idPattern);
         if (!match || match[1] !== id) return null;
         return { kind: spec.kind, id, spec };
+    }
+
+    // The exact ID of an item, typed or pasted into the ID field. VRChat decides
+    // whether the account receives it, as it does for worlds and avatars: an item
+    // that is entered by ID does not have to be in the account's inventory.
+    function assetFromId(value) {
+        const id = String(value || '').trim().toLowerCase();
+        const asset = ID_SPECS.map(spec => makeAsset(spec, id)).find(Boolean);
+        return asset ? { ...asset, enteredById: true } : null;
+    }
+
+    function halfWidthOnly(value) {
+        return String(value).replace(/[^\x21-\x7e]/g, '');
     }
 
     function assetFromValue(value) {
@@ -737,17 +786,33 @@
             border-radius: 999px;
             font-size: 11px;
         }
-        .vrcw-news {
+        .vrcw-dock {
             position: fixed;
             right: 16px;
             bottom: 16px;
-            z-index: 2147483645;
-            box-sizing: border-box;
+            /* Above the page, but below the dialogs of the site (from 1040). */
+            z-index: 1035;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
             width: 360px;
             max-width: calc(100vw - 32px);
             max-height: calc(100vh - 32px);
-            overflow-y: auto;
-            padding: 14px 16px;
+            /* The gaps between the boxes belong to the page. */
+            pointer-events: none;
+        }
+        .vrcw-dock:has(.vrcw-news) { z-index: 2147483645; }
+        /* Lets the end of the page scroll out from behind the ID field. */
+        body:has(.vrcw-id:not([hidden])) .home-content::after {
+            content: "";
+            flex: none;
+            height: 66px;
+        }
+        .vrcw-news,
+        .vrcw-toast,
+        .vrcw-id {
+            flex: none;
+            box-sizing: border-box;
             color: #fff;
             background: #181b1f;
             border: 2px solid #064b5c;
@@ -755,7 +820,70 @@
             box-shadow: 0 6px 20px rgba(0,0,0,.55);
             font-size: 14px;
             line-height: 1.5;
+            pointer-events: auto;
         }
+        .vrcw-news {
+            flex-shrink: 1;
+            overflow-y: auto;
+            padding: 14px 16px;
+        }
+        .vrcw-toast { order: 1; padding: 10px 16px; border-color: #1c6b3c; overflow-wrap: anywhere; }
+        .vrcw-toast-title { color: #7fdca0; font-weight: 700; }
+        .vrcw-id { order: 2; overflow: hidden; }
+        .vrcw-id[hidden] { display: none; }
+        .vrcw-id:focus-within { border-color: #6ae3f9; }
+        .vrcw-id-input {
+            display: block;
+            box-sizing: border-box;
+            width: 100%;
+            height: 38px;
+            margin: 0;
+            padding: 0 12px;
+            color: #fff;
+            background: none;
+            border: 0;
+            outline: 0;
+            font-family: inherit;
+            font-size: 13px;
+        }
+        .vrcw-id-input::placeholder { color: #9c9c9c; opacity: 1; }
+        .vrcw-id-input:read-only { opacity: .6; }
+        .vrcw-id-msg { padding: 8px 12px 0; color: #9c9c9c; font-size: 13px; }
+        .vrcw-id-msg.err { color: #ff9a9a; }
+        .vrcw-id-msg:empty { display: none; }
+        .vrcw-id-result { position: relative; padding: 10px 10px 0; }
+        .vrcw-id-picture {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: min(200px, 40vh);
+            color: #9c9c9c;
+            background: #0c0e10;
+            border-radius: 4px;
+            overflow-wrap: anywhere;
+        }
+        .vrcw-id-picture img { width: 100%; height: 100%; object-fit: contain; }
+        .vrcw-id-close {
+            position: absolute;
+            top: 14px;
+            right: 14px;
+            width: 28px;
+            height: 28px;
+            padding: 0;
+            color: #fff;
+            background: rgba(24, 27, 31, .8);
+            border: 0;
+            border-radius: 4px;
+            font-size: 20px;
+            line-height: 1;
+            cursor: pointer;
+        }
+        .vrcw-id-close:hover { background: #333; }
+        .vrcw-id-close[disabled] { display: none; }
+        .vrcw-id .vrcw-row { margin: 8px 0 0; }
+        .vrcw-id .vrcw-dl-btn,
+        .vrcw-id .vrcw-ver-trigger { min-height: 34px; padding: 3px 9px; font-size: 14px; }
+        .vrcw-id .vrcw-dl-btn { flex: 1 1 auto; }
         .vrcw-news-app { color: #9c9c9c; font-size: 12px; }
         .vrcw-news-title { color: #6ae3f9; font-size: 16px; font-weight: 700; }
         .vrcw-news ul { margin: 8px 0 12px; padding: 0 0 0 20px; list-style: disc; }
@@ -774,6 +902,7 @@
         .vrcw-news button:hover { border-color: #086c84; }
         .vrcw-ver-tag.vrcw-ver-unity { color: #d0d0d0; background: #464646; }
         .vrcw-news button:focus-visible,
+        .vrcw-id-close:focus-visible,
         .vrcw-dl-btn:focus-visible,
         .vrcw-ver-trigger:focus-visible,
         .vrcw-ver-item:focus-visible,
@@ -842,6 +971,13 @@
     const UPDATE_URL = 'https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js';
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
+        {
+            version: '5.8.0',
+            en: ['New field in the bottom right corner of VRChat: enter a prop_, file_, aab_, or avp_ ID and press Enter to see its image and download it. The item does not have to be in your inventory; VRChat decides whether your account may download it.'],
+            ja: ['VRChatの画面右下に入力欄を追加しました。prop_、file_、aab_、avp_のIDを入力してEnterを押すと、画像を確認してダウンロードできます。所持していないアイテムのIDも入力できます。ダウンロードできるかどうかはVRChatが判断します。'],
+            zh: ['在 VRChat 页面右下角新增输入框：输入 prop_、file_、aab_ 或 avp_ ID 并按 Enter，即可查看图片并下载。物品无需在你的库存中，能否下载由 VRChat 决定。'],
+            ru: ['Новое поле в правом нижнем углу VRChat: введите ID prop_, file_, aab_ или avp_ и нажмите Enter, чтобы увидеть картинку и скачать файл. Предмету не обязательно быть в вашем инвентаре: разрешить ли скачивание, решает VRChat.'],
+        },
         {
             version: '5.7.1',
             en: ['On the page for launching a world or joining an instance from a link, the controls are now as large as on the world page.'],
@@ -1309,25 +1445,32 @@
     }
 
     async function verifyDownloadPermission(asset) {
-        // Worlds and avatars need no check here: VRChat decides whether to return a URL.
-        if (asset.spec.requiresInventory) await verifyInventoryItem(asset);
+        // Worlds, avatars, and IDs that the user enters need no check here: VRChat
+        // decides whether to return a URL.
+        if (asset.spec.requiresInventory && !asset.enteredById) await verifyInventoryItem(asset);
+    }
+
+    function assetApiUrl(asset) {
+        return `https://vrchat.com/api/1/${asset.spec.apiCollection}/${encodeURIComponent(asset.id)}`;
+    }
+
+    function readAssetPackages(asset, data) {
+        const packages = readPackages(data);
+        if (asset.kind !== 'cosmetic') return packages;
+        // Only the bundle as a whole has a date.
+        return packages.map(pkg => ({ created_at: data._updated_at, ...pkg }));
     }
 
     async function fetchUnityPackages(asset) {
         if (asset.kind === 'image') return [{ platform: IMAGE_PLATFORM.id, assetUrl: asset.url }];
 
-        const base = `https://vrchat.com/api/1/${asset.spec.apiCollection}/${encodeURIComponent(asset.id)}`;
+        const base = assetApiUrl(asset);
         const endpoints = asset.kind === 'world' ? [base, `${base}/files`] : [base];
         const errors = [];
 
         for (const url of endpoints) {
             try {
-                const data = await requestJson(url);
-                const packages = readPackages(data);
-                if (packages.length && asset.kind === 'cosmetic') {
-                    // Only the bundle as a whole has a date.
-                    return packages.map(pkg => ({ created_at: data._updated_at, ...pkg }));
-                }
+                const packages = readAssetPackages(asset, await requestJson(url));
                 if (packages.length) return packages;
             } catch (error) {
                 errors.push(error);
@@ -1944,6 +2087,83 @@
     }
 
     // ------------------------------------------------------------------
+    // IDs entered by the user: what VRChat has under that ID
+    // ------------------------------------------------------------------
+
+    const ITEM_TYPES = Object.freeze({
+        prop: 'prop',
+        accessory: 'accessory',
+        cosmetic: 'droneskin,portalskin,warpeffect,loadingscreen,emoji',
+    });
+
+    function mapLookupError(error, asset) {
+        if (error?.status !== 404) return mapApiError(error, asset);
+        return new VrcwError('not_found', 'Nothing has this ID', { status: 404, details: { asset } });
+    }
+
+    function pictureUrls(...values) {
+        return values.filter(value => /^https:\/\//.test(value || ''));
+    }
+
+    // Returns the asset, its name, and the addresses of its picture, best first.
+    async function lookUpAsset(asset) {
+        if (asset.kind === 'image') return lookUpImage(asset);
+        let data;
+        try {
+            data = await requestJson(assetApiUrl(asset));
+        } catch (error) {
+            throw mapLookupError(error, asset);
+        }
+        // The controls need the same answer; do not ask for it twice.
+        const packages = readAssetPackages(asset, data);
+        if (packages.length) memoized(packageCache, assetKey(asset), () => packages);
+        return {
+            asset,
+            name: String(data?.name || ''),
+            pictures: pictureUrls(data?.thumbnailImageUrl, data?.imageUrl),
+        };
+    }
+
+    async function lookUpImage(asset) {
+        let metadata = null;
+        try {
+            metadata = await getFileMetadata(asset.id);
+        } catch (error) {
+            // VRChat keeps the details of its own files to itself but shows the
+            // pictures. Emojis and stickers have a single version.
+            if (![403, 404].includes(error?.status)) throw mapLookupError(error, asset);
+        }
+        let version = 1;
+        if (metadata) {
+            const type = String(metadata.extension || '').toLowerCase().replace(/^\./, '');
+            if (!asset.spec.looseExtension.test(type) && !/^image\//.test(metadata.mimeType || '')) {
+                throw new VrcwError('not_image', `Not a picture: ${type}`, { details: { asset } });
+            }
+            const versions = readFileVersions(metadata, asset.id).map(entry => entry.version);
+            if (!versions.length) throw mapLookupError({ status: 404 }, asset);
+            version = Math.max(...versions);
+        }
+        const url = `https://vrchat.com/api/1/file/${asset.id}/${version}/file`;
+        return {
+            asset: { ...asset, url },
+            name: '',
+            pictures: [`https://vrchat.com/api/1/image/${asset.id}/${version}/256`, url],
+            // Nothing else shows that the file exists and is a picture.
+            isUnconfirmed: !metadata,
+        };
+    }
+
+    // VRChat names no picture for some items; the account's own item has one.
+    async function findInventoryPicture(asset) {
+        const type = ITEM_TYPES[asset.kind];
+        if (!type) return [];
+        const items = await fetchInventoryItems({ type, archived: false });
+        const item = items.find(entry =>
+            inventoryItemAssets(entry).some(({ id }) => id === asset.id));
+        return pictureUrls(item?.metadata?.imageUrl, item?.imageUrl);
+    }
+
+    // ------------------------------------------------------------------
     // Downloads: Tampermonkey, native Manifest V3 extension, then fallback
     // ------------------------------------------------------------------
 
@@ -2259,6 +2479,8 @@
                 return { short: text.clientOnlyShort(asset?.spec.label || extension), full: text.clientOnly(noun) };
             case 'not_in_inventory':
                 return { short: text.notInInventoryShort, full: text.notInInventory };
+            case 'not_found': return { short: text.idNotFound, full: text.idNotFound };
+            case 'not_image': return { short: text.idNotImage, full: text.idNotImage };
             case 'rate_limit': return { short: text.rateShort, full: text.rate };
             case 'timeout': return { short: text.timeoutShort, full: text.timeout };
             case 'no_packages': return { short: text.noPackagesShort, full: text.noPackages(noun) };
@@ -2289,7 +2511,8 @@
 
     function logControlError(error) {
         const expected = [
-            'auth', 'forbidden', 'not_in_inventory', 'client_verification_required',
+            'auth', 'forbidden', 'not_in_inventory', 'not_found', 'not_image',
+            'client_verification_required',
             'rate_limit', 'no_packages', 'bundle_url_unavailable',
             'no_platform', 'wrong_file_type', 'download_not_enabled',
             'download_not_whitelisted', 'download_not_permitted',
@@ -2362,7 +2585,8 @@
         event.stopPropagation();
     }
 
-    function makeControls(asset, { compact = false, placement = 'flow' } = {}) {
+    // onStatus receives 'busy', then 'done' or 'error', for every download.
+    function makeControls(asset, { compact = false, placement = 'flow', onStatus = null } = {}) {
         const row = document.createElement('div');
         row.className = compact ? 'vrcw-row vrcw-compact' : 'vrcw-row';
         row.lang = text.languageTag;
@@ -2411,7 +2635,7 @@
         if (platforms.length > 1) row.append(makePlatformPicker());
         row.append(makeVersionPicker());
         refreshVersionTrigger();
-        if (placement === 'detail') {
+        if (placement === 'detail' || placement === 'panel') {
             void preloadVersions();
         } else {
             cardPreloaders.set(row, preloadVersions);
@@ -2454,9 +2678,10 @@
                     : failure ? UNKNOWN_VALUE : PENDING_VALUE;
                 setTriggerLabel(versionTrigger, [compact ? text.latestShort : text.latest, size], ' ');
             } else {
-                // Tiles are too narrow for the date; the tooltip has it.
+                // Tiles and the ID panel are too narrow for the date; the tooltip has it.
                 const values = versionValues(entry);
-                setTriggerLabel(versionTrigger, placement === 'overlay' ? values.slice(0, 2) : values);
+                const isNarrow = placement === 'overlay' || placement === 'panel';
+                setTriggerLabel(versionTrigger, isNarrow ? values.slice(0, 2) : values);
             }
             versionTrigger.title = description;
             versionTrigger.setAttribute(
@@ -2571,6 +2796,7 @@
                 const requestedPlatform = platform;
                 const requestedAsset = chosenAsset();
                 setBusy(true);
+                onStatus?.('busy');
 
                 try {
                     label.textContent = text.fetching;
@@ -2606,9 +2832,11 @@
                         button.title = warning;
                         button.setAttribute('aria-label', warning);
                     }
+                    onStatus?.('done', { ...result, version: entry.version, platform: requestedPlatform });
                 } catch (error) {
                     logControlError(error);
                     showError(error);
+                    onStatus?.('error', error);
                 }
             });
 
@@ -3335,6 +3563,221 @@
     }
 
     // ------------------------------------------------------------------
+    // Bottom right corner: news, finished downloads, and the ID field
+    // ------------------------------------------------------------------
+
+    const TOAST_MS = 6000;
+    let dock = null;
+    let idPanel = null;
+
+    function getDock() {
+        if (!dock) {
+            dock = document.createElement('div');
+            dock.className = 'vrcw-dock';
+            dock.lang = text.languageTag;
+            dock.dataset.scriptInstance = INSTANCE_ID;
+            // Typing here must not trigger the keyboard shortcuts of the page.
+            for (const type of ['keydown', 'keyup', 'keypress']) {
+                dock.addEventListener(type, stopPropagation);
+            }
+        }
+        if (!dock.isConnected) document.body.appendChild(dock);
+        return dock;
+    }
+
+    function showToast(title, detail) {
+        // A download can outlast this copy of the script.
+        if (disposed) return;
+        dock?.querySelector('.vrcw-toast')?.remove();
+        const toast = document.createElement('div');
+        toast.className = 'vrcw-toast';
+        toast.setAttribute('role', 'status');
+        for (const [className, content] of [['vrcw-toast-title', title], ['', detail]]) {
+            const line = document.createElement('div');
+            line.className = className;
+            line.textContent = content;
+            toast.append(line);
+        }
+        getDock().append(toast);
+        setTimeout(() => toast.remove(), TOAST_MS);
+    }
+
+    async function loadPicture(urls) {
+        for (const url of urls) {
+            const picture = document.createElement('img');
+            const isLoaded = await new Promise(resolve => {
+                picture.addEventListener('load', () => resolve(true));
+                picture.addEventListener('error', () => resolve(false));
+                picture.src = url;
+            });
+            if (isLoaded) return picture;
+        }
+        return null;
+    }
+
+    function updateIdPanel() {
+        const isWanted = ID_ROUTE_RE.test(location.pathname);
+        if (isWanted) idPanel ||= makeIdPanel();
+        if (idPanel) idPanel.hidden = !isWanted;
+        if (isWanted && !idPanel.isConnected) getDock().append(idPanel);
+    }
+
+    // Enter an ID, look at the picture, download, and start again.
+    function makeIdPanel() {
+        const panel = document.createElement('div');
+        panel.className = 'vrcw-id';
+        const message = document.createElement('div');
+        message.className = 'vrcw-id-msg';
+        message.setAttribute('role', 'status');
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'vrcw-id-input';
+        input.placeholder = text.idPlaceholder;
+        input.title = text.idLabel;
+        input.setAttribute('aria-label', text.idLabel);
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        input.setAttribute('autocapitalize', 'off');
+        input.inputMode = 'url';
+        panel.append(message, input);
+
+        let result = null;
+        // Rises with every new search, so that a late answer is ignored.
+        let search = 0;
+
+        function showMessage(content, isError = false) {
+            message.textContent = content;
+            message.classList.toggle('err', isError);
+        }
+
+        function clearResult() {
+            search++;
+            result?.remove();
+            result = null;
+            showMessage('');
+        }
+
+        function setBusy(isBusy) {
+            input.readOnly = isBusy;
+            const close = result?.querySelector('.vrcw-id-close');
+            if (close) close.disabled = isBusy;
+        }
+
+        function startAgain() {
+            // Leave the focus where it is if the user has moved on.
+            const { activeElement } = document;
+            const isHere = !activeElement || activeElement === document.body ||
+                panel.contains(activeElement);
+            clearResult();
+            input.value = '';
+            if (isHere) input.focus();
+        }
+
+        function showResult({ asset, name, pictures }) {
+            result = document.createElement('div');
+            result.className = 'vrcw-id-result';
+            const frame = document.createElement('div');
+            frame.className = 'vrcw-id-picture';
+            frame.title = name;
+            frame.textContent = text.loading;
+            const close = document.createElement('button');
+            close.type = 'button';
+            close.className = 'vrcw-id-close';
+            close.textContent = '×';
+            close.title = text.close;
+            close.setAttribute('aria-label', text.close);
+            close.addEventListener('click', startAgain);
+            result.append(frame, close, makeControls(asset, {
+                compact: true,
+                placement: 'panel',
+                onStatus(status, detail) {
+                    setBusy(status === 'busy');
+                    showMessage(status === 'error' ? humanError(detail).full : '', true);
+                    if (status !== 'done') return;
+                    const { state, version, platform } = detail;
+                    showToast(
+                        state === 'complete' ? text.downloadComplete : text.opened(version),
+                        [
+                            name || asset.id,
+                            platform === IMAGE_PLATFORM.id ? text.image : platformLabel(platform),
+                            `v${version}`,
+                        ].join(VALUE_SEPARATOR),
+                    );
+                    startAgain();
+                },
+            }));
+            panel.prepend(result);
+            void showPicture(frame, asset, name, pictures);
+        }
+
+        async function showPicture(frame, asset, name, pictures) {
+            let picture = await loadPicture(pictures);
+            if (!picture && frame.isConnected) {
+                try {
+                    picture = await loadPicture(await findInventoryPicture(asset));
+                } catch (error) {
+                    console.debug('[VRChat Assets] No picture in the inventory:', error);
+                }
+            }
+            if (picture) picture.alt = name;
+            frame.replaceChildren(picture || [name, text.noImage].filter(Boolean).join(VALUE_SEPARATOR));
+        }
+
+        async function submit() {
+            if (input.readOnly || !input.value) return;
+            clearResult();
+            const asset = assetFromId(input.value);
+            if (!asset) {
+                showMessage(text.idInvalid, true);
+                return;
+            }
+            const current = search;
+            showMessage(text.loading);
+            try {
+                const found = await lookUpAsset(asset);
+                if (found.isUnconfirmed && !await loadPicture(found.pictures)) {
+                    throw mapLookupError({ status: 404 }, asset);
+                }
+                if (current !== search) return;
+                showMessage('');
+                showResult(found);
+            } catch (error) {
+                logControlError(error);
+                if (current === search) showMessage(humanError(error).full, true);
+            }
+        }
+
+        // Runs after every change, but not while an input method (IME) is still
+        // composing: its text is only final afterwards.
+        function onInput(event) {
+            if (event.isComposing) return;
+            clearResult();
+            const { value, selectionStart } = input;
+            const clean = halfWidthOnly(value);
+            if (clean === value) return;
+            const caret = halfWidthOnly(value.slice(0, selectionStart)).length;
+            input.value = clean;
+            input.setSelectionRange(caret, caret);
+            // Spaces around a pasted ID are no mistake.
+            if (/[^\s\x21-\x7e]/.test(value)) showMessage(text.idHalfWidth, true);
+        }
+
+        input.addEventListener('input', onInput);
+        input.addEventListener('compositionend', () => onInput({}));
+        input.addEventListener('keydown', event => {
+            // Enter also confirms the text of an input method.
+            if (event.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                void submit();
+            } else if (event.key === 'Escape' && !input.readOnly) {
+                startAgain();
+            }
+        });
+        return panel;
+    }
+
+    // ------------------------------------------------------------------
     // News after an update, and the offer of a new version
     // ------------------------------------------------------------------
 
@@ -3344,12 +3787,10 @@
     let offeredVersion = null;
 
     function showPanel({ title, changes = [], note = '', actions }) {
-        document.querySelectorAll('.vrcw-news').forEach(panel => panel.remove());
+        dock?.querySelector('.vrcw-news')?.remove();
         const panel = document.createElement('div');
         panel.className = 'vrcw-news';
-        panel.lang = text.languageTag;
         panel.setAttribute('role', 'status');
-        panel.dataset.scriptInstance = INSTANCE_ID;
         const addText = (tag, className, content, parent = panel) => {
             const element = document.createElement(tag);
             if (className) element.className = className;
@@ -3373,7 +3814,7 @@
                 action?.();
             });
         }
-        document.body.appendChild(panel);
+        getDock().prepend(panel);
     }
 
     function announceUpdate(news) {
@@ -3461,6 +3902,7 @@
             addToCards(document);
             addToDetailPage();
             addToInventory();
+            updateIdPanel();
         } finally {
             observePage();
         }
@@ -3478,7 +3920,7 @@
     observer = new MutationObserver(mutations => {
         const relevant = mutations.some(mutation => {
             const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
-            return !target?.closest('.vrcw-row, .vrcw-ver-menu');
+            return !target?.closest('.vrcw-row, .vrcw-ver-menu, .vrcw-dock');
         });
         if (relevant) scheduleRefresh();
     });
@@ -3525,7 +3967,7 @@
         window.removeEventListener('hashchange', detectLocationChange);
         if (history.pushState === pushStateWrapper) history.pushState = originalPushState;
         if (history.replaceState === replaceStateWrapper) history.replaceState = originalReplaceState;
-        document.querySelectorAll('.vrcw-row, .vrcw-news').forEach(row => {
+        document.querySelectorAll('.vrcw-row, .vrcw-dock').forEach(row => {
             if (row.dataset.scriptInstance === INSTANCE_ID) row.remove();
         });
     }

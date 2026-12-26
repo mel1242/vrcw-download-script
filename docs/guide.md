@@ -8,6 +8,7 @@ A Manifest V3 browser extension for Chrome, Edge, Firefox, and Opera / Opera GX,
 - `.vrca` avatar packages, your own or other people's, when VRChat gives the signed-in account a download URL for them;
 - `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
 - the emojis, stickers, cosmetics (drones, portals, warp effects, and loading screens), and accessories in that inventory, including archived ones;
+- a field in the bottom right corner that [downloads an item by its ID](#download-by-id);
 - PC, Android, and iOS platform selection;
 - the size of the latest package on every control, and a version menu that lists the **version, size, and date** of every package exposed by VRChat, including older uploads kept in separate files;
 - a **🔓︎** mark in that menu on files confirmed to be unencrypted;
@@ -48,7 +49,7 @@ The script runs only on `vrchat.com`. It detects world and avatar pages or cards
 
 For worlds and avatars, VRChat decides whether the signed-in account receives a download URL. The script adds no check of its own.
 
-Before downloading anything from the inventory, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Items are not limited to those you uploaded, so make sure you have permission to use the file.
+Before downloading anything from an inventory card, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Items are not limited to those you uploaded, so make sure you have permission to use the file. An item that you [enter by its ID](#download-by-id) is not looked up in your inventory; as with worlds and avatars, VRChat decides.
 
 Sizes and dates come from VRChat's file metadata; a size is the size of the download, and a date is the local date on which that version was created. While the newest version is selected, the control shows its size, for example **Latest 76.3MB**; an older version is shown with its version number, size, and date. `—` means that VRChat does not expose the value to your account, as can happen for assets uploaded by someone else.
 
@@ -77,6 +78,27 @@ What can be downloaded depends on the kind of item:
 VRChat gives no file type for cosmetics, and none is documented for accessories. Unless VRChat reports one, these bundles are saved as `.assetbundle`. VRChat may refuse some of these files outside its own client; the control then says so.
 
 Emoji and sticker cards are drawn without a name or an image address, so a card is matched with the item ID that VRChat's own page code keeps for it. That ID is only used to find the item in the signed-in account's inventory.
+
+### Download by ID
+
+<img src="images/download-by-id.png" alt="The ID field with an image, the download, platform, and version controls, and the ID" width="360">
+
+The field in the bottom right corner is on every page of the VRChat website except the sign-in pages. VRChat's cookie notice covers it until you answer the notice.
+
+1. Enter or paste a complete ID and press **Enter**. The field accepts half-width characters only.
+2. The image of the item appears, with the download button and the platform and version menus below it.
+3. Select the download button. When the file is saved, a message says so and the field is empty again, ready for the next ID.
+
+| ID | Item | Image shown |
+| --- | --- | --- |
+| `prop_…` | Item (prop or companion) | The one VRChat gives for the item |
+| `aab_…` | Cosmetic, or the effect of an emoji | The one VRChat gives for the item |
+| `avp_…` | Accessory | The one VRChat gives for the item |
+| `file_…` | Emoji, sticker, or another image on VRChat. There is no platform menu, because an image is the same on every platform. | The image itself |
+
+If VRChat gives no image for an item, the image is taken from the same item in your inventory. If it is not there either, **No image** appears; the download works all the same. A `file_` ID of a world, an avatar, or an item package is refused.
+
+The item does not have to be in your inventory. VRChat decides whether your account receives the file, and its refusal is final. Being able to download an item grants no right to use it. **Escape** or **×** clears the field.
 
 ### Avatars
 
@@ -213,6 +235,8 @@ Controls and messages are named in English in this document.
 3. Choose a platform and, when available, a package version by its version, size, and date.
 4. Select the download button.
 
+To download an item whose ID you know, use the field in the bottom right corner instead: see [Download by ID](#download-by-id).
+
 The photo gallery and prints have no controls.
 
 ## Common messages
@@ -220,6 +244,7 @@ The photo gallery and prints have no controls.
 - **Log in first**: VRChat returned `401`; sign in and reload the page.
 - **Access denied**: the current session cannot access that resource.
 - **URL hidden**: a package exists for the selected platform, but VRChat did not expose its download URL.
+- **VRChat found nothing with this ID**: the ID does not exist, was deleted, or is not visible to your account.
 - **Not in inventory**: the item is no longer in the signed-in account's inventory.
 - **VRChat blocked VRCW / VRCA / VRCP / BUNDLE**: the server requires a verified client or rejected the request with `403`.
 - **Allow .vrcp**: Tampermonkey does not accept that extension and the script could not load the file itself; add the extension to **Whitelisted File Extensions**.
