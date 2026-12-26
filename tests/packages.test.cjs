@@ -25,7 +25,9 @@ test('every browser folder matches the shared sources', () => {
 test('the userscript stays in the root and is the extension content script', () => {
     const userscript = fs.readFileSync(path.join(root, 'vrcwDownloader.user.js'));
     for (const browser of Object.keys(BROWSERS)) {
-        assert.ok(buildFiles(browser).get('content.js').equals(userscript), browser);
+        // Except for the compiled search, which tests/search-module.test.cjs checks.
+        const [, encoded] = String(userscript).match(/const SEARCH_MODULE = '([^']+)'/);
+        assert.equal(String(buildFiles(browser).get('content.js')), String(userscript).replace(encoded, ''), browser);
     }
     // Tampermonkey needs these grants for the same features as the extensions.
     const header = userscript.toString().split('// ==/UserScript==')[0];

@@ -1,0 +1,5 @@
+# The same version builds the same bytes, which "npm run wasm -- --check" compares.
+[toolchain]
+channel = "1.97.0"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

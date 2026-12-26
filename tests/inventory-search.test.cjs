@@ -22,7 +22,6 @@ const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_
         KNOWN_TEMPLATES,
         makeAvatar: id => makeAsset(ASSET_TYPES.avatar, id),
         pictureColumns,
-        searchEntries,
         verifyDownloadPermission,
     };
     return;
@@ -54,6 +53,8 @@ function createHarness(routes = {}, storage = new Map()) {
     const waits = [];
     const context = {
         AbortSignal,
+        TextEncoder,
+        atob,
         Event: class Event {},
         URL,
         URLSearchParams,
@@ -102,7 +103,7 @@ const inventory = (...items) => query => {
     return { data: data.slice(offset, offset + Number(query.get('n'))), totalCount: data.length };
 };
 const names = (api, catalog, value, options) => Array.from(
-    api.searchEntries(catalog.entries.values(), value, options), ({ entry, rank }) => `${rank} ${entry.name}`);
+    catalog.search(value, options), ({ entry, rank }) => `${rank} ${entry.name}`);
 const titles = (...values) => names(...values).map(name => name.slice(2));
 
 test('ranks whole titles and IDs before parts of them', async () => {
@@ -126,7 +127,7 @@ test('ranks whole titles and IDs before parts of them', async () => {
     // Two characters are in almost every ID.
     assert.deepEqual(names(api, catalog, '22'), []);
     assert.deepEqual(names(api, catalog, 'camera'), []);
-    const [{ entry }] = api.searchEntries(catalog.entries.values(), 'buddy');
+    const [{ entry }] = catalog.search('buddy');
     assert.equal(entry.category, 'companion');
 });
 
@@ -155,7 +156,7 @@ test('searches tags, collections, and categories', async () => {
     // One letter is in almost every tag; author_tag_ is not a tag of its own.
     assert.deepEqual(search('b'), []);
     assert.deepEqual(search('author'), []);
-    const [{ entry }] = api.searchEntries(catalog.entries.values(), 'cozy');
+    const [{ entry }] = catalog.search('cozy');
     assert.deepEqual(Array.from(entry.tags), ['winter_2025', 'cabin', 'Premium Portals']);
 });
 
@@ -211,7 +212,7 @@ test('searches everything in the inventory except photos', async () => {
     assert.ok(changes > 1);
 
     const found = Object.fromEntries(Array.from(
-        api.searchEntries(catalog.entries.values(), 'test'), ({ entry }) => [entry.name, entry]));
+        catalog.search('test'), ({ entry }) => [entry.name, entry]));
     assert.deepEqual(Object.keys(found).sort(), [
         'Test crown', 'Test emoji', 'Test pen', 'Test prop', 'Test sticker', 'Test warp',
     ]);
@@ -229,6 +230,28 @@ test('searches everything in the inventory except photos', async () => {
     for (const { asset } of catalog.entries.values()) await api.verifyDownloadPermission(asset);
     await api.verifyDownloadPermission(found['Test emoji'].asset.effect);
     assert.equal(requests.length, length);
+});
+
+test('finds an item by an ID that arrives after the first search', async () => {
+    const id = `inv_${uuid(90)}`;
+    const archived = { data: [item(1, 'Test prop', 'prop', prop(1), { id })], totalCount: 1 };
+    let showArchived = null;
+    const list = inventory(item(1, 'Test prop', 'prop', prop(1)));
+    const { api } = createHarness({
+        '/inventory': query => (query.get('archived') === 'true'
+            ? new Promise(resolve => { showArchived = () => resolve(archived); }) : list(query)),
+        '/inventory/global': [],
+    });
+    const catalog = api.createCatalog();
+    const loading = catalog.loadLists();
+    // The compiled search starts in the meantime.
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(catalog.search('test').length, 1);
+    assert.equal(catalog.search(id).length, 0);
+    showArchived();
+    await loading;
+    assert.equal(catalog.entries.size, 1);
+    assert.equal(catalog.search(id).length, 1);
 });
 
 test('reads every page of a large inventory', async () => {
@@ -297,7 +320,7 @@ test('finds items that the account does not own', async () => {
     await again.loadTemplates(() => true);
     assert.deepEqual(names(next.api, again, 'goggles'), ['0 Goggles']);
     assert.deepEqual(templateRequests(next.requests), []);
-    const [{ entry }] = next.api.searchEntries(again.entries.values(), '#winter');
+    const [{ entry }] = again.search('#winter');
     assert.equal(entry.name, 'Snowball');
     assert.equal(entry.createdAt, Date.parse('2025-05-01T00:00:00Z'));
 

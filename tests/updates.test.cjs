@@ -37,9 +37,10 @@ function createHarness(globals = {}) {
     const saved = [];
     const context = {
         AbortSignal,
+        Blob,
         Event: class Event {},
         URL: Object.assign(class extends URL {}, {
-            createObjectURL: blob => `blob:${blob.name}`,
+            createObjectURL: blob => `blob:${blob.type}/${blob.size}`,
             revokeObjectURL() {},
         }),
         clearTimeout,
@@ -197,12 +198,12 @@ test('saves a file whose extension Tampermonkey does not allow', async () => {
         GM_download: refuseExtension,
         GM_xmlhttpRequest(options) {
             requests.push(options);
-            options.onprogress({ loaded: 5, total: 10 });
-            options.onload({ status: 200, response: { name: 'bundle' } });
+            options.onprogress({ loaded: 5e6, total: 10e6 });
+            options.onload({ status: 200, response: new Blob(['UnityFS'], { type: 'bundle' }) });
         },
     });
     assert.equal(result.state, 'complete');
-    assert.deepEqual(saved, [['blob:bundle', `${worldId}_PC_v7.vrcw`]]);
+    assert.deepEqual(saved, [['blob:bundle/7', `${worldId}_PC_v7.vrcw`]]);
     assert.deepEqual(progress, [50]);
     assert.match(requests[0].url, /^https:\/\/vrchat\.com\/api\/1\/file\//);
     assert.equal(requests[0].responseType, 'blob');

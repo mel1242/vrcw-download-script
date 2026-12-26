@@ -17,24 +17,41 @@
 | `src/update.html`, `src/update.js` | Page that updates an extension loaded from a folder. Store packages do not contain it. |
 | `src/i18n.js` | Language of the extension's own pages. |
 | `src/_locales/` | Translations of the popup, the update page, and the extension description. Website controls are translated in `vrcwDownloader.user.js`. |
+| `wasm/` | Core of the inventory search, in Rust. See [Rust module](#rust-module). |
 | `icons/chrome/`, `icons/edge/`, `icons/firefox/`, `icons/opera/` | Extension icon of each browser. |
 | `icons/tampermonkey.png` | Icon that Tampermonkey shows for the script. |
 | `icons/store/` | Images to upload in the extension stores. They are not part of the packages. |
 | `icons/repository/` | Picture at the top of the README, and `social-preview.jpg` (1280×640) for **Settings > General > Social preview** on GitHub. They are not part of the packages. |
 | `tools/build.cjs` | Generates the browser folders and packages, including the settings that differ between browsers. |
+| `tools/wasm.cjs` | Compiles `wasm/` and writes the result into the userscript. |
 | `docs/` | This documentation, its images, and the [install page](#install-page). |
 | `item.md` | Known IDs of VRChat items, cosmetics, and accessories, in Japanese. |
-| `tests/` | Permission, package-selection, version-history, inventory, item, avatar, marketplace, and world search, download-by-ID, localization, packaging, update, security, and public-surface tests. |
+| `HANDOFF.md` | State of the work, rules, and tools for continuing on another computer or with an AI assistant, in Japanese. |
+| `tests/` | Permission, package-selection, version-history, parallel-download, Rust-search, inventory, item, avatar, marketplace, and world search, download-by-ID, localization, packaging, update, security, and public-surface tests. |
 
 ## Development and testing
 
-Node.js 18 or newer is required. The project has no runtime dependencies or third-party packages to install.
+Node.js 18 or newer is required. The project has no runtime dependencies or third-party packages to install. Rust is only needed for changes in `wasm/`.
 
 | Command | Purpose |
 | --- | --- |
 | `npm run build` | Update the extension folders after a change to `src/`, `src-mv2/`, or `vrcwDownloader.user.js`. |
 | `npm run package` | Also write the [packages](#packages) to `dist/`. |
 | `npm run verify` | Check JavaScript syntax and that the browser folders are up to date, then run all tests with the built-in Node.js test runner. |
+
+### Rust module
+
+For each letter typed, the inventory search looks at every item. That part is written in Rust and compiled to WebAssembly.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run wasm` | Compile `wasm/` and write the result into `vrcwDownloader.user.js`. Run `npm run build` afterwards. |
+| `npm run wasm -- --check` | Compile, and fail if the userscript holds something else. |
+
+Install Rust with [rustup](https://rustup.rs); it fetches the version in `wasm/rust-toolchain.toml` by itself. The crate has no dependencies. On Linux (x64), the same source gives the same bytes in any folder.
+
+- The userscript has to be one file, so it holds the module as text (`SEARCH_MODULE`). The extensions get it as a file, `search.wasm`, because the [Chrome Web Store](https://developer.chrome.com/docs/webstore/program-policies/policies) treats encoded code as obfuscated.
+- Under Tampermonkey, the rules of the page can forbid WebAssembly. The search then uses `matchRank()` in the userscript. `tests/search-module.test.cjs` makes sure that both find the same.
 
 ### Publishing a new version
 
@@ -61,6 +78,11 @@ In the stores, the extension is called **PROPS&VRCW DL**; `STORE_NAME` in `tools
 The `.nex` file is signed with `secrets/opera.pem`. The first run creates that key. Keep a private copy and use it for every version: a package signed with another key is a different extension. Git ignores the file; never publish it.
 
 The Opera manifest does not contain `"world": "MAIN"`, because developers [report](https://forums.opera.com/topic/82899/unable-to-upload-manifest-v3-world-was-unexpected-in-add-ons-management-panel/) that the store refuses it. `src/background.js` registers `card-ids.js` instead.
+
+Reviewers have to be able to read the source of `search.wasm`:
+
+- **Firefox Add-ons** requires the [source code](https://extensionworkshop.com/documentation/publish/source-code-submission/) of compiled files. Answer **Yes** when the form asks for it, upload the ZIP of this repository (**Code > Download ZIP** at the commit of the version), and point to this page: `npm run wasm -- --check` compiles the module and compares it, `npm run package` writes the package.
+- **Chrome, Edge, and Opera**: mention in the notes for the reviewer that `search.wasm` is built from `wasm/` in this repository.
 
 ### Icons and store images
 

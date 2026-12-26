@@ -4,11 +4,14 @@ const DOWNLOAD_MESSAGE = 'VRCHAT_ASSET_DOWNLOAD';
 const STATUS_MESSAGE = 'VRCW_DOWNLOAD_STATUS';
 const API_MESSAGE = 'VRCHAT_API_GET';
 const HEADER_MESSAGE = 'VRCHAT_ASSET_HEADER';
+const PART_MESSAGE = 'VRCHAT_ASSET_PART';
+const MODULE_MESSAGE = 'VRCHAT_ASSET_SEARCH_MODULE';
 const UPDATE_MESSAGE = 'VRCHAT_ASSET_UPDATE_CHECK';
 const UPDATE_PAGE_MESSAGE = 'VRCHAT_ASSET_UPDATE_PAGE';
 const STORAGE_PREFIX = 'vrcwDownload:';
 const HEADER_BYTES = 16;
 const REQUEST_TIMEOUT_MS = 18000;
+const KEEP_ALIVE_MS = 10000;
 const FILE_PATH_RE = /^\/api\/1\/file\/file_[0-9a-zA-Z-]+\/\d+\/file(?:\/variant\/[a-z0-9_-]+)?\/?$/i;
 // VRChat keeps the bundles of cosmetics on a host of their own.
 const COSMETIC_HOST = 'assets.vrchat.com';
@@ -123,6 +126,46 @@ async function readHeader(url) {
         clearTimeout(timeout);
         controller.abort();
     }
+}
+
+// Where VRChat has redirected the first part of a file to; the others go there directly.
+const partSources = new Map();
+
+// Part of a file, for the parallel downloads that Firefox does not offer. Only Firefox
+// can hand over a Blob in a message.
+async function readPart(url, { from, to }) {
+    const isRange = [from, to].every(Number.isSafeInteger) && from >= 0 && from <= to;
+    if (!IS_FIREFOX || !isRange) return { ok: false, error: 'Invalid part' };
+    // Firefox stops this script, and with it the request, after 30 seconds without
+    // a call to the browser.
+    const keepAlive = setInterval(() => void chrome.runtime.getPlatformInfo(), KEEP_ALIVE_MS);
+    try {
+        const response = await fetch(from && partSources.get(url) || url, {
+            credentials: 'include',
+            // Requests for the same address would wait for each other in the cache.
+            cache: 'no-store',
+            headers: { Range: `bytes=${from}-${to}` },
+        });
+        const { ok, status, headers } = response;
+        if (!ok) return { ok, error: `HTTP ${status}`, status };
+        if (!from) partSources.set(url, response.url);
+        return {
+            ok,
+            status,
+            blob: await response.blob(),
+            total: Number(headers.get('content-range')?.split('/')[1]),
+            etag: headers.get('etag') || '',
+        };
+    } finally {
+        clearInterval(keepAlive);
+    }
+}
+
+// The search of the inventory, which is written in Rust (wasm/). Pages cannot read
+// the files of the extension, and messages in Chromium cannot hold binary data.
+async function readSearchModule() {
+    const response = await fetch(chrome.runtime.getURL('search.wasm'));
+    return { ok: true, bytes: [...new Uint8Array(await response.arrayBuffer())] };
 }
 
 function isSafeFilename(value) {
@@ -358,19 +401,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const readers = {
         [API_MESSAGE]: [isAllowedApiRequest, readApi],
         [HEADER_MESSAGE]: [isAllowedDownload, readHeader],
+        [PART_MESSAGE]: [isAllowedDownload, readPart],
     };
     const type = message?.type;
     const isReader = Object.hasOwn(readers, type || '');
-    const updater = new Map([[UPDATE_MESSAGE, answerUpdateCheck], [UPDATE_PAGE_MESSAGE, openUpdatePage]]).get(type);
-    if (!isReader && !updater && type !== DOWNLOAD_MESSAGE) return false;
+    const action = new Map([
+        [UPDATE_MESSAGE, answerUpdateCheck],
+        [UPDATE_PAGE_MESSAGE, openUpdatePage],
+        [MODULE_MESSAGE, readSearchModule],
+    ]).get(type);
+    if (!isReader && !action && type !== DOWNLOAD_MESSAGE) return false;
 
     const source = sender.url || sender.tab?.url || '';
     if (!isAllowedPage(source)) {
         sendResponse({ ok: false, error: { code: 'not_permitted', message: 'Invalid sender' } });
         return false;
     }
-    if (updater) {
-        updater().then(sendResponse, error => {
+    if (action) {
+        action().then(sendResponse, error => {
             sendResponse({ ok: false, error: String(error?.message || error) });
         });
         return true;
@@ -381,7 +429,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             sendResponse({ ok: false, error: { code: 'not_permitted', message: 'Invalid request' } });
             return false;
         }
-        read(message.url).then(sendResponse, error => {
+        read(message.url, message).then(sendResponse, error => {
             sendResponse({ ok: false, error: String(error?.message || error) });
         });
         return true;
