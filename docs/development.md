@@ -22,6 +22,7 @@
 | `icons/tampermonkey.png` | Icon that Tampermonkey shows for the script. |
 | `icons/store/` | Images to upload in the extension stores. They are not part of the packages. |
 | `icons/repository/` | Picture at the top of the README, and `social-preview.jpg` (1280×640) for **Settings > General > Social preview** on GitHub. They are not part of the packages. |
+| `store/` | The packages of the current version for the four extension stores, ready to upload. |
 | `tools/build.cjs` | Generates the browser folders and packages, including the settings that differ between browsers. |
 | `tools/wasm.cjs` | Compiles `wasm/` and writes the result into the userscript. |
 | `docs/` | This documentation, its images, and the [install page](#install-page). |
@@ -61,7 +62,7 @@ Users receive a change only when the version number is higher. For every change 
 2. Add an entry for that version at the top of `RELEASE_NOTES`, in every language. Users see this text after the update.
 3. Run `npm run build` and `npm run verify`. The tests fail if a step was missed.
 4. Merge into `main`. This publishes the version to everyone who uses the Tampermonkey version or an extension folder.
-5. For the browser stores, run `npm run package` and upload the files from `dist/`. Browsers install the version once the store has approved it.
+5. For the browser stores, run `npm run package`, replace the files in `store/` with the new ones from `dist/` (all but `…-mv2.zip`), and upload them. Browsers install the version once the store has approved it.
 
 ### Packages
 

@@ -56,7 +56,7 @@ v6.1.0の内容は次のとおりです。
 所有者が行うもの：
 
 1. 本物のVRChatで、4つの検索欄とダウンロードを試す
-2. ストア4つにパッケージを提出する（[手順](docs/development.md#packages)）。PAWへの送信と`search.wasm`の説明も必要です。
+2. ストア4つに`store/`のパッケージを提出する（[手順](docs/development.md#packages)）。PAWへの送信と`search.wasm`の説明も必要です。
 3. GitHubのプレリリースに`mv2.zip`を載せる
 4. GitHub Pagesを有効にする（Settings > Pages、`main`の`/docs`）
 5. Social previewの画像を登録する（`icons/repository/social-preview.jpg`）
@@ -142,7 +142,7 @@ npm run verify
 | `npm run verify` | 構文の確認と全テスト |
 | `npm run wasm` | Rustをコンパイルしてスクリプトに書き込む |
 | `npm run wasm -- --check` | スクリプト内のWasmが`wasm/`と一致するか確かめる |
-| `npm run package` | ストア用のパッケージを`dist/`に作る |
+| `npm run package` | パッケージを`dist/`に作る。ストア用の4つは`store/`にも置く |
 
 ### ダウンロードを速くするブラウザーの設定
 
