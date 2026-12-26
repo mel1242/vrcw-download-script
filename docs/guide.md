@@ -9,6 +9,7 @@ A Manifest V3 browser extension for Chrome, Edge, Firefox, and Opera / Opera GX,
 - `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
 - the emojis, stickers, cosmetics (drones, portals, warp effects, and loading screens), and accessories in that inventory, including archived ones;
 - a field in the bottom right corner that [downloads an item by its ID](#download-by-id);
+- a **Redeem** link in the menu on the left, below **Help Desk**, that opens VRChat's page for [redeeming codes](https://vrchat.com/home/redeem);
 - PC, Android, and iOS platform selection;
 - the size of the latest package on every control, and a version menu that lists the **version, size, and date** of every package exposed by VRChat, including older uploads kept in separate files;
 - a **🔓︎** mark in that menu on files confirmed to be unencrypted;
