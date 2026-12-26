@@ -8,6 +8,9 @@ A Manifest V3 browser extension for Chrome, Edge, Firefox, and Opera / Opera GX,
 - `.vrca` avatar packages, your own or other people's, when VRChat gives the signed-in account a download URL for them;
 - `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
 - the emojis, stickers, cosmetics (drones, portals, warp effects, and loading screens), and accessories in that inventory, including archived ones;
+- search boxes for [items](#search-the-inventory) on the inventory pages, [public avatars](#search-public-avatars) on the Avatars page, [avatars for sale](#search-the-marketplace) on the Marketplace pages, and [private worlds](#search-private-worlds) on the Discover Worlds page;
+- a field in the bottom right corner that [downloads an item by its ID](#download-by-id);
+- a **Redeem** link in the menu on the left, below **Help Desk**, that opens VRChat's page for [redeeming codes](https://vrchat.com/home/redeem);
 - PC, Android, and iOS platform selection;
 - the size of the latest package on every control, and a version menu that lists the **version, size, and date** of every package exposed by VRChat, including older uploads kept in separate files;
 - a **🔓︎** mark in that menu on files confirmed to be unencrypted;
@@ -40,7 +43,7 @@ These screenshots show the v5.4.0 extension running on VRChat's website code wit
 
 | Version menu | Inventory card |
 | --- | --- |
-| <img src="images/version-menu.png" alt="Version menu listing version, size, date, and a mark on unencrypted files" width="370"> | <img src="images/inventory-controls.png" alt="VRCP download, platform, and version controls below an inventory card" width="251"> |
+| <img src="images/version-menu.png" alt="Version menu listing version, size, date, and a mark on unencrypted files" width="370"> | <img src="images/inventory-controls.png" alt="Inventory card with the ID above the image and the VRCP download, platform, and version controls below it" width="215"> |
 
 ## How it works
 
@@ -48,7 +51,7 @@ The script runs only on `vrchat.com`. It detects world and avatar pages or cards
 
 For worlds and avatars, VRChat decides whether the signed-in account receives a download URL. The script adds no check of its own.
 
-Before downloading anything from the inventory, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Items are not limited to those you uploaded, so make sure you have permission to use the file.
+Before downloading anything from an inventory card, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Items are not limited to those you uploaded, so make sure you have permission to use the file. An item that you [enter by its ID](#download-by-id) or find with the [search box](#search-the-inventory) does not have to be in your inventory; as with worlds and avatars, VRChat decides.
 
 Sizes and dates come from VRChat's file metadata; a size is the size of the download, and a date is the local date on which that version was created. While the newest version is selected, the control shows its size, for example **Latest 76.3MB**; an older version is shown with its version number, size, and date. `—` means that VRChat does not expose the value to your account, as can happen for assets uploaded by someone else.
 
@@ -76,11 +79,113 @@ What can be downloaded depends on the kind of item:
 
 VRChat gives no file type for cosmetics, and none is documented for accessories. Unless VRChat reports one, these bundles are saved as `.assetbundle`. VRChat may refuse some of these files outside its own client; the control then says so.
 
+The ID of the download (`prop_…`, `file_…`, `aab_…`, or `avp_…`) is shown above the image of each item. One click selects all of it, so that you can copy it. The title at the bottom of the image is VRChat's own. Emojis and stickers have none there, so the title from your inventory is shown below their image. The Photo Gallery is left as it is.
+
 Emoji and sticker cards are drawn without a name or an image address, so a card is matched with the item ID that VRChat's own page code keeps for it. That ID is only used to find the item in the signed-in account's inventory.
+
+### Search the inventory
+
+<img src="images/inventory-search.png" alt="Search box above the inventory with menus for the category and the order, and four hits, each with an image, title, category, ID, tags, and the download, platform, and version controls" width="640">
+
+The search box is above the title of every inventory page. Hits appear while you type:
+
+- A search matches any part of a title. From three characters on, it also matches any part of an ID. Hits whose whole title or ID matches come first and are marked **Exact match**. Upper case, full-width letters, and extra spaces make no difference.
+- A search also matches the tags of an item: the tags and collections that VRChat gives it, **VRC+** for items of subscribers, and its category, such as *portal*. Start with **#** to leave out the IDs, for example `#winter`.
+- The menus to the left limit the hits to a category and sort them by match, date, or title. They also work without a search text, for example to list all portals. The date is the one on which the item was created, not the one on which you received it.
+- Each hit shows its image, title, category, tags, and ID, with an icon that copies the ID, followed by the download button and the platform and version menus.
+- Items (props and companions), cosmetics, accessories, emojis, and stickers are searched, including archived ones. The Photo Gallery is not.
+- **↓** and **↑** move between the box and the download buttons of the hits. **Escape** or a click elsewhere closes the list.
+
+Items that you do not own are found as well, as far as VRChat lists them:
+
+| Not in your inventory | Found by |
+| --- | --- |
+| Drones, portals, warp effects, and loading screens | Title, ID, or tag, from VRChat's lists of published cosmetics. VRChat may not offer such a list for every kind. |
+| Items that VRChat has handed out in its drops, and the contents of their bundles | Title, ID, or tag. VRChat only lists the IDs of these items, so their details are loaded one per second while you search. The browser keeps them for 30 days. |
+| Anything else, for example an item that is only sold in the store | Its complete ID (`prop_…`, `file_…`, `aab_…`, `avp_…`, or the template ID `invt_…`) |
+
+Items of drops that have not started yet are left out. VRChat decides whether your account receives a file, and its refusal is final. Being able to download an item grants no right to use it.
+
+### Download by ID
+
+<img src="images/download-by-id.png" alt="The ID field with an ID, an image, its title, and the download, platform, and version controls" width="360">
+
+The field in the bottom right corner is on every page of the VRChat website except the sign-in pages. VRChat's cookie notice covers it until you answer the notice.
+
+- While the site's friends list is open, the field is hidden and does not react. It comes back when you close the list. A running download continues, and its message waits until the list is closed.
+- On narrow screens such as phones (up to 768 pixels wide), the field is folded away at the right edge. The **ID** button opens it, and the arrow folds it away again.
+
+1. Enter or paste a complete ID and press **Enter**. The field accepts half-width characters only.
+2. The image of the item appears, with the ID above it and the title below it, followed by the download button and the platform and version menus.
+3. Select the download button. When the file is saved, a message says so and the field is empty again, ready for the next ID.
+
+| ID | Item | Image shown |
+| --- | --- | --- |
+| `prop_…` | Item (prop or companion) | The one VRChat gives for the item |
+| `aab_…` | Cosmetic, or the effect of an emoji | The one VRChat gives for the item |
+| `avp_…` | Accessory | The one VRChat gives for the item |
+| `file_…` | Emoji, sticker, or another image on VRChat. There is no platform menu, because an image is the same on every platform. | The image itself |
+
+If VRChat gives no image for an item, the image is taken from the same item in your inventory. If it is not there either, **No image** appears; the download works all the same. VRChat gives no title for a `file_` ID, so an image has one only if it belongs to an emoji or a sticker in your inventory. A `file_` ID of a world, an avatar, or an item package is refused.
+
+The item does not have to be in your inventory. VRChat decides whether your account receives the file, and its refusal is final. Being able to download an item grants no right to use it. **Escape** or **×** clears the field.
 
 ### Avatars
 
-The controls work on every avatar page and card, not only on your own avatars. The script asks VRChat for the avatar's packages and downloads them only if the answer contains a download URL. If VRChat lists a package without a URL, the control reports that the URL is hidden; the script does not try to obtain it in another way. VRChat does not document when it gives out the URLs of other people's avatars, public or private. Being able to download an avatar grants no right to use it, so make sure you have the creator's permission.
+The controls work on every avatar page and card, not only on your own avatars. The script asks VRChat for the avatar's packages and downloads them only if the answer contains a download URL. If VRChat lists a package without a URL, the control reports that the URL is hidden; the script does not try to obtain it in another way. VRChat does not document when it gives out the URLs of other people's avatars, public or private. An avatar that is sold in the Avatar Marketplace can be downloaded only by an account that has bought it, or by its seller; for everyone else, the control says **Not purchased**. Being able to download an avatar grants no right to use it, so make sure you have the creator's permission.
+
+### Search public avatars
+
+<img src="images/avatar-search.png" alt="Search box for public avatars with a menu for the order, and four hits, each with an image, name, author, URL, tags, and the download, platform, and version controls" width="640">
+
+The search box is above **Current Avatar** on the [Avatars page](https://vrchat.com/home/avatars). It works like the [search box of the inventory](#search-the-inventory), with these differences:
+
+- It matches the name, the author, and the tags. Start with **#** to search the tags and authors only.
+- Each hit shows its image, name, author, URL, and tags. The icon next to the URL copies it, and the URL itself opens the avatar in a new tab. The download button and the platform and version menus follow.
+- VRChat is asked for each search. So the hits appear a moment after you stop typing, ten at a time.
+
+| Avatar | Found by |
+| --- | --- |
+| Avatars that VRChat's own search lists as free, featured avatars, your favorites, and your own public avatars | Name, author, or tag. VRChat also finds some of them by other text, such as the description. |
+| The public avatars of one author | The ID (`usr_…`) or the profile URL of the author |
+| Public avatars in the community database PAW, if you switch it on | Name, author, or other text |
+| Any other public avatar | Its URL (`https://vrchat.com/home/avatar/avtr_…`) or its complete ID (`avtr_…`) |
+
+VRChat does not offer a search of all public avatars and does not document which ones its search lists. The switch at the end of the list therefore adds [PAW](https://paw.amelia.fun/), a database of public avatars that a player runs. It is off until you switch it on, because every text that you search for is then also sent to `paw-api.amelia.fun`. No cookies and nothing about your VRChat account are sent, but like every server, PAW sees your IP address. PAW has no connection to this project or to VRChat and can be out of date or unavailable. Its hits go through the same checks as all others. The Firefox extension does not offer the switch, because Mozilla requires a separate consent dialog for such requests; Tampermonkey in Firefox does.
+
+Before an avatar is shown, the script reads its current data from VRChat. It leaves out:
+
+- avatars that VRChat reports as deleted or does not find, whether the author, VRChat, or a copyright (DMCA) notice was the reason;
+- avatars that are not public, including those that were public before;
+- avatars with incomplete data: no name, no image, an unfinished upload, no package for PC, Android, or iOS, or a file that VRChat no longer has.
+
+An avatar whose package exists but whose URL VRChat withholds is shown, and its download button reports that the URL is hidden. See [Avatars](#avatars).
+
+### Search the marketplace
+
+<img src="images/marketplace-search.png" alt="Search box for avatars for sale with menus for the category, for purchased avatars and samples, and for the order, and three hits, each with an image, name, author, ID, tags, and the download, platform, and version controls" width="640">
+
+The search box is above the title of the [Marketplace pages](https://vrchat.com/home/marketplace). It works like the [search for public avatars](#search-public-avatars), with these differences:
+
+- It covers the avatars that are for sale in VRChat's Avatar Marketplace. Each hit shows the ID of the avatar with a copy icon.
+- The first menu limits the hits to one of VRChat's avatar styles, such as *Anime* or *Furry*.
+- The second menu shows either the avatars that you have bought (**Purchased**) or those that you have not (**Samples**), which you can try on in VRChat before buying.
+- The third menu sorts by match, listing date, or name. The menus also work without a search text.
+
+Only avatars that you have bought, or that you sell yourself, can be downloaded, and only if VRChat gives your account a URL. For all others, the download button says **Not purchased**.
+
+### Search private worlds
+
+<img src="images/world-search.png" alt="Search box for private worlds with a menu for the order, and three hits, each with an image, name, author, URL, tags, and the download, platform, and version controls" width="640">
+
+The search box is above **Discover Worlds** on the [Worlds page](https://vrchat.com/home/worlds). It matches the name, the author, and the tags, and each hit shows the URL of the world with a copy icon.
+
+| World | Found by |
+| --- | --- |
+| Your own private worlds, and private worlds among your favorites and recently visited worlds | Name, author, or tag |
+| Any other world that your account may see, private or public | Its URL (`https://vrchat.com/home/world/wrld_…`) or its complete ID (`wrld_…`) |
+
+VRChat lists the private worlds of other people nowhere, and no database of them is used. Worlds that were deleted, that your account may not see, or that have incomplete data are left out.
 
 ### Content blockers
 
@@ -213,6 +318,8 @@ Controls and messages are named in English in this document.
 3. Choose a platform and, when available, a package version by its version, size, and date.
 4. Select the download button.
 
+To download an item whose ID you know, use the field in the bottom right corner instead: see [Download by ID](#download-by-id).
+
 The photo gallery and prints have no controls.
 
 ## Common messages
@@ -220,6 +327,8 @@ The photo gallery and prints have no controls.
 - **Log in first**: VRChat returned `401`; sign in and reload the page.
 - **Access denied**: the current session cannot access that resource.
 - **URL hidden**: a package exists for the selected platform, but VRChat did not expose its download URL.
+- **VRChat found nothing with this ID**: the ID does not exist, was deleted, or is not visible to your account.
+- **Not purchased**: the avatar is for sale in the Avatar Marketplace, and the signed-in account has not bought it.
 - **Not in inventory**: the item is no longer in the signed-in account's inventory.
 - **VRChat blocked VRCW / VRCA / VRCP / BUNDLE**: the server requires a verified client or rejected the request with `403`.
 - **Allow .vrcp**: Tampermonkey does not accept that extension and the script could not load the file itself; add the extension to **Whitelisted File Extensions**.
@@ -229,6 +338,8 @@ The photo gallery and prints have no controls.
 ## Privacy and permissions
 
 The extension does not request or store passwords, authentication tokens, two-factor authentication codes, or cookie values. It uses the active browser session without exporting it. It also contains no analytics, telemetry, native host, or cache conversion component, and runs only code from its own files. To find new versions, it reads files of this repository from `raw.githubusercontent.com` and, during an update, `api.github.com`; these requests contain no information about you or your VRChat session.
+
+What you type into the search boxes for avatars and worlds is sent to VRChat, like a search on its website. The search of the inventory runs in your browser. Only if you switch on the [community database](#search-public-avatars), the text that you search for in public avatars is also sent to `paw-api.amelia.fun`, without cookies or information about your VRChat account. The switch is off by default, is remembered in your browser, and can be switched off at any time.
 
 | Permission | Purpose |
 | --- | --- |

@@ -80,7 +80,7 @@ function createHarness(routes, globals = {}) {
     const requests = [];
     const gmDownloads = [];
     const context = {
-        AbortController,
+        AbortSignal,
         Event: class Event {},
         URL,
         URLSearchParams,
@@ -481,6 +481,6 @@ test('saves pictures without the extra permission that Tampermonkey asks for', a
         assert.equal(requests[0].url, asset.url);
         return error;
     };
-    assert.equal((await attempt(({ onload }) => onload({ status: 403 }))).details.status, 403);
+    assert.equal((await attempt(({ onload }) => onload({ status: 403 }))).status, 403);
     assert.equal((await attempt(({ onerror }) => onerror({ error: 'offline' }))).code, 'download_failed');
 });

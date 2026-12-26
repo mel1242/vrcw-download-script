@@ -31,7 +31,7 @@ const localeFolders = ['en', 'ja', 'zh_CN', 'ru'];
 
 function load(languages, overrides = {}) {
     const context = {
-        AbortController,
+        AbortSignal,
         Event: class Event {},
         URL,
         clearTimeout,

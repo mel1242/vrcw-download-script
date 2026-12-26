@@ -65,7 +65,7 @@ function createHarness(routes, globals = {}) {
         return routes[request] ?? 404;
     };
     const context = {
-        AbortController,
+        AbortSignal,
         Event: class Event {},
         URL,
         clearTimeout,
@@ -229,7 +229,7 @@ test('asks Tampermonkey for a few bytes and stops a server that sends more', asy
 });
 
 test('pauses background requests when a header check hits the rate limit', async () => {
-    const { globals } = extensionGlobals(() => ({ ok: false, error: 'HTTP 429' }));
+    const { globals } = extensionGlobals(() => ({ ok: false, error: 'HTTP 429', status: 429 }));
     const extension = createHarness({}, globals);
     assert.equal(await extension.api.isUnencrypted({ url: bundleUrl(currentFile, 1) }), null);
     assert.equal(extension.api.isPaused(), true);

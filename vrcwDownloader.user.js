@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      5.7.1
+// @version      6.0.0
 // @description  Adds VRCW world, VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、VRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
@@ -28,17 +28,20 @@
 // @connect      api.vrchat.cloud
 // @connect      vrchat.cloud
 // @connect      raw.githubusercontent.com
+// @connect      paw-api.amelia.fun
 // ==/UserScript==
 
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '5.7.1';
-    const INSTANCE_ID = globalThis.crypto?.randomUUID?.() ||
+    const SCRIPT_VERSION = '6.0.0';
+    const makeUniqueId = () => globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const INSTANCE_ID = makeUniqueId();
     const STYLE_ID = 'vrcw-downloader-style';
     const DISPOSE_EVENT = 'vrcw-downloader:dispose';
     const UUID_PATTERN = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+    const USER_ID_RE = new RegExp(`usr_${UUID_PATTERN}`);
     const ASSET_TYPES = Object.freeze({
         world: Object.freeze({
             kind: 'world',
@@ -50,7 +53,6 @@
             cardSelector: '[aria-label="World Card"], [data-testid*="world-card" i]',
             infoSelector: '[aria-label="World Info"], [data-testid*="world-info" i]',
             cardAriaLabel: 'World Card',
-            source: 'world',
         }),
         avatar: Object.freeze({
             kind: 'avatar',
@@ -62,7 +64,6 @@
             cardSelector: '[aria-label="Avatar Card"], [data-testid*="avatar-card" i]',
             infoSelector: '[aria-label="Avatar Info"], [data-testid*="avatar-info" i]',
             cardAriaLabel: 'Avatar Card',
-            source: 'avatar',
         }),
         // Inventory items have no page or link of their own: cards are matched
         // against the signed-in account's inventory (see fetchInventoryItems).
@@ -72,7 +73,6 @@
             apiCollection: 'props',
             extension: 'vrcp',
             mimeType: 'application/x-prop',
-            source: 'prop',
             requiresInventory: true,
         }),
         // VRChat names no file type for the next two, so a type that it reports
@@ -84,7 +84,6 @@
             extension: 'assetbundle',
             looseExtension: /^vrc[a-z0-9]{1,3}$/,
             label: 'BUNDLE',
-            source: 'accessory',
             requiresInventory: true,
         }),
         // Drones, portals, warp effects, loading screens, and emoji effects.
@@ -95,7 +94,6 @@
             extension: 'assetbundle',
             looseExtension: /^vrc[a-z0-9]{1,3}$/,
             label: 'BUNDLE',
-            source: 'cosmetic',
             requiresInventory: true,
         }),
         // The picture of an emoji or a sticker: one file for every platform.
@@ -104,13 +102,15 @@
             idPattern: new RegExp(`(file_${UUID_PATTERN})`),
             extension: 'png',
             looseExtension: /^(?:png|jpe?g|gif|webp)$/,
-            source: 'image',
             requiresInventory: true,
         }),
     });
     const ASSET_SPECS = Object.freeze(Object.values(ASSET_TYPES));
+    // The item types that can be downloaded by entering an ID.
+    const ID_SPECS = Object.freeze(ASSET_SPECS.filter(spec => spec.requiresInventory));
     const LINKED_SPECS = Object.freeze(ASSET_SPECS.filter(spec => spec.linkSelector));
-    const ASSET_LINK = LINKED_SPECS.map(spec => spec.linkSelector).join(', ');
+    // The links in the search box belong to this script.
+    const ASSET_LINK = LINKED_SPECS.map(spec => `${spec.linkSelector}:not(.vrcw-search a)`).join(', ');
     // The item types on each inventory page.
     const INVENTORY_TYPES = Object.freeze({
         items: 'prop',
@@ -123,18 +123,29 @@
         `^/home/inventory/(${Object.keys(INVENTORY_TYPES).join('|')})(?:/([a-z-]+))?/?$`, 'i');
     const INVENTORY_ITEM_ID_RE = new RegExp(`^invt?_${UUID_PATTERN}$`);
     const IDENTIFY_EVENT = 'vrcw-downloader:identify';
-    const INVENTORY_PAGE_SIZE = 100;
+    // The most that VRChat sends at once in most of its lists.
+    const LIST_SIZE = 100;
     const INVENTORY_MAX_PAGES = 10;
     const INVENTORY_RETRY_MS = 60 * 1000;
+    // The pages with a search box.
+    const SEARCH_PATHS = Object.freeze({
+        inventory: /^\/home\/inventory(?:\/|$)/,
+        avatars: /^\/home\/avatars\/?$/,
+        marketplace: /^\/home\/marketplace(?:\/|$)/,
+        worlds: /^\/home\/worlds\/?$/,
+    });
     const VALUE_SEPARATOR = ' · ';
     // Shows a single world, to launch it or to join an instance from a link.
     const LAUNCH_ROUTE_RE = /^\/home\/launch(?:\/|$)/;
+    // The ID field is on every page of the site except the sign-in pages.
+    const ID_ROUTE_RE = /^\/home(?:\/(?!login|register|(?:email)?twofactorauth)|$)/;
     const FILE_PATH_RE = /^\/api\/1\/file\/(file_[0-9a-zA-Z-]+)\/(\d+)\/file(?:\/variant\/([a-z0-9_-]+))?\/?$/i;
     // Bundles of cosmetics are on a host of their own, without file versions.
     const COSMETIC_HOST = 'assets.vrchat.com';
     const COSMETIC_PATH_RE = /^\/adminfiles\/(adfl_[^/]+)$/;
     // /image/…/256 is a reduced copy of the original /file/….
     const IMAGE_PATH_RE = /^\/api\/1\/(?:file|image)\/(file_[0-9a-zA-Z-]+)\/(\d+)\/(?:file|\d+)\/?$/;
+    const API_URL = 'https://vrchat.com/api/1/';
     const API_TIMEOUT_MS = 18000;
     const CACHE_TTL_MS = 5 * 60 * 1000;
     const CACHE_LIMIT = 120;
@@ -151,6 +162,7 @@
         { id: 'android', label: 'Android' },
         { id: 'ios', label: 'iOS' },
     ];
+    const PLATFORM_IDS = PLATFORMS.map(platform => platform.id);
     // Pictures are the same on every platform.
     const IMAGE_PLATFORM = { id: 'image', label: 'Image' };
 
@@ -168,7 +180,6 @@
             fetching: 'Fetching…',
             downloading: percent => percent == null ? 'Downloading…' : `Downloading… ${percent}%`,
             downloaded: version => `Downloaded v${version} ✓`,
-            started: version => `Download started v${version} ✓`,
             opened: version => `Download opened v${version} ✓`,
             loginShort: 'Log in first',
             login: 'Log in to vrchat.com and reload the page.',
@@ -178,6 +189,8 @@
             clientOnly: noun => `VRChat requires a verified client to download ${noun} bundles. The extension cannot bypass a server-side 403 response.`,
             notInInventoryShort: 'Not in inventory',
             notInInventory: 'This item is not in the signed-in account\'s inventory. Reload the page and retry.',
+            notPurchasedShort: 'Not purchased',
+            notPurchased: 'This avatar is sold in the Avatar Marketplace, and your account has not bought it. Only its buyers and its seller can download it.',
             rateShort: 'Wait and retry',
             rate: 'VRChat temporarily rate-limited requests. Wait a moment and retry.',
             timeoutShort: 'Timed out',
@@ -223,6 +236,75 @@
             platformPicker: 'Choose platform',
             versionPicker: 'Choose version',
             menuErrorRetry: 'Click to retry',
+            idLabel: 'Download by ID',
+            idPlaceholder: 'Enter ID: prop_ file_ aab_ avp_',
+            idHalfWidth: 'Only half-width letters, digits, and symbols can be entered.',
+            idInvalid: 'Enter a complete ID that starts with prop_, file_, aab_, or avp_.',
+            idNotFound: 'VRChat found nothing with this ID.',
+            idNotImage: 'This file is not an image. Only images can be downloaded with a file_ ID.',
+            noImage: 'No image',
+            downloadComplete: 'Download complete ✓',
+            inventorySearch: {
+                label: 'Search the inventory',
+                placeholder: 'Search title, ID, or tag',
+                none: 'No item has this title, ID, or tag. The Photo Gallery is not searched.',
+                failed: 'VRChat did not send the list of your inventory. Try again in a minute.',
+            },
+            avatarSearch: {
+                label: 'Search public avatars',
+                placeholder: 'Public avatars: name, author, URL',
+                none: 'No public avatar found. The search covers the avatars that VRChat lists as free or featured, your favorites, and your own public avatars. Any other public avatar can be found by its URL or its avtr_ ID.',
+                failed: 'VRChat did not answer the search for avatars. Try again in a minute.',
+                unavailable: 'This avatar is not shown: it was deleted, is not public, or its data is incomplete.',
+            },
+            marketplaceSearch: {
+                label: 'Search the Avatar Marketplace',
+                placeholder: 'Avatars for sale: name, seller, ID',
+                none: 'No avatar for sale found. Try another category or a shorter text.',
+                failed: 'VRChat did not answer the search in the marketplace. Try again in a minute.',
+                unavailable: 'This avatar is not shown: it was deleted, your account cannot see it, or its data is incomplete.',
+            },
+            worldSearch: {
+                label: 'Search private worlds',
+                placeholder: 'Private worlds: name, author, URL',
+                none: 'No private world found. The search covers your own private worlds and those among your favorites and recently visited worlds. VRChat does not list the private worlds of other people, but it shows them to those who enter their URL or wrld_ ID.',
+                failed: 'VRChat did not answer the search for worlds. Try again in a minute.',
+                unavailable: 'This world is not shown: it was deleted, your account cannot see it, or its data is incomplete.',
+            },
+            communitySearch: 'Also search PAW, a database kept by the community (sends the search text to paw-api.amelia.fun)',
+            communityFailed: 'PAW, the community database, did not answer.',
+            searchCount: count => `Found: ${count}`,
+            searchElsewhere: count => `Nothing in this category. Found in other categories: ${count}`,
+            searchProgress: (done, total) => `Loading items that you do not own… ${done}/${total}`,
+            searchMore: count => `Show ${count} more`,
+            searchShown: count => `Shown: ${count}`,
+            searchNext: 'Show more',
+            author: name => `by ${name}`,
+            exactMatch: 'Exact match',
+            copyId: 'Copy ID',
+            copyUrl: 'Copy URL',
+            copied: 'Copied ✓',
+            categories: {
+                item: 'Item', companion: 'Companion', prop: 'Prop', accessory: 'Accessory',
+                droneskin: 'Drone', portalskin: 'Portal', warpeffect: 'Warp effect',
+                loadingscreen: 'Loading screen', cosmetic: 'Cosmetic',
+                emoji: 'Emoji', sticker: 'Sticker', image: 'Image',
+            },
+            categoryLabel: 'Category',
+            allCategories: { all: 'All types', item: 'All items', cosmetic: 'All cosmetics' },
+            styles: {
+                animal: 'Animal', anime: 'Anime', cartoon: 'Cartoon', fantasy: 'Fantasy',
+                fashion: 'Fashion', furry: 'Furry', human: 'Human', objects: 'Objects',
+                popculture: 'Pop Culture', realistic: 'Realistic', scifi: 'Sci-Fi',
+            },
+            ownerLabel: 'Purchased avatars, or samples: avatars that you have not bought',
+            owners: { '': 'All', owned: 'Purchased', sample: 'Samples' },
+            orderLabel: 'Sort',
+            orders: {
+                match: 'Best match', newest: 'Newest', oldest: 'Oldest',
+                ascending: 'Title A→Z', descending: 'Title Z→A',
+            },
+            tags: 'Tags',
         },
         ja: {
             languageTag: 'ja',
@@ -235,7 +317,6 @@
             fetching: '取得中…',
             downloading: percent => percent == null ? 'ダウンロード中…' : `ダウンロード中… ${percent}%`,
             downloaded: version => `v${version} ダウンロード完了 ✓`,
-            started: version => `v${version} ダウンロード開始 ✓`,
             opened: version => `v${version} ダウンロードを開きました ✓`,
             loginShort: 'ログインが必要',
             login: 'vrchat.comにログインして、ページを再読み込みしてください。',
@@ -245,6 +326,8 @@
             clientOnly: noun => `${noun}のバンドルをダウンロードするには、VRChatの認証済みクライアントが必要です。サーバーの403応答を、この拡張機能で回避することはできません。`,
             notInInventoryShort: 'インベントリにありません',
             notInInventory: 'このアイテムは、ログイン中のアカウントのインベントリにありません。ページを再読み込みして、もう一度お試しください。',
+            notPurchasedShort: '未購入',
+            notPurchased: 'このアバターはAvatar Marketplaceの販売品で、ログイン中のアカウントでは購入していません。ダウンロードできるのは購入者と販売者だけです。',
             rateShort: '少し待って再試行',
             rate: 'VRChatがリクエストを一時的に制限しています。少し待ってから、もう一度お試しください。',
             timeoutShort: 'タイムアウト',
@@ -290,6 +373,75 @@
             platformPicker: 'プラットフォームを選択',
             versionPicker: 'バージョンを選択',
             menuErrorRetry: 'クリックで再試行',
+            idLabel: 'IDでダウンロード',
+            idPlaceholder: 'IDを入力: prop_ file_ aab_ avp_',
+            idHalfWidth: '入力できるのは半角の英数字と記号だけです。',
+            idInvalid: 'prop_、file_、aab_、avp_のいずれかで始まるIDを、最後まで入力してください。',
+            idNotFound: 'このIDのデータは、VRChatで見つかりませんでした。',
+            idNotImage: 'このファイルは画像ではありません。file_のIDでダウンロードできるのは画像だけです。',
+            noImage: '画像なし',
+            downloadComplete: 'ダウンロードが完了しました ✓',
+            inventorySearch: {
+                label: 'インベントリを検索',
+                placeholder: 'タイトル・ID・タグ検索',
+                none: 'タイトル、ID、タグが一致するアイテムはありません。フォトギャラリーは検索の対象外です。',
+                failed: 'インベントリの一覧を読み込めませんでした。1分ほど待ってから、もう一度お試しください。',
+            },
+            avatarSearch: {
+                label: '公開アバターを検索',
+                placeholder: '公開アバターの名前・作者・URL',
+                none: '公開アバターが見つかりませんでした。検索できるのは、VRChatが無料または特集として載せているアバターと、お気に入り、自分の公開アバターです。ほかの公開アバターは、URLかavtr_のIDを入力すると表示できます。',
+                failed: 'VRChatでアバターを検索できませんでした。1分ほど待ってから、もう一度お試しください。',
+                unavailable: 'このアバターは、削除されたか、公開されていないか、データが欠けているため、表示しません。',
+            },
+            marketplaceSearch: {
+                label: 'Avatar Marketplaceを検索',
+                placeholder: '販売アバターの名前・作者・ID',
+                none: '該当する販売アバターが見つかりませんでした。カテゴリを変えるか、短い言葉でお試しください。',
+                failed: 'VRChatで販売アバターを検索できませんでした。1分ほど待ってから、もう一度お試しください。',
+                unavailable: 'このアバターは、削除されたか、このアカウントでは見られないか、データが欠けているため、表示しません。',
+            },
+            worldSearch: {
+                label: 'プライベートワールドを検索',
+                placeholder: 'プライベートワールドの名前・作者・URL',
+                none: 'プライベートワールドが見つかりませんでした。検索できるのは、自分のプライベートワールドと、お気に入りや最近訪れたワールドの中のプライベートワールドです。ほかの人のプライベートワールドは、VRChatが一覧に載せないため、URLかwrld_ IDを入力してください。',
+                failed: 'VRChatでワールドを検索できませんでした。1分ほど待ってから、もう一度お試しください。',
+                unavailable: 'このワールドは、削除されたか、このアカウントでは見られないか、データが欠けているため、表示しません。',
+            },
+            communitySearch: 'コミュニティDB「PAW」でも検索する（検索した文字を paw-api.amelia.fun に送信します）',
+            communityFailed: 'コミュニティDB「PAW」から応答がありませんでした。',
+            searchCount: count => `${count}件`,
+            searchElsewhere: count => `このカテゴリにはありません。ほかのカテゴリに${count}件あります。`,
+            searchProgress: (done, total) => `所持していないアイテムも読み込んでいます… ${done}/${total}`,
+            searchMore: count => `あと${count}件を表示`,
+            searchShown: count => `${count}件を表示中`,
+            searchNext: 'さらに表示',
+            author: name => `作者: ${name}`,
+            exactMatch: '全体一致',
+            copyId: 'IDをコピー',
+            copyUrl: 'URLをコピー',
+            copied: 'コピーしました ✓',
+            categories: {
+                item: 'アイテム', companion: 'コンパニオン', prop: 'プロップ', accessory: 'アクセサリー',
+                droneskin: 'ドローン', portalskin: 'ポータル', warpeffect: 'ワープ',
+                loadingscreen: 'ロード画面', cosmetic: 'コスメ',
+                emoji: '絵文字', sticker: 'ステッカー', image: '画像',
+            },
+            categoryLabel: 'カテゴリ',
+            allCategories: { all: '全カテゴリ', item: '全アイテム', cosmetic: '全コスメ' },
+            styles: {
+                animal: '動物', anime: 'アニメ', cartoon: 'カートゥーン', fantasy: 'ファンタジー', fashion: 'ファッション',
+                furry: 'ケモノ', human: '人間', objects: '物', popculture: 'ポップカルチャー', realistic: 'リアル',
+                scifi: 'SF',
+            },
+            ownerLabel: '購入品／サンプル（未購入のアバター）',
+            owners: { '': 'すべて', owned: '購入品', sample: 'サンプル' },
+            orderLabel: '並べ替え',
+            orders: {
+                match: '一致度順', newest: '新しい順', oldest: '古い順',
+                ascending: 'タイトル A→Z', descending: 'タイトル Z→A',
+            },
+            tags: 'タグ',
         },
         zh: {
             languageTag: 'zh-CN',
@@ -302,7 +454,6 @@
             fetching: '正在获取…',
             downloading: percent => percent == null ? '正在下载…' : `正在下载… ${percent}%`,
             downloaded: version => `已下载 v${version} ✓`,
-            started: version => `已开始下载 v${version} ✓`,
             opened: version => `已打开下载 v${version} ✓`,
             loginShort: '请先登录',
             login: '请登录 vrchat.com，然后刷新页面。',
@@ -312,6 +463,8 @@
             clientOnly: noun => `VRChat 要求使用经过验证的客户端下载${noun}资源包。本扩展无法绕过服务器返回的 403 响应。`,
             notInInventoryShort: '不在库存中',
             notInInventory: '当前登录账号的库存中没有此物品。请刷新页面后重试。',
+            notPurchasedShort: '未购买',
+            notPurchased: '此虚拟形象在 Avatar Marketplace 出售，当前账号尚未购买。只有购买者和卖家可以下载。',
             rateShort: '请稍后重试',
             rate: 'VRChat 暂时限制了请求频率，请稍后重试。',
             timeoutShort: '请求超时',
@@ -357,6 +510,74 @@
             platformPicker: '选择平台',
             versionPicker: '选择版本',
             menuErrorRetry: '点击重试',
+            idLabel: '按 ID 下载',
+            idPlaceholder: '输入 ID：prop_ file_ aab_ avp_',
+            idHalfWidth: '只能输入半角字母、数字和符号。',
+            idInvalid: '请输入以 prop_、file_、aab_ 或 avp_ 开头的完整 ID。',
+            idNotFound: 'VRChat 中找不到此 ID 对应的内容。',
+            idNotImage: '此文件不是图片。使用 file_ ID 只能下载图片。',
+            noImage: '无图片',
+            downloadComplete: '下载完成 ✓',
+            inventorySearch: {
+                label: '搜索库存',
+                placeholder: '按名称、ID 或标签搜索',
+                none: '没有名称、ID 或标签匹配的物品。照片库不在搜索范围内。',
+                failed: '无法加载库存列表。请等待约一分钟后重试。',
+            },
+            avatarSearch: {
+                label: '搜索公开虚拟形象',
+                placeholder: '公开虚拟形象：名称、作者或网址',
+                none: '未找到公开虚拟形象。可搜索的范围是 VRChat 列为免费或精选的虚拟形象、你的收藏以及你自己的公开虚拟形象。其他公开虚拟形象可通过网址或 avtr_ ID 查找。',
+                failed: 'VRChat 未响应虚拟形象搜索。请等待约一分钟后重试。',
+                unavailable: '不显示此虚拟形象：它已被删除、未公开或数据不完整。',
+            },
+            marketplaceSearch: {
+                label: '搜索 Avatar Marketplace',
+                placeholder: '在售虚拟形象：名称、作者或 ID',
+                none: '未找到在售的虚拟形象。请更换类别或缩短关键词。',
+                failed: 'VRChat 未响应商城搜索。请等待约一分钟后重试。',
+                unavailable: '不显示此虚拟形象：它已被删除、当前账号无法查看或数据不完整。',
+            },
+            worldSearch: {
+                label: '搜索私人世界',
+                placeholder: '私人世界：名称、作者或网址',
+                none: '未找到私人世界。可搜索的范围是你自己的私人世界，以及收藏和最近访问过的世界中的私人世界。VRChat 不会列出他人的私人世界，请输入其网址或 wrld_ ID。',
+                failed: 'VRChat 未响应世界搜索。请等待约一分钟后重试。',
+                unavailable: '不显示此世界：它已被删除、当前账号无法查看或数据不完整。',
+            },
+            communitySearch: '同时搜索社区数据库 PAW（搜索文字会发送到 paw-api.amelia.fun）',
+            communityFailed: '社区数据库 PAW 没有响应。',
+            searchCount: count => `共 ${count} 项`,
+            searchElsewhere: count => `此类别中没有结果。其他类别中有 ${count} 项。`,
+            searchProgress: (done, total) => `正在加载你未拥有的物品… ${done}/${total}`,
+            searchMore: count => `再显示 ${count} 项`,
+            searchShown: count => `已显示 ${count} 项`,
+            searchNext: '显示更多',
+            author: name => `作者：${name}`,
+            exactMatch: '完全匹配',
+            copyId: '复制 ID',
+            copyUrl: '复制网址',
+            copied: '已复制 ✓',
+            categories: {
+                item: '物品', companion: '伙伴', prop: '道具', accessory: '配饰',
+                droneskin: '无人机', portalskin: '传送门', warpeffect: '传送特效',
+                loadingscreen: '加载画面', cosmetic: '装饰',
+                emoji: '表情', sticker: '贴纸', image: '图片',
+            },
+            categoryLabel: '类别',
+            allCategories: { all: '所有类别', item: '所有物品', cosmetic: '所有装饰' },
+            styles: {
+                animal: '动物', anime: '动漫', cartoon: '卡通', fantasy: '奇幻', fashion: '时尚', furry: '兽人',
+                human: '人类', objects: '物品', popculture: '流行文化', realistic: '写实', scifi: '科幻',
+            },
+            ownerLabel: '已购买，或样品（尚未购买的虚拟形象）',
+            owners: { '': '全部', owned: '已购买', sample: '样品' },
+            orderLabel: '排序',
+            orders: {
+                match: '最佳匹配', newest: '从新到旧', oldest: '从旧到新',
+                ascending: '名称 A→Z', descending: '名称 Z→A',
+            },
+            tags: '标签',
         },
         ru: {
             languageTag: 'ru',
@@ -370,7 +591,6 @@
             fetching: 'Получение данных…',
             downloading: percent => percent == null ? 'Скачивание…' : `Скачивание… ${percent}%`,
             downloaded: version => `Скачано: v${version} ✓`,
-            started: version => `Скачивание начато: v${version} ✓`,
             opened: version => `Скачивание открыто: v${version} ✓`,
             loginShort: 'Сначала войдите',
             login: 'Войдите на vrchat.com и перезагрузите страницу.',
@@ -380,6 +600,8 @@
             clientOnly: noun => `Чтобы скачать пакет этого ${noun}, VRChat требует проверенный клиент. Расширение не может обойти ответ сервера 403.`,
             notInInventoryShort: 'Нет в инвентаре',
             notInInventory: 'Этого предмета нет в инвентаре текущей учётной записи. Перезагрузите страницу и повторите попытку.',
+            notPurchasedShort: 'Не куплен',
+            notPurchased: 'Этот аватар продаётся в Avatar Marketplace, и ваш аккаунт его не покупал. Скачать его могут только покупатели и продавец.',
             rateShort: 'Подождите и повторите',
             rate: 'VRChat временно ограничил число запросов. Немного подождите и повторите попытку.',
             timeoutShort: 'Время истекло',
@@ -425,6 +647,75 @@
             platformPicker: 'Выбрать платформу',
             versionPicker: 'Выбрать версию',
             menuErrorRetry: 'Нажмите, чтобы повторить',
+            idLabel: 'Скачать по ID',
+            idPlaceholder: 'Введите ID: prop_ file_ aab_ avp_',
+            idHalfWidth: 'Можно вводить только обычные латинские буквы, цифры и символы.',
+            idInvalid: 'Введите полный ID, который начинается с prop_, file_, aab_ или avp_.',
+            idNotFound: 'VRChat ничего не нашёл по этому ID.',
+            idNotImage: 'Этот файл — не изображение. По ID file_ можно скачать только изображения.',
+            noImage: 'Нет картинки',
+            downloadComplete: 'Скачивание завершено ✓',
+            inventorySearch: {
+                label: 'Поиск в инвентаре',
+                placeholder: 'Название, ID или тег',
+                none: 'Нет предметов с таким названием, ID или тегом. Фотогалерея в поиск не входит.',
+                failed: 'Не удалось загрузить список инвентаря. Повторите попытку через минуту.',
+            },
+            avatarSearch: {
+                label: 'Поиск публичных аватаров',
+                placeholder: 'Публичные аватары: имя, URL',
+                none: 'Публичный аватар не найден. Поиск охватывает аватары, которые VRChat показывает как бесплатные или рекомендуемые, ваше избранное и ваши публичные аватары. Любой другой публичный аватар можно найти по URL или ID avtr_.',
+                failed: 'VRChat не ответил на поиск аватаров. Повторите попытку через минуту.',
+                unavailable: 'Этот аватар не показан: он удалён, не публичный или его данные неполны.',
+            },
+            marketplaceSearch: {
+                label: 'Поиск в Avatar Marketplace',
+                placeholder: 'Аватары в продаже: имя, ID',
+                none: 'Аватары в продаже не найдены. Выберите другую категорию или сократите запрос.',
+                failed: 'VRChat не ответил на поиск в магазине. Повторите попытку через минуту.',
+                unavailable: 'Этот аватар не показан: он удалён, недоступен вашему аккаунту или его данные неполны.',
+            },
+            worldSearch: {
+                label: 'Поиск приватных миров',
+                placeholder: 'Приватные миры: название, URL',
+                none: 'Приватный мир не найден. Поиск охватывает ваши приватные миры, а также приватные миры из избранного и недавно посещённых. Чужие приватные миры VRChat не перечисляет: введите URL или ID wrld_.',
+                failed: 'VRChat не ответил на поиск миров. Повторите попытку через минуту.',
+                unavailable: 'Этот мир не показан: он удалён, недоступен вашему аккаунту или его данные неполны.',
+            },
+            communitySearch: 'Искать и в PAW, базе сообщества (текст запроса отправляется на paw-api.amelia.fun)',
+            communityFailed: 'База сообщества PAW не ответила.',
+            searchCount: count => `Найдено: ${count}`,
+            searchElsewhere: count => `В этой категории ничего нет. Найдено в других: ${count}`,
+            searchProgress: (done, total) => `Загружаются предметы, которых у вас нет… ${done}/${total}`,
+            searchMore: count => `Показать ещё ${count}`,
+            searchShown: count => `Показано: ${count}`,
+            searchNext: 'Показать ещё',
+            author: name => `Автор: ${name}`,
+            exactMatch: 'Точное совпадение',
+            copyId: 'Скопировать ID',
+            copyUrl: 'Скопировать URL',
+            copied: 'Скопировано ✓',
+            categories: {
+                item: 'Предмет', companion: 'Компаньон', prop: 'Проп', accessory: 'Аксессуар',
+                droneskin: 'Дрон', portalskin: 'Портал', warpeffect: 'Эффект перемещения',
+                loadingscreen: 'Экран загрузки', cosmetic: 'Косметика',
+                emoji: 'Эмодзи', sticker: 'Стикер', image: 'Картинка',
+            },
+            categoryLabel: 'Категория',
+            allCategories: { all: 'Все типы', item: 'Все предметы', cosmetic: 'Вся косметика' },
+            styles: {
+                animal: 'Животные', anime: 'Аниме', cartoon: 'Мультяшный', fantasy: 'Фэнтези',
+                fashion: 'Мода', furry: 'Фурри', human: 'Люди', objects: 'Предметы',
+                popculture: 'Поп-культура', realistic: 'Реализм', scifi: 'Фантастика',
+            },
+            ownerLabel: 'Купленные аватары или образцы (ещё не купленные)',
+            owners: { '': 'Все', owned: 'Купленные', sample: 'Образцы' },
+            orderLabel: 'Сортировка',
+            orders: {
+                match: 'По совпадению', newest: 'Сначала новые', oldest: 'Сначала старые',
+                ascending: 'Название A→Z', descending: 'Название Z→A',
+            },
+            tags: 'Теги',
         },
     });
     const UNKNOWN_VALUE = '—';
@@ -443,10 +734,59 @@
     const locale = pickLocale(globalThis.navigator?.languages);
     const text = MESSAGES[locale];
 
+    // The browser can block the storage: then nothing is remembered.
+    function readStorage(key) {
+        try {
+            return localStorage.getItem(key) || '';
+        } catch {
+            return '';
+        }
+    }
+
+    function writeStorage(key, value) {
+        try {
+            localStorage.setItem(key, value);
+        } catch (error) {
+            console.debug('[VRChat Assets] Not stored:', error);
+        }
+    }
+
+    function make(tag, className, parent = null, content = '') {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        if (content) element.textContent = content;
+        parent?.append(element);
+        return element;
+    }
+
+    function makeButton(className, parent = null, content = '') {
+        const button = make('button', className, parent, content);
+        button.type = 'button';
+        return button;
+    }
+
     function makeAsset(spec, id) {
         const match = String(id || '').match(spec.idPattern);
         if (!match || match[1] !== id) return null;
         return { kind: spec.kind, id, spec };
+    }
+
+    // For items that the user looks for by ID or title: they do not have to be in
+    // the account's inventory. VRChat decides whether the account receives them,
+    // as it does for worlds and avatars.
+    function withoutInventoryCheck(asset) {
+        return { ...asset, skipsInventory: true };
+    }
+
+    // The exact ID of an item, typed or pasted.
+    function assetFromId(value) {
+        const id = String(value || '').trim().toLowerCase();
+        const asset = ID_SPECS.map(spec => makeAsset(spec, id)).find(Boolean);
+        return asset ? withoutInventoryCheck(asset) : null;
+    }
+
+    function halfWidthOnly(value) {
+        return String(value).replace(/[^\x21-\x7e]/g, '');
     }
 
     function assetFromValue(value) {
@@ -465,6 +805,11 @@
     function assetNoun(asset) {
         if (asset?.spec?.requiresInventory) return text.nouns.prop;
         return text.nouns[asset?.kind] || text.nouns.world;
+    }
+
+    // Comparable text from a field that can be missing.
+    function lower(value) {
+        return String(value || '').trim().toLowerCase();
     }
 
     class VrcwError extends Error {
@@ -625,6 +970,18 @@
         .vrcw-overlay .vrcw-dl-btn.err { flex-shrink: 1; }
         .vrcw-overlay .vrcw-dl-btn.err + .vrcw-ver:not(:last-child) { flex-shrink: 99; }
 
+        /* The ID above a picture and the title below it. */
+        .vrcw-caption { color: #fff; text-align: center; overflow-wrap: anywhere; }
+        .vrcw-item-id {
+            margin: 0 0 6px;
+            color: #b5b5b5;
+            font-size: 11px;
+            line-height: 1.3;
+            word-break: break-all;
+            user-select: all;
+        }
+        .vrcw-item-title { margin: 6px 0 0; font-size: 16px; line-height: 1.3; }
+
         .vrcw-row.vrcw-inventory { margin: 8px 0 0; }
         .vrcw-inventory .vrcw-dl-btn,
         .vrcw-inventory .vrcw-ver-trigger { font-size: 13px; }
@@ -737,17 +1094,250 @@
             border-radius: 999px;
             font-size: 11px;
         }
-        .vrcw-news {
+        /* Search box above the title of a page; its hits lie over the page. */
+        .vrcw-search { position: relative; z-index: 30; margin: 0 0 12px; }
+        /* Above the marks on the tabs. A click on one of the menus at the sides,
+           which are on the same level (50), closes the list first. */
+        .vrcw-search:has(.vrcw-search-list:not([hidden])) { z-index: 51; }
+        /* Leaves room for the round button of the friends list. */
+        @media (min-width: 768px) and (max-width: 1780px) {
+            .vrcw-search { margin-right: 90px; }
+        }
+        .vrcw-search-bar {
+            container-type: inline-size;
+            display: flex;
+            box-sizing: border-box;
+            height: 44px;
+            overflow: hidden;
+            color: #fff;
+            background: #181b1f;
+            border: 2px solid #064b5c;
+            border-radius: 8px;
+            font-size: 14px;
+            color-scheme: dark;
+        }
+        .vrcw-search-bar:focus-within { border-color: #6ae3f9; }
+        .vrcw-search-pick {
+            position: relative;
+            flex: none;
+            display: flex;
+            align-items: center;
+            border-right: 2px solid #064b5c;
+        }
+        .vrcw-search-pick::after {
+            content: "";
+            position: absolute;
+            right: 10px;
+            border: 5px solid transparent;
+            border-top-color: currentColor;
+            border-bottom-width: 0;
+            pointer-events: none;
+        }
+        .vrcw-search-pick.chosen { color: #6ae3f9; }
+        .vrcw-search-pick select {
+            appearance: none;
+            box-sizing: border-box;
+            width: 100%;
+            max-width: 180px;
+            height: 100%;
+            margin: 0;
+            padding: 0 26px 0 12px;
+            color: inherit;
+            background: none;
+            border: 0;
+            border-radius: 0;
+            outline: 0;
+            font: inherit;
+            text-overflow: ellipsis;
+            cursor: pointer;
+        }
+        .vrcw-search-pick:hover,
+        .vrcw-search-pick:focus-within { background: #20262c; }
+        .vrcw-search-pick :is(option, optgroup) { color: #fff; background: #181b1f; }
+        .vrcw-search-order .vrcw-icon { display: none; }
+        .vrcw-search-input {
+            flex: 1 1 0;
+            min-width: 0;
+            margin: 0;
+            padding: 0 14px;
+            color: inherit;
+            background: none;
+            border: 0;
+            outline: 0;
+            font-family: inherit;
+            font-size: 16px;
+            text-overflow: ellipsis;
+        }
+        .vrcw-search-input::placeholder { color: #9c9c9c; font-size: 14px; opacity: 1; }
+        /* Leaves room for the text on a phone: the order is only an icon there. */
+        @container (max-width: 560px) {
+            .vrcw-search-pick select { max-width: 108px; padding-left: 10px; font-size: 13px; }
+            .vrcw-search-order { justify-content: center; width: 42px; }
+            .vrcw-search-order::after { display: none; }
+            .vrcw-search-order .vrcw-icon { display: block; font-size: 16px; }
+            .vrcw-search-order select { position: absolute; inset: 0; max-width: none; opacity: 0; }
+            .vrcw-search-input { padding: 0 8px; }
+            .vrcw-search-wide .vrcw-search-input { border-top: 2px solid #064b5c; }
+            .vrcw-search-input::placeholder { font-size: 13px; }
+        }
+        /* With more than one filter, the field gets a line of its own on a phone. */
+        .vrcw-search-wide { flex-wrap: wrap; height: auto; }
+        .vrcw-search-wide > * { height: 40px; }
+        .vrcw-search-wide .vrcw-search-pick { flex: 1 1 auto; }
+        .vrcw-search-wide .vrcw-search-input { flex: 9999 1 240px; }
+        .vrcw-search-list {
+            position: absolute;
+            top: calc(100% + 4px);
+            right: 0;
+            left: 0;
+            /* Ends above the ID field in the corner. */
+            max-height: min(640px, calc(100vh - 210px));
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            color: #fff;
+            background: #181b1f;
+            border: 2px solid #064b5c;
+            border-radius: 8px;
+            box-shadow: 0 6px 20px rgba(0,0,0,.55);
+            font-size: 14px;
+            line-height: 1.4;
+            text-align: left;
+            container-type: inline-size;
+        }
+        .vrcw-search-list[hidden],
+        .vrcw-search-more[hidden] { display: none; }
+        .vrcw-hit {
+            display: flex;
+            align-items: center;
+            gap: 6px 12px;
+            padding: 8px 12px;
+            border-bottom: 1px solid #333;
+        }
+        .vrcw-hit:hover,
+        .vrcw-hit:focus-within { background: #20262c; }
+        .vrcw-hit-picture {
+            flex: none;
+            display: flex;
+            width: 56px;
+            height: 56px;
+            overflow: hidden;
+            color: #9c9c9c;
+            background: #0c0e10;
+            border-radius: 4px;
+            font-size: 11px;
+            text-align: center;
+            align-items: center;
+            justify-content: center;
+        }
+        .vrcw-hit-picture:has(img) { display: block; }
+        .vrcw-hit-picture img { display: block; max-width: none; object-fit: contain; }
+        .vrcw-hit-text { flex: 1 1 0; min-width: 0; }
+        .vrcw-hit-head,
+        .vrcw-hit-id { display: flex; align-items: center; gap: 2px 8px; }
+        .vrcw-hit-head { flex-wrap: wrap; }
+        .vrcw-hit-id { gap: 4px; }
+        .vrcw-hit-title { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+        .vrcw-hit-title:empty { display: none; }
+        .vrcw-hit-tag {
+            flex: none;
+            padding: 0 8px;
+            color: #6ae3f9;
+            border: 1px solid #086c84;
+            border-radius: 999px;
+            font-size: 11px;
+        }
+        .vrcw-hit-exact { color: #7fdca0; border-color: #1c6b3c; }
+        .vrcw-hit:not(.exact) .vrcw-hit-exact { display: none; }
+        .vrcw-hit .vrcw-item-id { margin: 0; font-size: 12px; text-align: left; }
+        .vrcw-hit a.vrcw-item-id:hover { color: #6ae3f9; text-decoration: underline; }
+        .vrcw-hit-tags {
+            overflow: hidden;
+            color: #9c9c9c;
+            font-size: 11px;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .vrcw-hit-copy {
+            flex: none;
+            display: flex;
+            margin: 0;
+            padding: 5px;
+            color: #b5b5b5;
+            background: none;
+            border: 0;
+            border-radius: 4px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        .vrcw-hit-copy:hover { color: #fff; background: #333; }
+        .vrcw-hit-copy.ok { color: #7fdca0; }
+        .vrcw-hit .vrcw-row { flex: none; flex-wrap: nowrap; margin: 0; }
+        .vrcw-hit .vrcw-dl-btn,
+        .vrcw-hit .vrcw-ver-trigger { min-height: 34px; padding: 3px 9px; font-size: 14px; }
+        /* In a narrow list, the controls have a line of their own. */
+        @container (max-width: 720px) {
+            .vrcw-hit { flex-wrap: wrap; }
+            .vrcw-hit-text { flex-basis: calc(100% - 68px); }
+            .vrcw-hit .vrcw-row { flex: 1 1 100%; }
+            .vrcw-hit .vrcw-dl-btn { flex: 1 1 auto; }
+            .vrcw-hit .vrcw-dl-btn,
+            .vrcw-hit .vrcw-ver-trigger { min-height: 40px; }
+            .vrcw-hit-copy { padding: 9px; font-size: 16px; }
+        }
+        .vrcw-search-more {
+            display: block;
+            width: 100%;
+            margin: 0;
+            padding: 10px 12px;
+            color: #6ae3f9;
+            background: none;
+            border: 0;
+            font: inherit;
+            cursor: pointer;
+        }
+        .vrcw-search-more:hover { background: #20262c; }
+        .vrcw-search-foot { position: sticky; bottom: 0; background: #181b1f; font-size: 12px; }
+        .vrcw-search-status { padding: 7px 12px; color: #9c9c9c; }
+        .vrcw-search-status:empty { display: none; }
+        .vrcw-search-status.err { color: #ff9a9a; }
+        .vrcw-search-community {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 0;
+            padding: 8px 12px;
+            color: #d0d0d0;
+            border-top: 1px solid #333;
+            cursor: pointer;
+        }
+        .vrcw-search-community input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: #6ae3f9; }
+        .vrcw-dock {
             position: fixed;
             right: 16px;
             bottom: 16px;
-            z-index: 2147483645;
-            box-sizing: border-box;
+            /* Above the page, but below the dialogs of the site (from 1040). */
+            z-index: 1035;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
             width: 360px;
             max-width: calc(100vw - 32px);
             max-height: calc(100vh - 32px);
-            overflow-y: auto;
-            padding: 14px 16px;
+            /* The gaps between the boxes belong to the page. */
+            pointer-events: none;
+        }
+        .vrcw-dock:has(.vrcw-news) { z-index: 2147483645; }
+        /* Lets the end of the page scroll out from behind the ID field. */
+        body:has(.vrcw-id:not([hidden])) .home-content::after {
+            content: "";
+            flex: none;
+            height: 66px;
+        }
+        .vrcw-news,
+        .vrcw-toast,
+        .vrcw-id-box {
+            flex: none;
+            box-sizing: border-box;
             color: #fff;
             background: #181b1f;
             border: 2px solid #064b5c;
@@ -755,7 +1345,84 @@
             box-shadow: 0 6px 20px rgba(0,0,0,.55);
             font-size: 14px;
             line-height: 1.5;
+            pointer-events: auto;
         }
+        .vrcw-news {
+            flex-shrink: 1;
+            overflow-y: auto;
+            padding: 14px 16px;
+        }
+        .vrcw-toast { order: 1; padding: 10px 16px; border-color: #1c6b3c; overflow-wrap: anywhere; }
+        .vrcw-toast-title { color: #7fdca0; font-weight: 700; }
+        .vrcw-id { order: 2; flex: none; display: flex; align-items: flex-end; }
+        .vrcw-id[hidden] { display: none; }
+        .vrcw-id-box { flex: 1 1 0; min-width: 0; overflow: hidden; }
+        .vrcw-id-box:focus-within { border-color: #6ae3f9; }
+        .vrcw-id-toggle { display: none; }
+        /* The friends list of the site opens over this corner: hide the field at
+           once, so that it cannot be clicked, and show it again when the list
+           has slid away (0.5s). A download that is running continues. */
+        .vrcw-id,
+        .vrcw-toast { transition: opacity .15s .45s, visibility 0s .45s; }
+        body:has(.rightbar.open) :is(.vrcw-id, .vrcw-toast) {
+            visibility: hidden;
+            opacity: 0;
+            transition: none;
+        }
+        .vrcw-id-input {
+            display: block;
+            box-sizing: border-box;
+            width: 100%;
+            height: 38px;
+            margin: 0;
+            padding: 0 12px;
+            color: #fff;
+            background: none;
+            border: 0;
+            outline: 0;
+            font-family: inherit;
+            font-size: 13px;
+        }
+        .vrcw-id-input::placeholder { color: #9c9c9c; opacity: 1; }
+        .vrcw-id-input:read-only { opacity: .6; }
+        .vrcw-id-msg { padding: 8px 12px 0; color: #9c9c9c; font-size: 13px; }
+        .vrcw-id-msg.err { color: #ff9a9a; }
+        .vrcw-id-msg:empty { display: none; }
+        .vrcw-id-result { position: relative; padding: 10px 10px 0; }
+        .vrcw-id-picture {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: min(200px, 40vh);
+            color: #9c9c9c;
+            background: #0c0e10;
+            border-radius: 4px;
+            overflow-wrap: anywhere;
+        }
+        .vrcw-id-picture img { width: 100%; height: 100%; object-fit: contain; }
+        .vrcw-id-close {
+            position: absolute;
+            top: 4px;
+            right: 8px;
+            width: 28px;
+            height: 28px;
+            padding: 0;
+            color: #fff;
+            background: rgba(24, 27, 31, .8);
+            border: 0;
+            border-radius: 4px;
+            font-size: 20px;
+            line-height: 1;
+            cursor: pointer;
+        }
+        .vrcw-id-close:hover { background: #333; }
+        .vrcw-id-close[disabled] { display: none; }
+        .vrcw-id .vrcw-item-id { margin: 0 32px 8px 0; font-size: 12px; text-align: left; }
+        .vrcw-id .vrcw-item-title:empty { display: none; }
+        .vrcw-id .vrcw-row { margin: 8px 0 0; }
+        .vrcw-id .vrcw-dl-btn,
+        .vrcw-id .vrcw-ver-trigger { min-height: 34px; padding: 3px 9px; font-size: 14px; }
+        .vrcw-id .vrcw-dl-btn { flex: 1 1 auto; }
         .vrcw-news-app { color: #9c9c9c; font-size: 12px; }
         .vrcw-news-title { color: #6ae3f9; font-size: 16px; font-weight: 700; }
         .vrcw-news ul { margin: 8px 0 12px; padding: 0 0 0 20px; list-style: disc; }
@@ -772,8 +1439,81 @@
             cursor: pointer;
         }
         .vrcw-news button:hover { border-color: #086c84; }
+        /* Where the site has its layout for phones, the ID field is a drawer on
+           the right side, and only its button is visible until it is opened. */
+        @media (max-width: 768px) {
+            .vrcw-dock { right: 0; width: 100%; max-width: 420px; }
+            .vrcw-news,
+            .vrcw-toast { margin: 0 12px; }
+            .vrcw-id-toggle {
+                flex: none;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 2px;
+                box-sizing: border-box;
+                width: 42px;
+                height: 48px;
+                margin: 0;
+                padding: 0;
+                color: #fff;
+                background: #064b5c;
+                border: 2px solid #086c84;
+                border-right: 0;
+                border-radius: 8px 0 0 8px;
+                box-shadow: 0 6px 20px rgba(0,0,0,.55);
+                font-size: 11px;
+                font-weight: 700;
+                line-height: 1;
+                font-family: inherit;
+                cursor: pointer;
+                pointer-events: auto;
+            }
+            .vrcw-id-toggle .vrcw-icon { width: 16px; height: 16px; }
+            .vrcw-id.open .vrcw-id-toggle > * { display: none; }
+            .vrcw-id.open .vrcw-id-toggle::before {
+                content: "";
+                width: 9px;
+                height: 9px;
+                margin-left: -5px;
+                border: solid currentColor;
+                border-width: 3px 3px 0 0;
+                transform: rotate(45deg);
+            }
+            .vrcw-id-box {
+                min-height: 48px;
+                border-right: 0;
+                border-radius: 8px 0 0 0;
+                visibility: hidden;
+                transition: visibility 0s .25s;
+            }
+            .vrcw-id.open .vrcw-id-box { visibility: inherit; transition: none; }
+            .vrcw-id {
+                margin-left: 4px;
+                transform: translateX(calc(100% - 42px));
+                transition: transform .25s, opacity .15s .45s, visibility 0s .45s;
+            }
+            .vrcw-id.open { transform: none; }
+            .vrcw-id-input { height: 44px; }
+            .vrcw-id .vrcw-dl-btn,
+            .vrcw-id .vrcw-ver-trigger { min-height: 40px; padding: 3px 7px; }
+            /* The menu of the site takes the whole screen here as well. */
+            body:has(.leftbar.leftOpen) :is(.vrcw-id, .vrcw-toast) {
+                visibility: hidden;
+                opacity: 0;
+                transition: none;
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .vrcw-id { transition: none; }
+        }
         .vrcw-ver-tag.vrcw-ver-unity { color: #d0d0d0; background: #464646; }
         .vrcw-news button:focus-visible,
+        .vrcw-id-close:focus-visible,
+        .vrcw-id-toggle:focus-visible,
+        .vrcw-hit-copy:focus-visible,
+        .vrcw-search-more:focus-visible,
         .vrcw-dl-btn:focus-visible,
         .vrcw-ver-trigger:focus-visible,
         .vrcw-ver-item:focus-visible,
@@ -788,7 +1528,8 @@
     // API and caching
     // ------------------------------------------------------------------
 
-    const packageCache = new Map();
+    const assetCache = new Map();
+    const accountCache = new Map();
     const fileCache = new Map();
     const versionCache = new Map();
     const historyCache = new Map();
@@ -843,6 +1584,33 @@
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
         {
+            version: '6.0.0',
+            en: ['New search boxes above Inventory, Current Avatar, Marketplace, and Discover Worlds. Hits appear while you type, each with its image, its ID or URL with a copy icon, and the download controls. They can be sorted, and in the inventory and the marketplace also filtered.',
+                'The inventory search finds emojis, stickers, items, cosmetics, and accessories by title, ID, or tag, including items that you do not own. The avatar search covers public avatars.',
+                'The marketplace search covers the avatars for sale; those that you have bought can be downloaded. The world search covers private worlds: your own, and those among your favorite and recently visited worlds.',
+                'The avatar search can also use PAW, a community database of public avatars. It is off until you switch it on, because the text that you search for is then sent to paw-api.amelia.fun. The Firefox extension does not have it.',
+                'New field in the bottom right corner: enter a prop_, file_, aab_, or avp_ ID and press Enter to see its image and download it. VRChat decides whether your account may download it. On narrow screens, the ID button on the right edge opens the field.',
+                'The inventory shows the ID of each item above its image, and the menu on the left has a link for redeeming codes.'],
+            ja: ['Inventory、Current Avatar、Marketplace、Discover Worldsの見出しの上に検索欄を追加しました。入力中に候補を表示し、画像、IDまたはURL（アイコンでコピー可）、ダウンロードの操作が並びます。並べ替えができ、インベントリとMarketplaceでは絞り込みもできます。',
+                'インベントリの検索では、絵文字、ステッカー、アイテム、コスメ、アクセサリーを、タイトル、ID、タグで探せます。所持していないアイテムも対象です。アバターの検索は公開アバターが対象です。',
+                'Marketplaceの検索は、販売中のアバターが対象です。ダウンロードできるのは購入済みのアバターです。ワールドの検索は、自分のプライベートワールドと、お気に入りや最近訪れたワールドの中のプライベートワールドが対象です。',
+                'アバターの検索では、公開アバターのコミュニティDB「PAW」も使えます。オンにすると検索した文字がpaw-api.amelia.funに送信されるため、初期設定ではオフです。Firefoxの拡張機能にはありません。',
+                '画面右下に入力欄を追加しました。prop_、file_、aab_、avp_のIDを入力してEnterを押すと、画像を確認してダウンロードできます。ダウンロードできるかどうかはVRChatが判断します。狭い画面では、右端の「ID」ボタンで開きます。',
+                'インベントリの画像の上に各アイテムのIDを表示し、左側のメニューにコード引き換えページへのリンクを追加しました。'],
+            zh: ['Inventory、Current Avatar、Marketplace 和 Discover Worlds 标题上方新增搜索框。输入时即显示结果，包括图片、ID 或网址（可点击图标复制）和下载控件。结果可以排序，在库存和市场中还可以筛选。',
+                '库存搜索可按名称、ID 或标签查找表情、贴纸、物品、装饰和配饰，包括你未拥有的物品。虚拟形象搜索的范围是公开虚拟形象。',
+                '市场搜索的范围是正在出售的虚拟形象，已购买的可以下载。世界搜索的范围是私有世界：你自己的，以及收藏和最近访问过的世界中的私有世界。',
+                '虚拟形象搜索还可以使用公开虚拟形象的社区数据库 PAW。开启后，搜索文字会发送到 paw-api.amelia.fun，因此默认关闭。Firefox 扩展不提供此功能。',
+                '页面右下角新增输入框：输入 prop_、file_、aab_ 或 avp_ ID 并按 Enter，即可查看图片并下载。能否下载由 VRChat 决定。在窄屏上，点击右侧边缘的“ID”按钮即可展开。',
+                '库存中每个物品的图片上方会显示其 ID，左侧菜单新增兑换码页面的链接。'],
+            ru: ['Над заголовками Inventory, Current Avatar, Marketplace и Discover Worlds появились поля поиска. Результаты показываются во время ввода: картинка, ID или URL со значком копирования и кнопки скачивания. Их можно сортировать, а в инвентаре и маркетплейсе ещё и фильтровать.',
+                'Поиск в инвентаре находит эмодзи, стикеры, предметы, косметику и аксессуары по названию, ID или тегу, в том числе те, которых у вас нет. Поиск аватаров охватывает публичные аватары.',
+                'Поиск в маркетплейсе охватывает аватары на продажу; скачать можно купленные. Поиск миров охватывает приватные миры: ваши собственные, а также из избранных и недавно посещённых.',
+                'Поиск аватаров может использовать и PAW, базу публичных аватаров от сообщества. По умолчанию это выключено, потому что текст запроса тогда отправляется на paw-api.amelia.fun. В расширении для Firefox этой функции нет.',
+                'Новое поле в правом нижнем углу: введите ID prop_, file_, aab_ или avp_ и нажмите Enter, чтобы увидеть картинку и скачать файл. Разрешить ли скачивание, решает VRChat. На узких экранах поле открывает кнопка «ID» у правого края.',
+                'В инвентаре над картинкой каждого предмета показан его ID, а в меню слева есть ссылка для активации кодов.'],
+        },
+        {
             version: '5.7.1',
             en: ['On the page for launching a world or joining an instance from a link, the controls are now as large as on the world page.'],
             ja: ['ワールドの簡易表示ページと招待ページで、操作ボタンをワールドページと同じゆったりした大きさで表示するようになりました。'],
@@ -866,75 +1634,6 @@
             ru: [
                 'Пока открыт VRChat, скрипт каждые несколько минут проверяет, есть ли новая версия, и предлагает её на странице.',
                 'Расширения для Chrome, Edge и Opera теперь могут заменять свои файлы новой версией, и открытые страницы сразу переходят на неё.',
-            ],
-        },
-        {
-            version: '5.6.1',
-            en: [
-                'On favorite worlds in the world lists, the controls are now on the same line as the trash button, and there is less empty space around their text.',
-                'File sizes are now shorter, for example 76.3MB instead of 76.3 MB.',
-                'Avatars that other people uploaded can now be downloaded when VRChat shares their files. If it does not share them, the button reports that the URL is hidden.',
-            ],
-            ja: [
-                'ワールド一覧のお気に入りワールドで、操作ボタンがごみ箱ボタンと同じ1行に収まるようになりました。一覧のボタンは左寄せにし、文字の左右の余白をなくしました。',
-                'ファイルサイズの数字と単位の間の空白をなくしました（例：76.3MB）。',
-                '他の人がアップロードしたアバターも、VRChatがファイルを公開していればダウンロードできるようになりました。公開されていない場合は、ボタンに「URL非公開」と表示されます。',
-            ],
-            zh: [
-                '在世界列表的收藏世界上，控件现在与垃圾桶按钮显示在同一行，并去掉了文字两侧的空白。',
-                '文件大小的数字与单位之间不再有空格（例如 76.3MB）。',
-                '现在也可以下载他人上传的虚拟形象，前提是 VRChat 公开了其文件。如果未公开，按钮会提示 URL 未公开。',
-            ],
-            ru: [
-                'На избранных мирах в списках кнопки теперь находятся в одной строке с корзиной, а пустое место вокруг их текста убрано.',
-                'Размер файлов теперь пишется без пробела, например 76.3MB.',
-                'Аватары, загруженные другими людьми, теперь можно скачать, если VRChat открывает их файлы. Если он их не открывает, кнопка сообщает, что URL скрыт.',
-            ],
-        },
-        {
-            version: '5.6.0',
-            en: [
-                'Emojis, stickers, cosmetics, and accessories in your inventory can now be downloaded, including archived ones.',
-                'In the world lists, the controls now fit on one line. The download button there is just its icon.',
-                'Downloaded files are now named ID_platform_version, for example wrld_…_PC_v12.vrcw, with the complete world, avatar, or item ID.',
-                'Chrome, Edge, or Firefox 150 or newer, or Opera or Opera GX 134 or newer (Chromium 150), is now required.',
-            ],
-            ja: [
-                'インベントリの絵文字、ステッカー、コスメティック、アクセサリーもダウンロードできるようになりました（アーカイブ済みも含みます）。',
-                'ワールド一覧の操作ボタンが1行に収まるようになりました。一覧のダウンロードボタンはアイコンだけの表示です。',
-                'ダウンロードしたファイルの名前が「ID_プラットフォーム_バージョン」になりました（例：wrld_…_PC_v12.vrcw）。IDはワールド、アバター、アイテムのIDです。',
-                '動作に必要なブラウザーは、Chrome・Edge・Firefoxは150以降、Opera・Opera GXは134以降（Chromium 150相当）になりました。',
-            ],
-            zh: [
-                '现在可以下载库存中的表情、贴纸、装扮和配饰，包括已归档的物品。',
-                '世界列表中的控件现在显示在一行内，其中的下载按钮只显示图标。',
-                '下载文件的名称改为“ID_平台_版本”，例如 wrld_…_PC_v12.vrcw，其中包含完整的世界、虚拟形象或物品 ID。',
-                '浏览器最低要求改为 Chrome、Edge、Firefox 150，或 Opera、Opera GX 134（相当于 Chromium 150）。',
-            ],
-            ru: [
-                'Теперь можно скачивать эмодзи, стикеры, косметику и аксессуары из инвентаря, в том числе архивные.',
-                'В списках миров кнопки теперь помещаются в одну строку. Кнопка скачивания там — только значок.',
-                'Скачанные файлы теперь называются «ID_платформа_версия», например wrld_…_PC_v12.vrcw, с полным ID мира, аватара или предмета.',
-                'Теперь требуется Chrome, Edge или Firefox версии 150 и новее либо Opera или Opera GX версии 134 и новее (Chromium 150).',
-            ],
-        },
-        {
-            version: '5.5.0',
-            en: [
-                'Downloads now work in Tampermonkey, including on Opera GX, without adding the file extensions to its settings.',
-                'New versions are installed automatically, and the changes are shown here after each update.',
-            ],
-            ja: [
-                'Opera GXなどのTampermonkeyで、拡張子の許可設定をしなくてもダウンロードできるようになりました。',
-                '新しいバージョンが自動で適用され、更新のたびに変更内容をここでお知らせします。',
-            ],
-            zh: [
-                '在 Opera GX 等浏览器的 Tampermonkey 中，无需在设置中添加文件扩展名即可下载。',
-                '新版本会自动安装，每次更新后都会在此显示更新内容。',
-            ],
-            ru: [
-                'Скачивание в Tampermonkey, в том числе в Opera GX, теперь работает без добавления расширений файлов в настройки.',
-                'Новые версии устанавливаются автоматически, а после каждого обновления здесь показываются изменения.',
             ],
         },
     ]);
@@ -980,24 +1679,13 @@
     }
 
     // Reads the version of the published script; the first lines are enough.
-    function readPublishedVersion(request) {
-        return new Promise((resolve, reject) => {
-            const fail = reason => reject(new VrcwError('network', 'Update check failed', { details: reason }));
-            request({
-                method: 'GET',
-                url: UPDATE_URL,
-                headers: { Range: 'bytes=0-1023' },
-                anonymous: true,
-                timeout: API_TIMEOUT_MS,
-                onload({ status, responseText }) {
-                    const version = String(responseText).match(/^\/\/ @version\s+([\d.]+)\s*$/m)?.[1];
-                    if ([200, 206].includes(status) && version) resolve(version);
-                    else fail(status);
-                },
-                onerror: fail,
-                ontimeout: fail,
-            });
+    async function readPublishedVersion() {
+        const { responseText } = await requestWithGM(UPDATE_URL, {
+            headers: { Range: 'bytes=0-1023' }, anonymous: true,
         });
+        const version = String(responseText).match(/^\/\/ @version\s+([\d.]+)\s*$/m)?.[1];
+        if (!version) throw new VrcwError('network', 'The published script has no version');
+        return version;
     }
 
     // Returns the newer version that the user can install, and the version
@@ -1007,7 +1695,7 @@
         if (request) {
             // The user can switch updates off for each script in Tampermonkey.
             const isAllowed = typeof GM_info !== 'object' || GM_info?.scriptWillUpdate !== false;
-            return { version: isAllowed ? await readPublishedVersion(request) : null, updatedFrom: null };
+            return { version: isAllowed ? await readPublishedVersion() : null, updatedFrom: null };
         }
         if (extensionRuntime()) return askExtension({ type: 'VRCHAT_ASSET_UPDATE_CHECK' });
         return { version: null, updatedFrom: null };
@@ -1015,20 +1703,12 @@
 
     function isUpdateWanted(version) {
         if (!version || compareVersions(version, SCRIPT_VERSION) <= 0) return false;
-        try {
-            const [postponed, until] = (localStorage.getItem(UPDATE_LATER_KEY) || '').split('|');
-            return postponed !== version || !(Number(until) > Date.now());
-        } catch {
-            return true;
-        }
+        const [postponed, until] = readStorage(UPDATE_LATER_KEY).split('|');
+        return postponed !== version || !(Number(until) > Date.now());
     }
 
     function postponeUpdate(version) {
-        try {
-            localStorage.setItem(UPDATE_LATER_KEY, `${version}|${Date.now() + UPDATE_LATER_MS}`);
-        } catch {
-            // Without storage the page offers the update again after a reload.
-        }
+        writeStorage(UPDATE_LATER_KEY, `${version}|${Date.now() + UPDATE_LATER_MS}`);
     }
 
     function gmRequestFunction() {
@@ -1047,96 +1727,81 @@
         }
     }
 
-    async function requestJsonNative(url) {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+    async function requestJsonNative(url, isAnonymous) {
         try {
             const response = await fetch(url, {
-                credentials: 'include',
+                credentials: isAnonymous ? 'omit' : 'include',
                 headers: { Accept: 'application/json' },
-                signal: controller.signal,
+                signal: AbortSignal.timeout(API_TIMEOUT_MS),
             });
             if (!response.ok) {
-                throw new VrcwError('http', `VRChat API returned HTTP ${response.status}`, {
-                    status: response.status,
-                });
+                const { status } = response;
+                throw new VrcwError('http', `VRChat API returned HTTP ${status}`, { status });
             }
             return await response.json();
         } catch (error) {
             if (error instanceof VrcwError) throw error;
-            if (error?.name === 'AbortError') {
-                throw new VrcwError('timeout', 'VRChat API request timed out');
-            }
-            throw new VrcwError('network', error?.message || 'VRChat API request failed', {
-                details: error,
-            });
-        } finally {
-            clearTimeout(timeout);
+            const code = error?.name === 'TimeoutError' ? 'timeout' : 'network';
+            throw new VrcwError(code, error?.message || 'VRChat API request failed', { details: error });
         }
     }
 
-    function requestJsonWithGM(url) {
-        const request = gmRequestFunction();
-        if (!request) {
-            return Promise.reject(new VrcwError('network', 'GM_xmlhttpRequest is unavailable'));
-        }
-
+    // Loads a file with the user's session, unless it is requested anonymously.
+    // Fails with http, timeout, or network. onProgress can stop the request.
+    // timeout 0: no limit; Tampermonkey itself would take a 0 literally.
+    function requestWithGM(url, { onProgress, timeout = API_TIMEOUT_MS, ...options } = {}) {
         return new Promise((resolve, reject) => {
+            const fail = (code, message, details = {}) => reject(new VrcwError(code, message, details));
+            const failNetwork = details => fail('network', 'GM_xmlhttpRequest failed', { details });
             try {
-                request({
+                const handle = gmRequestFunction()({
                     method: 'GET',
                     url,
-                    headers: { Accept: 'application/json' },
-                    timeout: API_TIMEOUT_MS,
+                    ...(timeout && { timeout }),
                     anonymous: false,
-                    withCredentials: true,
+                    withCredentials: !options.anonymous,
+                    ...options,
+                    onprogress: event => onProgress?.(event, () => {
+                        handle?.abort?.();
+                        failNetwork('stopped');
+                    }),
                     onload(response) {
                         const status = Number(response.status) || 0;
-                        if (status < 200 || status >= 300) {
-                            reject(new VrcwError('http', `VRChat API returned HTTP ${status}`, {
-                                status,
-                            }));
-                            return;
-                        }
-                        try {
-                            const data = typeof response.response === 'object' && response.response !== null
-                                ? response.response
-                                : JSON.parse(response.responseText || 'null');
-                            resolve(data);
-                        } catch (error) {
-                            reject(new VrcwError('network', 'VRChat returned invalid JSON', {
-                                details: error,
-                            }));
-                        }
+                        if (status >= 200 && status < 300) resolve(response);
+                        else fail('http', `HTTP ${status}`, { status });
                     },
-                    ontimeout() {
-                        reject(new VrcwError('timeout', 'VRChat API request timed out'));
-                    },
-                    onerror(error) {
-                        reject(new VrcwError('network', 'GM_xmlhttpRequest failed', {
-                            details: error,
-                        }));
-                    },
+                    onabort: failNetwork,
+                    onerror: failNetwork,
+                    ontimeout: () => fail('timeout', 'The request timed out'),
                 });
             } catch (error) {
-                reject(new VrcwError('network', error?.message || 'GM_xmlhttpRequest failed', {
-                    details: error,
-                }));
+                failNetwork(error);
             }
         });
+    }
+
+    async function requestJsonWithGM(url, isAnonymous) {
+        const { responseText } = await requestWithGM(url, {
+            headers: { Accept: 'application/json' }, anonymous: isAnonymous,
+        });
+        try {
+            return JSON.parse(responseText);
+        } catch (error) {
+            throw new VrcwError('network', 'VRChat returned invalid JSON', { details: error });
+        }
     }
 
     function askExtension(message) {
         const runtime = extensionRuntime();
         if (!runtime) return Promise.reject(new VrcwError('network', 'No extension context'));
         return new Promise((resolve, reject) => {
-            const fail = reason => reject(new VrcwError('network', 'Extension request failed', {
-                details: reason,
-            }));
+            const fail = (details, status) => {
+                reject(new VrcwError('network', 'Extension request failed', { details, status }));
+            };
             try {
                 runtime.sendMessage(message, response => {
                     const runtimeError = globalThis.chrome?.runtime?.lastError;
-                    if (runtimeError || !response?.ok) fail(runtimeError || response?.error);
+                    if (runtimeError || !response?.ok) fail(runtimeError || response?.error, response?.status);
                     else resolve(response);
                 });
             } catch (error) {
@@ -1153,22 +1818,48 @@
         return data;
     }
 
+    // path: relative to VRChat's API, or a complete URL. Only VRChat gets cookies.
     // Content blockers act on requests made by the page. When one of those
-    // fails without an answer from VRChat, repeat it outside the page.
-    async function requestJson(url) {
+    // fails without an answer from the server, repeat it outside the page.
+    async function requestJson(path) {
+        const url = new URL(path, API_URL).href;
+        const isAnonymous = !url.startsWith(API_URL);
         try {
             try {
-                return await requestJsonNative(url);
+                return await requestJsonNative(url, isAnonymous);
             } catch (error) {
                 if (!['network', 'timeout'].includes(error?.code)) throw error;
-                if (gmRequestFunction()) return await requestJsonWithGM(url);
+                if (gmRequestFunction()) return await requestJsonWithGM(url, isAnonymous);
                 if (extensionRuntime()) return await requestJsonWithExtension(url);
                 throw error;
             }
         } catch (error) {
-            if (error?.status === 429) apiPausedUntil = Date.now() + API_PAUSE_MS;
+            if (error?.status === 429 && !isAnonymous) apiPausedUntil = Date.now() + API_PAUSE_MS;
             throw error;
         }
+    }
+
+    // VRChat sends a page of a list bare, as "data" (inventory), or as "results" (search).
+    async function readPage(path, size, offset) {
+        const data = await requestJson(`${path}${path.includes('?') ? '&' : '?'}n=${size}&offset=${offset}`);
+        const items = [data, data?.data, data?.results].find(Array.isArray) || [];
+        return {
+            items,
+            hasNext: data?.hasNext ??
+                (items.length >= size && !(offset + items.length >= Number(data.totalCount))),
+        };
+    }
+
+    // Returns all the items, and hands over those of each page as soon as they are there.
+    async function readPages(path, size, maxPages, onPage = () => {}) {
+        const all = [];
+        for (let page = 0, hasNext = true; hasNext && page < maxPages; page++) {
+            const result = await readPage(path, size, all.length);
+            all.push(...result.items);
+            onPage(result.items);
+            ({ hasNext } = result);
+        }
+        return all;
     }
 
     function memoized(map, key, loader) {
@@ -1193,7 +1884,7 @@
     }
 
     function packageAssetUrl(pkg) {
-        const values = [
+        const value = [
             pkg?.assetUrl,
             pkg?.assetUrl?.url,
             pkg?.assetUrlObject?.url,
@@ -1201,19 +1892,20 @@
             pkg?.unityPackageUrl?.url,
             pkg?.unityPackageUrlObject?.unityPackageUrl,
             pkg?.unityPackageUrlObject?.url,
-        ];
-        const value = values.find(candidate =>
-            typeof candidate === 'string' && candidate.trim());
+        ].find(candidate => typeof candidate === 'string' && candidate.trim());
         return value ? value.trim() : '';
     }
 
+    const PLATFORM_ALIASES = Object.freeze({ windows: 'standalonewindows', pc: 'standalonewindows', quest: 'android' });
+
     function normalizePlatformId(value) {
-        const platform = String(value || '').trim().toLowerCase();
-        if (['standalonewindows', 'windows', 'pc'].includes(platform)) {
-            return 'standalonewindows';
-        }
-        if (platform === 'quest') return 'android';
-        return platform;
+        const platform = lower(value);
+        return PLATFORM_ALIASES[platform] || platform;
+    }
+
+    function packagesFor(packages, platform) {
+        const wanted = normalizePlatformId(platform);
+        return packages.filter(pkg => normalizePlatformId(pkg?.platform) === wanted);
     }
 
     function readPackages(data) {
@@ -1251,28 +1943,26 @@
         return packages;
     }
 
+    const API_ERRORS = Object.freeze({
+        401: ['auth', 'VRChat login is required'],
+        403: ['forbidden', 'VRChat denied access'],
+        429: ['rate_limit', 'VRChat rate limit reached'],
+    });
+
     function mapApiError(error, asset = null) {
-        const details = { ...(error?.details || {}), asset };
-        if (error?.status === 401) {
-            return new VrcwError('auth', 'VRChat login is required', { status: 401, details });
-        }
-        if (error?.status === 403) {
-            return new VrcwError('forbidden', 'VRChat denied access', { status: 403, details });
-        }
-        if (error?.status === 429) {
-            return new VrcwError('rate_limit', 'VRChat rate limit reached', { status: 429, details });
-        }
-        return error;
+        const known = API_ERRORS[error?.status];
+        if (!known) return error;
+        return new VrcwError(...known, { status: error.status, details: { ...error.details, asset } });
     }
 
     async function fetchCurrentUser(asset = null) {
         let data;
         try {
-            data = await requestJson('https://vrchat.com/api/1/auth/user');
+            data = await requestJson('auth/user');
         } catch (error) {
             throw mapApiError(error, asset);
         }
-        if (!/^usr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(data?.id || '')) {
+        if (!USER_ID_RE.test(data?.id)) {
             throw new VrcwError('auth', 'VRChat did not return an authenticated user', {
                 details: { asset },
             });
@@ -1291,12 +1981,10 @@
         let item;
         try {
             if (held.isGlobal) {
-                const items = await requestJson('https://vrchat.com/api/1/inventory/global');
+                const items = await requestJson('inventory/global');
                 item = Array.isArray(items) ? items.find(entry => entry?.id === held.id) : null;
             } else {
-                item = await requestJson(
-                    `https://vrchat.com/api/1/inventory/${encodeURIComponent(held.id)}`,
-                );
+                item = await requestJson(`inventory/${encodeURIComponent(held.id)}`);
             }
         } catch (error) {
             if (error?.status === 404) throw missing();
@@ -1309,32 +1997,68 @@
     }
 
     async function verifyDownloadPermission(asset) {
-        // Worlds and avatars need no check here: VRChat decides whether to return a URL.
-        if (asset.spec.requiresInventory) await verifyInventoryItem(asset);
+        // Worlds, avatars, and items that the user looks for need no check here:
+        // VRChat decides whether to return a URL.
+        if (asset.spec.requiresInventory && !asset.skipsInventory) await verifyInventoryItem(asset);
     }
 
-    async function fetchUnityPackages(asset) {
+    // What VRChat says about an asset; everything that needs it shares one answer.
+    function getAssetData(asset, suffix = '') {
+        return memoized(assetCache, assetKey(asset) + suffix, () =>
+            requestJson(`${asset.spec.apiCollection}/${encodeURIComponent(asset.id)}${suffix}`));
+    }
+
+    function forgetAssetData(asset) {
+        for (const suffix of ['', '/files']) assetCache.delete(assetKey(asset) + suffix);
+    }
+
+    function readAssetPackages(asset, data) {
+        const packages = readPackages(data);
+        if (asset.kind !== 'cosmetic') return packages;
+        // Only the bundle as a whole has a date.
+        return packages.map(pkg => ({ created_at: data._updated_at, ...pkg }));
+    }
+
+    // Everyone may look at the avatars in the marketplace and try them on, but
+    // their files are for the people who bought them, and for the seller.
+    function isForSale(avatar) {
+        return Boolean(avatar?.productId || avatar?.publishedListings?.length || avatar?.highestPrice > 0);
+    }
+
+    // The avatars that the account has bought, by ID.
+    function getPurchases() {
+        return memoized(accountCache, 'purchases', async () => new Map(
+            (await readPages('avatars/licensed', LIST_SIZE, 10)).map(avatar => [avatar?.id, avatar])));
+    }
+
+    async function requirePurchase(asset, avatar) {
+        if (!isForSale(avatar)) return;
+        try {
+            if ((await getPurchases()).has(asset.id)) return;
+        } catch (error) {
+            throw mapApiError(error, asset);
+        }
+        const user = await memoized(accountCache, 'user', () => fetchCurrentUser(asset));
+        if (avatar.authorId === user.id) return;
+        throw new VrcwError('not_purchased', 'The account has not bought this avatar', {
+            details: { asset },
+        });
+    }
+
+    async function getPackages(asset) {
         if (asset.kind === 'image') return [{ platform: IMAGE_PLATFORM.id, assetUrl: asset.url }];
 
-        const base = `https://vrchat.com/api/1/${asset.spec.apiCollection}/${encodeURIComponent(asset.id)}`;
-        const endpoints = asset.kind === 'world' ? [base, `${base}/files`] : [base];
         const errors = [];
-
-        for (const url of endpoints) {
-            try {
-                const data = await requestJson(url);
-                const packages = readPackages(data);
-                if (packages.length && asset.kind === 'cosmetic') {
-                    // Only the bundle as a whole has a date.
-                    return packages.map(pkg => ({ created_at: data._updated_at, ...pkg }));
-                }
-                if (packages.length) return packages;
-            } catch (error) {
-                errors.push(error);
-            }
+        for (const suffix of asset.kind === 'world' ? ['', '/files'] : ['']) {
+            const data = await getAssetData(asset, suffix).catch(error => { errors.push(error); });
+            const packages = readAssetPackages(asset, data);
+            if (!packages.length) continue;
+            if (asset.kind === 'avatar') await requirePurchase(asset, data);
+            return packages;
         }
 
-        const apiError = errors.find(error => [401, 403, 429].includes(error?.status));
+        forgetAssetData(asset);
+        const apiError = errors.find(error => API_ERRORS[error?.status]);
         if (apiError) throw mapApiError(apiError, asset);
         const transportError = errors.find(error => ['timeout', 'network'].includes(error?.code));
         if (transportError) throw transportError;
@@ -1343,22 +2067,13 @@
         });
     }
 
-    function getPackages(asset) {
-        return memoized(packageCache, assetKey(asset), () => fetchUnityPackages(asset));
-    }
-
     function platformLabel(platformId) {
         return [...PLATFORMS, IMAGE_PLATFORM].find(platform => platform.id === platformId)?.label ||
             platformId;
     }
 
     function isAllowedVrchatHost(hostname) {
-        const host = String(hostname || '').toLowerCase();
-        return host === 'vrchat.com' ||
-            host === 'www.vrchat.com' ||
-            host === 'api.vrchat.cloud' ||
-            host === COSMETIC_HOST ||
-            host.endsWith('.vrchat.cloud');
+        return /^(?:(?:www\.)?vrchat\.com|(?:[^.]+\.)+vrchat\.cloud)$/.test(hostname) || hostname === COSMETIC_HOST;
     }
 
     function normalizeAssetUrl(value) {
@@ -1377,56 +2092,38 @@
         return url.href;
     }
 
-    function matchCosmeticFile(url) {
-        return url.hostname === COSMETIC_HOST ? url.pathname.match(COSMETIC_PATH_RE)?.[1] : null;
+    // Cosmetics have a host of their own, which has other addresses.
+    function downloadPath({ hostname }) {
+        return hostname === COSMETIC_HOST ? COSMETIC_PATH_RE : FILE_PATH_RE;
     }
 
-    function parsePackageAsset(pkg) {
-        if (!pkg || typeof pkg !== 'object') return null;
-        const raw = packageAssetUrl(pkg);
-        if (!raw) return null;
-
-        let url;
-        let parsedUrl;
+    // The address of a VRChat file, or null if it is something else.
+    function parseAssetUrl(value) {
         try {
-            url = normalizeAssetUrl(raw);
-            parsedUrl = new URL(url);
+            return new URL(normalizeAssetUrl(value));
         } catch {
             return null;
         }
+    }
 
-        const cosmeticFile = matchCosmeticFile(parsedUrl);
-        if (cosmeticFile) {
-            return {
-                fileId: cosmeticFile,
-                version: Number(pkg.assetVersion) || 1,
-                url,
-                variant: String(pkg.variant || '').toLowerCase() || 'standard',
-                variantSuffix: '',
-                assetVersion: Number(pkg.assetVersion || 0),
-                createdAt: pkg.created_at || null,
-                unityVersion: String(pkg.unityVersion || ''),
-                hasFileRecord: false,
-            };
-        }
-
-        const match = parsedUrl.pathname.match(FILE_PATH_RE);
-        if (!match || parsedUrl.hostname === COSMETIC_HOST) return null;
-        const version = Number.parseInt(match[2], 10);
-        const pathVariant = String(match[3] || '').toLowerCase();
-        const declaredVariant = String(pkg.variant || '').toLowerCase();
-        const variant = pathVariant || declaredVariant || 'standard';
-
+    function parsePackageAsset(pkg) {
+        const url = parseAssetUrl(packageAssetUrl(pkg) || null);
+        if (!url) return null;
+        const isCosmetic = url.hostname === COSMETIC_HOST;
+        const match = url.pathname.match(downloadPath(url));
+        if (!match) return null;
+        const assetVersion = Number(pkg.assetVersion) || 0;
+        const pathVariant = isCosmetic ? '' : lower(match[3]);
         return {
             fileId: match[1],
-            version,
-            url,
-            variant,
-            variantSuffix: pathVariant ? `/variant/${pathVariant}` : '',
-            assetVersion: Number(pkg.assetVersion || 0),
+            version: isCosmetic ? assetVersion || 1 : Number(match[2]),
+            url: url.href,
+            variant: pathVariant || lower(pkg.variant) || 'standard',
+            hasVariantUrl: Boolean(pathVariant),
+            assetVersion,
             createdAt: pkg.created_at || null,
             unityVersion: String(pkg.unityVersion || ''),
-            hasFileRecord: true,
+            hasFileRecord: !isCosmetic,
         };
     }
 
@@ -1436,18 +2133,13 @@
     }
 
     function formatFileSize(value) {
-        const bytes = readSizeBytes(value);
-        if (!bytes) return '';
+        let size = readSizeBytes(value) / 1024;
+        if (!size) return '';
         // VRChat's own "World Size" label also uses 1024-based units.
         const units = ['KB', 'MB', 'GB'];
-        let size = bytes / 1024;
         let unit = 0;
-        while (size >= 1024 && unit < units.length - 1) {
-            size /= 1024;
-            unit++;
-        }
-        const decimals = unit === 0 ? 0 : unit === 1 ? 1 : 2;
-        return `${size.toFixed(decimals)}${units[unit]}`;
+        for (; size >= 1024 && unit < units.length - 1; unit++) size /= 1024;
+        return `${size.toFixed(unit)}${units[unit]}`;
     }
 
     function formatVersionDate(value) {
@@ -1470,79 +2162,49 @@
         return versionValues(entry).join(VALUE_SEPARATOR);
     }
 
+    const VARIANTS = Object.freeze(['standard', 'security']);
+
     // Every usable package of a platform; the first one is the current version.
     function rankPackages(packages, platform) {
-        const requestedPlatform = normalizePlatformId(platform);
-        const candidates = packages
-            .filter(pkg => normalizePlatformId(pkg?.platform) === requestedPlatform)
-            .map(parsePackageAsset)
-            .filter(Boolean);
-        const knownCandidates = candidates.filter(candidate =>
-            ['standard', 'security'].includes(candidate.variant));
-        const eligible = knownCandidates.length ? knownCandidates : candidates;
-
-        const variantPriority = value => {
-            if (value === 'standard') return 0;
-            if (value === 'security') return 1;
-            return 2;
-        };
-        eligible.sort((left, right) =>
+        const candidates = packagesFor(packages, platform).map(parsePackageAsset).filter(Boolean);
+        const priority = ({ variant }) => VARIANTS.indexOf(variant) >>> 0;
+        const known = candidates.filter(({ variant }) => VARIANTS.includes(variant));
+        return (known.length ? known : candidates).sort((left, right) =>
             right.assetVersion - left.assetVersion ||
-            variantPriority(left.variant) - variantPriority(right.variant) ||
+            priority(left) - priority(right) ||
             right.version - left.version);
-        return eligible;
-    }
-
-    function selectCanonicalPackage(packages, platform) {
-        return rankPackages(packages, platform)[0] || null;
     }
 
     function versionKey(entry) {
         return `${entry.fileId}:${entry.version}`;
     }
 
+    function isUsableVersion({ deleted, status, file }) {
+        return deleted !== true && lower(status) === 'complete' && lower(file?.status) === 'complete' &&
+            typeof file.url === 'string' && Boolean(file.url);
+    }
+
     function readFileVersions(data, fileId) {
-        if (!data || !Array.isArray(data.versions)) return [];
-        const result = [];
-
-        for (const entry of data.versions) {
+        if (!Array.isArray(data?.versions)) return [];
+        return data.versions.flatMap(entry => {
             const version = Number(entry?.version);
-            if (!Number.isInteger(version) || version < 1 || entry?.deleted === true) continue;
-
-            const versionStatus = String(entry?.status || '').toLowerCase();
-            const fileStatus = String(entry?.file?.status || '').toLowerCase();
-            if (versionStatus !== 'complete' || fileStatus !== 'complete') continue;
-            if (!entry.file || typeof entry.file.url !== 'string' || !entry.file.url) continue;
-
-            let metadataUrl;
-            try {
-                metadataUrl = new URL(normalizeAssetUrl(entry.file.url));
-            } catch {
-                continue;
-            }
-            const metadataMatch = metadataUrl.pathname.match(FILE_PATH_RE);
-            if (
-                !metadataMatch ||
-                metadataMatch[1] !== fileId ||
-                Number.parseInt(metadataMatch[2], 10) !== version
-            ) continue;
-
-            result.push({
+            if (!Number.isInteger(version) || version < 1 || !isUsableVersion(entry)) return [];
+            const url = parseAssetUrl(entry.file.url);
+            const match = url?.pathname.match(FILE_PATH_RE);
+            if (match?.[1] !== fileId || Number(match[2]) !== version) return [];
+            return [{
                 version,
-                url: metadataUrl.href,
+                url: url.href,
                 fileId,
                 sizeBytes: readSizeBytes(entry.file.sizeInBytes),
                 createdAt: entry.created_at || null,
-                verified: true,
-                source: 'file',
-            });
-        }
-        return result;
+            }];
+        });
     }
 
     function getFileMetadata(fileId) {
         return memoized(fileCache, fileId, () =>
-            requestJson(`https://vrchat.com/api/1/file/${encodeURIComponent(fileId)}`));
+            requestJson(`file/${encodeURIComponent(fileId)}`));
     }
 
     // Variant bundles (…/file/variant/security) differ in size from the base
@@ -1550,11 +2212,10 @@
     async function fetchBundleSize(asset, entry) {
         // Pictures, accessories and cosmetics: ask the file host itself.
         if (asset.spec.looseExtension) return (await inspectFile(entry))?.size || null;
-        if (!['standard', 'security'].includes(entry.variant)) return null;
+        if (!VARIANTS.includes(entry.variant)) return null;
         try {
             const analysis = await requestJson(
-                `https://vrchat.com/api/1/analysis/${encodeURIComponent(entry.fileId)}/${entry.version}/${entry.variant}`,
-            );
+                `analysis/${encodeURIComponent(entry.fileId)}/${entry.version}/${entry.variant}`);
             return readSizeBytes(analysis?.fileSize);
         } catch (error) {
             console.debug('[VRChat Assets] Bundle size unavailable:', error);
@@ -1562,102 +2223,59 @@
         }
     }
 
+    function fileExtension(metadata) {
+        return lower(metadata?.extension).replace(/^\./, '');
+    }
+
     function validateFileType(asset, metadata) {
-        if (asset.spec.looseExtension) return;
-        const expected = `.${asset.spec.extension}`;
-        const actual = String(metadata?.extension || '').trim().toLowerCase();
-        const mimeType = String(metadata?.mimeType || '').trim().toLowerCase();
-        if (asset.spec.mimeType && mimeType === asset.spec.mimeType) return;
+        const { looseExtension, mimeType, extension: expected } = asset.spec;
+        if (looseExtension || mimeType && lower(metadata?.mimeType) === mimeType) return;
+        const actual = fileExtension(metadata);
         if (actual !== expected) {
             throw new VrcwError('wrong_file_type', `Expected ${expected}, got ${actual || 'unknown'}`, {
-                details: { asset, expected, actual },
+                details: { asset },
             });
         }
     }
 
     function savedExtension(asset, metadata) {
-        const actual = String(metadata?.extension || '').trim().toLowerCase().replace(/^\./, '');
+        const actual = fileExtension(metadata);
         return asset.spec.looseExtension?.test(actual) ? actual : asset.spec.extension;
     }
 
     async function loadVersions(asset, platform) {
         const packages = await getPackages(asset);
-        const canonical = selectCanonicalPackage(packages, platform);
+        const [canonical] = rankPackages(packages, platform);
+        const details = { platform, asset, packageCount: packagesFor(packages, platform).length };
         if (!canonical) {
-            // A retry must fetch a fresh avatar response instead of reusing a
-            // successful but incomplete package list for five minutes.
-            packageCache.delete(assetKey(asset));
-            const requestedPlatform = normalizePlatformId(platform);
-            const platformPackages = packages.filter(pkg =>
-                normalizePlatformId(pkg?.platform) === requestedPlatform);
-            if (platformPackages.length) {
-                throw new VrcwError(
-                    'bundle_url_unavailable',
-                    `${platformLabel(platform)} bundle exists but its URL is unavailable`,
-                    {
-                        details: {
-                            platform,
-                            asset,
-                            packageCount: platformPackages.length,
-                        },
-                    },
-                );
-            }
-            throw new VrcwError('no_platform', `No ${platformLabel(platform)} bundle`, {
-                details: { platform, asset },
-            });
+            // A retry must fetch a fresh answer instead of reusing a successful
+            // but incomplete package list for five minutes.
+            forgetAssetData(asset);
+            throw new VrcwError(details.packageCount ? 'bundle_url_unavailable' : 'no_platform',
+                `No usable ${platformLabel(platform)} bundle`, { details });
         }
 
-        const versions = new Map([[
-            canonical.version,
-            {
-                version: canonical.version,
-                url: canonical.url,
-                fileId: canonical.fileId,
-                variant: canonical.variant,
-                sizeBytes: null,
-                createdAt: canonical.createdAt,
-                unityVersion: canonical.unityVersion,
-                verified: true,
-                source: asset.spec.source,
-            },
-        ]]);
-
+        const versions = new Map([[canonical.version, { ...canonical, sizeBytes: null }]]);
         // File metadata may be partial, so the exact unityPackages URL remains
         // usable unless VRChat explicitly marks that same version invalid.
         let extension = asset.spec.extension;
         try {
-            const metadata = canonical.hasFileRecord
-                ? await getFileMetadata(canonical.fileId)
-                : null;
+            const metadata = canonical.hasFileRecord ? await getFileMetadata(canonical.fileId) : null;
             validateFileType(asset, metadata);
             extension = savedExtension(asset, metadata);
 
-            const verifiedVersions = readFileVersions(metadata, canonical.fileId);
-            const canonicalMetadata = Array.isArray(metadata?.versions)
-                ? metadata.versions.find(entry => Number(entry?.version) === canonical.version)
-                : null;
-            if (canonicalMetadata) {
-                const versionStatus = String(canonicalMetadata.status || '').toLowerCase();
-                const fileStatus = String(canonicalMetadata.file?.status || '').toLowerCase();
-                const explicitlyInvalid = canonicalMetadata.deleted === true ||
-                    versionStatus !== 'complete' ||
-                    fileStatus !== 'complete' ||
-                    typeof canonicalMetadata.file?.url !== 'string' ||
-                    !canonicalMetadata.file.url;
-                if (explicitlyInvalid) versions.delete(canonical.version);
-                else if (canonicalMetadata.created_at) {
-                    versions.get(canonical.version).createdAt = canonicalMetadata.created_at;
-                }
-            }
+            const listed = Array.isArray(metadata?.versions) &&
+                metadata.versions.find(entry => Number(entry?.version) === canonical.version);
+            if (listed && !isUsableVersion(listed)) versions.delete(canonical.version);
+            else if (listed?.created_at) versions.get(canonical.version).createdAt = listed.created_at;
 
-            for (const entry of verifiedVersions) {
+            for (const entry of readFileVersions(metadata, canonical.fileId)) {
                 // A variant package exists only for the current version. Keep
                 // it, and add the older versions that the file itself lists.
-                if (canonical.variantSuffix && entry.version >= canonical.version) continue;
+                if (canonical.hasVariantUrl && entry.version >= canonical.version) continue;
                 versions.set(entry.version, {
                     ...entry,
-                    variant: canonical.variantSuffix ? 'standard' : canonical.variant,
+                    variant: canonical.hasVariantUrl ? 'standard' : canonical.variant,
                     unityVersion: canonical.unityVersion,
                 });
             }
@@ -1668,16 +2286,12 @@
 
         const current = versions.get(canonical.version);
         if (current && !current.sizeBytes) current.sizeBytes = await fetchBundleSize(asset, current);
-
-        const result = [...versions.values()]
+        if (!versions.size) {
+            throw new VrcwError('no_platform', `No ${platformLabel(platform)} bundle`, { details });
+        }
+        return [...versions.values()]
             .map(entry => ({ ...entry, extension }))
             .sort((a, b) => b.version - a.version);
-        if (!result.length) {
-            throw new VrcwError('no_platform', `No ${platformLabel(platform)} bundle`, {
-                details: { platform, asset },
-            });
-        }
-        return result;
     }
 
     function getVersions(asset, platform) {
@@ -1702,7 +2316,7 @@
             const { unityVersion, hasFileRecord } = packages[0];
             const addPackages = () => {
                 for (const pkg of packages) {
-                    found.set(versionKey(pkg), { ...pkg, sizeBytes: null, source: 'package' });
+                    found.set(versionKey(pkg), { ...pkg, sizeBytes: null });
                 }
             };
             if (!hasFileRecord) {
@@ -1748,43 +2362,19 @@
     // Encryption and size: read the first bytes of a file, never the file itself
     // ------------------------------------------------------------------
 
-    function readHeaderWithGM(url) {
-        const request = gmRequestFunction();
-        return new Promise((resolve, reject) => {
-            const fail = reason => reject(new VrcwError('network', 'File header unavailable', {
-                details: reason,
-            }));
-            const handle = request({
-                method: 'GET',
-                url,
-                headers: { Range: `bytes=0-${HEADER_BYTES - 1}` },
-                responseType: 'arraybuffer',
-                timeout: API_TIMEOUT_MS,
-                anonymous: false,
-                withCredentials: true,
-                onprogress(progress) {
-                    // The server ignored the range: stop instead of loading it all.
-                    if (Number(progress?.loaded) > 65536) {
-                        handle?.abort?.();
-                        fail('range ignored');
-                    }
-                },
-                onload(response) {
-                    if (![200, 206].includes(Number(response.status)) || !response.response) {
-                        fail(response.status);
-                        return;
-                    }
-                    const bytes = new Uint8Array(response.response);
-                    const total = /^content-range:.*\/(\d+)\s*$/im.exec(response.responseHeaders || '');
-                    resolve({
-                        header: String.fromCharCode(...bytes.subarray(0, HEADER_BYTES)),
-                        size: total ? total[1] : Number(response.status) === 200 && bytes.length,
-                    });
-                },
-                ontimeout: fail,
-                onerror: fail,
-            });
+    async function readHeaderWithGM(url) {
+        const { response, responseHeaders, status } = await requestWithGM(url, {
+            headers: { Range: `bytes=0-${HEADER_BYTES - 1}` },
+            responseType: 'arraybuffer',
+            // The server ignored the range: stop instead of loading it all.
+            onProgress: ({ loaded }, stop) => { if (loaded > 65536) stop(); },
         });
+        const bytes = new Uint8Array(response);
+        const total = /^content-range:.*\/(\d+)\s*$/im.exec(responseHeaders || '');
+        return {
+            header: String.fromCharCode(...bytes.subarray(0, HEADER_BYTES)),
+            size: total ? total[1] : Number(status) === 200 && bytes.length,
+        };
     }
 
     async function readFileHeader(url) {
@@ -1807,7 +2397,7 @@
             return info;
         } catch (error) {
             console.debug('[VRChat Assets] File check skipped:', error);
-            if (/\b429$/.test(String(error?.details))) apiPausedUntil = Date.now() + API_PAUSE_MS;
+            if (error?.status === 429) apiPausedUntil = Date.now() + API_PAUSE_MS;
             return null;
         }
     }
@@ -1855,29 +2445,14 @@
     }
 
     // type: one item type, or several separated by commas.
-    async function fetchInventoryItems({ type, archived }) {
-        const items = [];
-        for (let page = 0; page < INVENTORY_MAX_PAGES; page++) {
-            const query = new URLSearchParams({
-                n: String(INVENTORY_PAGE_SIZE),
-                offset: String(page * INVENTORY_PAGE_SIZE),
-                types: type,
-                archived: String(archived),
-            });
-            let data;
-            try {
-                data = await requestJson(`https://vrchat.com/api/1/inventory?${query}`);
-            } catch (error) {
-                throw mapApiError(error);
-            }
-            const batch = Array.isArray(data?.data) ? data.data : [];
-            items.push(...batch);
-            if (batch.length < INVENTORY_PAGE_SIZE || items.length >= Number(data.totalCount)) break;
-        }
-
+    async function fetchInventoryItems({ type, archived, maxPages = INVENTORY_MAX_PAGES }) {
+        const query = new URLSearchParams({ types: type, archived: String(archived) });
+        const items = await readPages(`inventory?${query}`, LIST_SIZE, maxPages).catch(error => {
+            throw mapApiError(error);
+        });
         if (!archived) {
             try {
-                const globals = await requestJson('https://vrchat.com/api/1/inventory/global');
+                const globals = await requestJson('inventory/global');
                 if (Array.isArray(globals)) {
                     items.push(...globals
                         .filter(item => type.split(',').includes(item?.itemType))
@@ -1891,13 +2466,7 @@
     }
 
     function makeImageAsset(value) {
-        let url;
-        try {
-            url = new URL(normalizeAssetUrl(value));
-        } catch {
-            return null;
-        }
-        const match = url.pathname.match(IMAGE_PATH_RE);
+        const match = parseAssetUrl(value || null)?.pathname.match(IMAGE_PATH_RE);
         const asset = match && makeAsset(ASSET_TYPES.image, match[1]);
         if (!asset) return null;
         asset.url = `https://vrchat.com/api/1/file/${asset.id}/${match[2]}/file`;
@@ -1923,7 +2492,11 @@
             const assets = inventoryItemAssets(item);
             if (!assets.length) continue;
             for (const asset of assets) {
-                asset.inventoryItem = { id: item.id, isGlobal: item.isGlobal === true };
+                asset.inventoryItem = {
+                    id: item.id,
+                    name: String(item.name || '').trim(),
+                    isGlobal: item.isGlobal === true,
+                };
             }
             const [asset, effect] = assets;
             if (effect) asset.effect = effect;
@@ -1944,13 +2517,850 @@
     }
 
     // ------------------------------------------------------------------
+    // IDs entered by the user: what VRChat has under that ID
+    // ------------------------------------------------------------------
+
+    const ITEM_TYPES = Object.freeze({
+        prop: 'prop',
+        accessory: 'accessory',
+        cosmetic: 'droneskin,portalskin,warpeffect,loadingscreen,emoji',
+        image: 'emoji,sticker',
+    });
+    const itemCache = new Map();
+
+    function mapLookupError(error, asset) {
+        if (error?.status !== 404) return mapApiError(error, asset);
+        return new VrcwError('not_found', 'Nothing has this ID', { status: 404, details: { asset } });
+    }
+
+    function pictureUrls(...values) {
+        return values.filter(value => /^https:\/\//.test(value || ''));
+    }
+
+    // pictures: the addresses of its picture, best first.
+    function describeAsset(data) {
+        return {
+            name: String(data?.name || '').trim(),
+            pictures: pictureUrls(data?.thumbnailImageUrl, data?.imageUrl),
+            tags: readTags(data || {}),
+            createdAt: data?._created_at || data?.created_at,
+        };
+    }
+
+    // Returns the asset and what describeAsset() returns.
+    async function lookUpAsset(asset) {
+        if (asset.kind === 'image') return lookUpImage(asset);
+        const data = await getAssetData(asset).catch(error => {
+            throw mapLookupError(error, asset);
+        });
+        return { asset, ...describeAsset(data) };
+    }
+
+    async function lookUpImage(asset) {
+        let metadata = null;
+        try {
+            metadata = await getFileMetadata(asset.id);
+        } catch (error) {
+            // VRChat keeps the details of its own files to itself but shows the
+            // pictures. Emojis and stickers have a single version.
+            if (![403, 404].includes(error?.status)) throw mapLookupError(error, asset);
+        }
+        let version = 1;
+        if (metadata) {
+            const type = fileExtension(metadata);
+            if (!asset.spec.looseExtension.test(type) && !/^image\//.test(metadata.mimeType || '')) {
+                throw new VrcwError('not_image', `Not a picture: ${type}`, { details: { asset } });
+            }
+            const versions = readFileVersions(metadata, asset.id).map(entry => entry.version);
+            if (!versions.length) throw mapLookupError({ status: 404 }, asset);
+            version = Math.max(...versions);
+        }
+        const url = `https://vrchat.com/api/1/file/${asset.id}/${version}/file`;
+        return {
+            asset: { ...asset, url },
+            name: '',
+            pictures: [`https://vrchat.com/api/1/image/${asset.id}/${version}/256`, url],
+            // Nothing else shows that the file exists and is a picture.
+            isUnconfirmed: !metadata,
+            tags: readTags(metadata || {}),
+            createdAt: metadata?.versions?.[0]?.created_at,
+        };
+    }
+
+    // VRChat gives no picture for some items and no title for emojis and
+    // stickers: the same item in the account's inventory has both.
+    async function findInventoryItem(asset) {
+        const type = ITEM_TYPES[asset.kind];
+        for (const archived of [false, true]) {
+            const items = await memoized(itemCache, `${type}:${archived}`,
+                () => fetchInventoryItems({ type, archived }));
+            const item = items.find(entry =>
+                inventoryItemAssets(entry).some(({ id }) => id === asset.id));
+            if (item) {
+                return {
+                    name: String(item.name || '').trim(),
+                    pictures: pictureUrls(item.metadata?.imageUrl, item.imageUrl),
+                };
+            }
+        }
+        return { name: '', pictures: [] };
+    }
+
+    // ------------------------------------------------------------------
+    // Search: the inventory items that VRChat lists by title, owned or not
+    // ------------------------------------------------------------------
+
+    const SEARCH_TYPES = Object.freeze(Object.values(INVENTORY_TYPES).join(',').split(','));
+    const SEARCH_MAX_PAGES = 50;
+    // Shorter parts would match almost every ID.
+    const MIN_ID_QUERY = 3;
+    const MIN_TAG_QUERY = 2;
+    // VRChat lists all its cosmetics. Of the other items that the account does not
+    // own, it only lists the IDs of the templates that it has handed out ("drops"),
+    // so each of them has to be read: slowly, and only once a month.
+    const PUBLISHED_TYPES = Object.freeze(INVENTORY_TYPES.cosmetics.split(','));
+    const TEMPLATE_ID_RE = new RegExp(`^invt_${UUID_PATTERN}$`);
+    const TEMPLATE_INTERVAL_MS = 1000;
+    const TEMPLATE_LIMIT = 200;
+    const TEMPLATE_FAILURE_LIMIT = 3;
+    const TEMPLATES_KEY = 'vrcwTemplates';
+    // Changes whenever compactTemplate() keeps something else.
+    const TEMPLATES_FORMAT = 2;
+    const TEMPLATES_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+    // Found in public sources (item.md), in case no list has them.
+    const KNOWN_TEMPLATES = Object.freeze([
+        'invt_616b68bc-59b7-43cc-94cb-2c05d2305775',
+        'invt_aee7eecb-69c4-48f1-a6d9-0c76fac88db3',
+        'invt_7839a7a2-644e-4e6e-bdee-b745650c14be',
+        'invt_e5398be4-2ef9-4fcc-849c-1e9dc771664a',
+        'invt_08e50f24-8807-4ec2-a0f9-9e008371280b',
+        'invt_1f11aa73-8f05-4d50-a1a8-c59074d03ce2',
+    ]);
+
+    // As on the pages of the inventory: these categories consist of several.
+    const CATEGORY_GROUPS = Object.freeze({
+        item: ['companion', 'prop', 'item'],
+        cosmetic: [...PUBLISHED_TYPES, 'cosmetic'],
+    });
+
+    // Upper case, full-width letters, and extra spaces make no difference.
+    function searchableText(value) {
+        return String(value || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+    }
+
+    function searchableTag(value) {
+        return searchableText(String(value || '').replace(/_/g, ' '));
+    }
+
+    // What VRChat attaches to an item: its tags and collections, and VRC+.
+    function readTags({ tags, collections, flags }) {
+        const list = value => Array.isArray(value) ? value : [];
+        return [...new Set([
+            ...list(tags).map(tag => String(tag).replace(/^author_tag_/, '')),
+            ...list(collections).map(String),
+            ...(list(flags).includes('vrc_plus_exclusive') ? ['VRC+'] : []),
+        ])].filter(tag => tag.trim());
+    }
+
+    // The [key, name] pairs of some of the names.
+    function namesOf(names, ...keys) {
+        return keys.map(key => [key, names[key]]);
+    }
+
+    // The category counts as a tag as well, in the language of the user and in English.
+    function categoryNames(category) {
+        const group = Object.keys(CATEGORY_GROUPS).find(name => CATEGORY_GROUPS[name].includes(category));
+        return [category, group].filter(Boolean)
+            .flatMap(name => [text.categories[name], MESSAGES.en.categories[name]]);
+    }
+
+    // 0: the whole title or ID, 1: start of the title, 2: part of the title,
+    // 3: part of a tag, 4: part of the ID, -1: no match. #… does not search the IDs.
+    // 5: VRChat's own search lists it, for example because of its description.
+    function matchRank(entry, query) {
+        if (entry.title === query || entry.id === query || entry.aliases.includes(query)) return 0;
+        if (entry.title.startsWith(query)) return 1;
+        if (entry.title.includes(query)) return 2;
+        const tag = searchableTag(query.replace(/^#/, ''));
+        const isTagQuery = query.startsWith('#') || tag.length >= MIN_TAG_QUERY;
+        if (isTagQuery && entry.tagTexts.some(value => value.includes(tag))) return 3;
+        return query.length >= MIN_ID_QUERY && entry.id.includes(query) ? 4 : -1;
+    }
+
+    const { compare: compareText } = new Intl.Collator(undefined, { numeric: true });
+    // Items without a title or a date come last, whatever the direction.
+    const byTitle = (a, b, direction = 1) => !a.title - !b.title ||
+        direction * compareText(a.title, b.title) || compareText(a.id, b.id);
+    const SEARCH_ORDERS = Object.freeze({
+        match: (a, b) => a.rank - b.rank || byTitle(a.entry, b.entry),
+        newest: ({ entry: a }, { entry: b }) => b.createdAt - a.createdAt || byTitle(a, b),
+        oldest: ({ entry: a }, { entry: b }) => !a.createdAt - !b.createdAt ||
+            a.createdAt - b.createdAt || byTitle(a, b),
+        ascending: ({ entry: a }, { entry: b }) => byTitle(a, b),
+        descending: ({ entry: a }, { entry: b }) => byTitle(a, b, -1),
+    });
+
+    // Without a value, everything in the category.
+    function searchEntries(entries, value, { category = '', order = 'match', listed = null } = {}) {
+        const query = searchableText(value);
+        const categories = CATEGORY_GROUPS[category] || [category];
+        const rankOf = entry => {
+            const rank = query ? matchRank(entry, query) : 1;
+            return rank < 0 && listed?.has(entry) ? 5 : rank;
+        };
+        return [...entries]
+            .filter(entry => !category || categories.includes(entry.category))
+            .map(entry => ({ entry, rank: rankOf(entry) }))
+            .filter(({ rank }) => rank >= 0)
+            .sort(SEARCH_ORDERS[order]);
+    }
+
+    // Columns of the grid in the picture of an animated emoji or sticker.
+    function pictureColumns(metadata) {
+        const frames = metadata?.animated ? Number(metadata.frames) || 1 : 1;
+        return frames === 1 ? 1 : frames <= 4 ? 2 : frames <= 16 ? 4 : 8;
+    }
+
+    function readStoredTemplates() {
+        try {
+            const stored = JSON.parse(readStorage(TEMPLATES_KEY));
+            if (stored?.format === TEMPLATES_FORMAT && stored.until > Date.now()) return stored;
+        } catch {
+            // Nothing is stored yet, or it is damaged: read the templates again.
+        }
+        return { format: TEMPLATES_FORMAT, until: Date.now() + TEMPLATES_TTL_MS, items: {} };
+    }
+
+    // The parts of a template that the search needs.
+    function compactTemplate(id, template) {
+        const { name, itemType, itemTypeLabel, imageUrl, metadata, tags, collections, flags } = template;
+        const { propId, propKind, avatarpartId, assetBundleId, animated, frames } = metadata || {};
+        return {
+            id, name, itemType, itemTypeLabel, imageUrl, tags, collections, flags,
+            created_at: template.created_at,
+            metadata: {
+                propId, propKind, avatarpartId, assetBundleId, animated, frames,
+                imageUrl: metadata?.imageUrl,
+                inventoryItemsToInstantiate: metadata?.inventoryItemsToInstantiate,
+            },
+        };
+    }
+
+    // Collects the items while the user searches, and calls onChange after each step.
+    // A request holds what the search box asks for: value, category, order, and limit.
+    function createCatalog() {
+        const entries = new Map();
+        const catalog = {
+            entries, onChange: null, isLoading: false, error: null, progress: null,
+            loadLists, loadTemplates, lookUp, view,
+            work: (readRequest, isWanted) => loadTemplates(isWanted),
+        };
+        const templates = new Set();
+        const finished = new Set();
+        const stored = readStoredTemplates();
+        let lists = null;
+        let listsExpireAt = 0;
+        let isReadingTemplates = false;
+        let requestCount = 0;
+        let failureCount = 0;
+        return catalog;
+
+        function view(request) {
+            const { value, limit } = request;
+            const found = searchEntries(entries.values(), value, request);
+            const elsewhere = !found.length && request.category &&
+                searchEntries(entries.values(), value).length;
+            return {
+                hits: found.slice(0, limit),
+                more: found.length > limit && text.searchMore(found.length - limit),
+                count: text.searchCount(found.length),
+                nothing: elsewhere ? text.searchElsewhere(elsewhere) : text.inventorySearch.none,
+            };
+        }
+
+        function addEntry({
+            asset, effect, name, category, pictures, columns = 1, aliases = [],
+            tags = [], typeLabel = '', createdAt,
+        }) {
+            const key = assetKey(asset);
+            const known = entries.get(key);
+            if (known) {
+                known.aliases = [...new Set([...known.aliases, ...aliases])];
+                return;
+            }
+            const searched = withoutInventoryCheck(asset);
+            if (effect) searched.effect = withoutInventoryCheck(effect);
+            entries.set(key, {
+                id: asset.id, asset: searched, name, title: searchableText(name),
+                category, labels: [text.categories[category]], pictures, columns, aliases, tags,
+                tagTexts: [...tags, typeLabel, ...categoryNames(category)].map(searchableTag),
+                createdAt: Date.parse(createdAt) || 0,
+            });
+        }
+
+        function addItems(items) {
+            for (const item of items) {
+                if (!SEARCH_TYPES.includes(item?.itemType)) continue;
+                const [asset, effect] = inventoryItemAssets(item);
+                if (!asset) continue;
+                addEntry({
+                    asset,
+                    effect,
+                    name: String(item.name || '').trim(),
+                    category: item.itemType === 'prop'
+                        ? ['prop', 'companion'][item.metadata?.propKind] || 'item' : item.itemType,
+                    pictures: pictureUrls(item.imageUrl, item.metadata?.imageUrl),
+                    columns: pictureColumns(item.metadata),
+                    aliases: [item.id, item.templateId, effect?.id].filter(Boolean),
+                    tags: readTags(item),
+                    typeLabel: item.itemTypeLabel,
+                    // When the item was created, not when the account received it.
+                    // The user's own images share one template.
+                    createdAt: !item.flags?.includes('ugc') && item.template_created_at || item.created_at,
+                });
+            }
+            catalog.onChange?.();
+        }
+
+        function addTemplateIds(ids) {
+            for (const id of Array.isArray(ids) ? ids : []) {
+                if (TEMPLATE_ID_RE.test(id)) templates.add(id);
+            }
+        }
+
+        async function readList(path) {
+            const data = await requestJson(path);
+            return Array.isArray(data) ? data : [];
+        }
+
+        async function readOwned() {
+            const type = SEARCH_TYPES.join(',');
+            for (const archived of [false, true]) {
+                addItems(await fetchInventoryItems({ type, archived, maxPages: SEARCH_MAX_PAGES }));
+            }
+        }
+
+        async function readPublished(type) {
+            const items = await readList(`cosmetics/index/${type}`);
+            const isComplete = item => Boolean(item?.metadata?.assetBundleId);
+            addItems(items.filter(isComplete));
+            addTemplateIds(items.filter(item => !isComplete(item)).map(item => item?.id));
+        }
+
+        // Items made with VRChat's own tools, as far as VRChat lists them.
+        async function readProps() {
+            for (const prop of (await readPages('props', LIST_SIZE, 5)).filter(isIntact)) {
+                const asset = makeAsset(ASSET_TYPES.prop, prop.id);
+                if (asset) addEntry({ asset, ...describeAsset(prop), category: 'item' });
+            }
+        }
+
+        async function readDrops() {
+            const start = drop => Date.parse(drop?.startDropDate) || 0;
+            const drops = (await readList('inventory/drops'))
+                // What VRChat has not handed out yet stays a surprise.
+                .filter(drop => drop && !drop.isDisabled && start(drop) <= Date.now())
+                .sort((a, b) => start(b) - start(a));
+            for (const drop of drops) addTemplateIds(drop.templateIds);
+        }
+
+        // These lists are the same for everyone and hardly change. The search
+        // also works without them, so a failure is no reason for a message.
+        async function readPublic(owned) {
+            const steps = [
+                ...PUBLISHED_TYPES.map(type => [type, () => readPublished(type)]),
+                ['drops', readDrops],
+                // What the inventory says about the same item is more precise.
+                ['props', () => owned.then(readProps)],
+            ];
+            for (const [name, read] of steps) {
+                if (finished.has(name)) continue;
+                try {
+                    await read();
+                    finished.add(name);
+                } catch (error) {
+                    console.debug(`[VRChat Assets] List unavailable: ${name}`, error);
+                }
+            }
+            addTemplateIds(KNOWN_TEMPLATES);
+        }
+
+        function loadLists() {
+            if (lists && Date.now() < listsExpireAt) return lists;
+            listsExpireAt = Infinity;
+            catalog.isLoading = true;
+            catalog.error = null;
+            const owned = readOwned().catch(error => {
+                logControlError(error);
+                catalog.error = error;
+            });
+            lists = Promise.all([owned, readPublic(owned)]).then(() => {
+                catalog.isLoading = false;
+                listsExpireAt = Date.now() + (catalog.error ? INVENTORY_RETRY_MS : CACHE_TTL_MS);
+                catalog.onChange?.();
+            });
+            return lists;
+        }
+
+        async function readTemplate(id) {
+            if (!Object.hasOwn(stored.items, id)) {
+                let item = null;
+                try {
+                    item = compactTemplate(id, await requestJson(`inventory/template/${id}`));
+                } catch (error) {
+                    if (error?.status !== 404) throw error;
+                }
+                stored.items[id] = item;
+                writeStorage(TEMPLATES_KEY, JSON.stringify(stored));
+            }
+            finished.add(id);
+            const item = stored.items[id];
+            if (!item) return false;
+            addTemplateIds(item.metadata.inventoryItemsToInstantiate);
+            addItems([item]);
+            return true;
+        }
+
+        // Runs only as long as the user is searching, and continues next time.
+        async function loadTemplates(isWanted) {
+            if (isReadingTemplates) return;
+            isReadingTemplates = true;
+            try {
+                await loadLists();
+                while (!catalog.error && isWanted()) {
+                    // The set grows whenever a bundle turns out to contain other items.
+                    const waiting = [...templates].filter(id => !finished.has(id));
+                    const id = waiting.find(name => Object.hasOwn(stored.items, name)) || waiting[0];
+                    if (!id) return;
+                    if (!Object.hasOwn(stored.items, id)) {
+                        if (requestCount >= TEMPLATE_LIMIT || failureCount >= TEMPLATE_FAILURE_LIMIT) return;
+                        requestCount++;
+                        catalog.progress = { done: templates.size - waiting.length, total: templates.size };
+                        catalog.onChange?.();
+                        const wait = Math.max(TEMPLATE_INTERVAL_MS, apiPausedUntil - Date.now());
+                        await new Promise(resolve => setTimeout(resolve, wait));
+                    }
+                    try {
+                        await readTemplate(id);
+                    } catch (error) {
+                        // After a rate limit, the same template is read again later.
+                        if (error?.status === 429) continue;
+                        console.debug('[VRChat Assets] Template unavailable:', error);
+                        finished.add(id);
+                        failureCount++;
+                    }
+                }
+            } finally {
+                isReadingTemplates = false;
+                catalog.progress = null;
+                catalog.onChange?.();
+            }
+        }
+
+        // Finds a complete ID that is in none of the lists.
+        async function lookUp({ value }) {
+            const id = searchableText(value);
+            const asset = assetFromId(id);
+            const isTemplate = TEMPLATE_ID_RE.test(id);
+            if (!asset && !isTemplate) return;
+            await loadLists();
+            if ([...entries.values()].some(entry => matchRank(entry, id) === 0)) return;
+            if (isTemplate) {
+                try {
+                    await readTemplate(id);
+                } catch (error) {
+                    throw mapApiError(error);
+                }
+                return;
+            }
+            const found = await lookUpAsset(asset);
+            const { tags } = found;
+            if (tags.includes('gallery') || (found.isUnconfirmed && !await loadPicture(found.pictures))) return;
+            const pictureType = ['emoji', 'sticker'].find(type => tags.some(tag => tag.startsWith(type)));
+            const category = asset.kind === 'prop' ? 'item' : asset.kind === 'image' && pictureType || asset.kind;
+            addEntry({ ...found, category });
+            catalog.onChange?.();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Search: avatars and worlds, as far as VRChat lists them
+    // ------------------------------------------------------------------
+
+    const CHECKS_AT_ONCE = 3;
+    const CONNECTION_ERRORS = Object.freeze(['auth', 'rate_limit', 'network', 'timeout']);
+    // A database of public avatars that players keep, not VRChat. It learns what
+    // the user searches for, so nothing is sent to it until the user agrees.
+    const COMMUNITY_URL = 'https://paw-api.amelia.fun/vrcx_search?n=50&search=';
+    const COMMUNITY_KEY = 'vrcwCommunitySearch';
+
+    // Add-ons for Firefox that send a text to a third party need a consent dialog
+    // of the browser, which a page cannot open. There, the search does without it.
+    function isCommunityAllowed() {
+        return !globalThis.chrome?.runtime?.getURL?.('').startsWith('moz-extension:');
+    }
+
+    function isCommunityWanted() {
+        return isCommunityAllowed() && readStorage(COMMUNITY_KEY) === 'on';
+    }
+
+    const listOf = (path, maxPages, size = LIST_SIZE) => onPage => readPages(path, size, maxPages, onPage);
+
+    // VRChat keeps what its author or the moderation deleted as "hidden".
+    function isIntact(data) {
+        return ['public', 'private'].includes(data?.releaseStatus) && !data.pendingUpload &&
+            !/^[\s?]*$/.test(data.name || '');
+    }
+
+    const isPublic = data => isIntact(data) && data.releaseStatus === 'public';
+    const isPrivate = data => isIntact(data) && data.releaseStatus === 'private';
+
+    // What the search boxes look through:
+    //   lists         read as a whole, as soon as the user opens the search
+    //   searchPath    VRChat's own search for a text, or '' if it is of no use;
+    //                 isSearchOptional: a refusal is not worth a message
+    //   isListed      whether something belongs to the hits of a text
+    //   isAvailable   whether it may be shown to those who enter its ID or URL
+    const PUBLIC_AVATARS = Object.freeze({
+        type: ASSET_TYPES.avatar,
+        messages: text.avatarSearch,
+        lists: [
+            listOf('avatars?featured=true&releaseStatus=public&sort=updated&order=descending', 3),
+            listOf('avatars?user=me&releaseStatus=public&sort=updated&order=descending', 3),
+            listOf('avatars/favorites?sort=updated', 10, 50),
+        ],
+        searchPath: query => query &&
+            `avatars?marketplace=free&releaseStatus=public&metadata=true&sort=relevance&${query}`,
+        maxPages: 4,
+        isListed: isPublic,
+        isAvailable: isPublic,
+        hasUrl: true,
+        hasCommunity: true,
+    });
+    // Avatars for sale are "private" everywhere except in the marketplace.
+    const MARKETPLACE_ORDERS = Object.freeze({
+        match: 'relevance', newest: 'listingDate&order=descending', oldest: 'listingDate&order=ascending',
+        ascending: 'name&order=ascending', descending: 'name&order=descending',
+    });
+    const MARKETPLACE = Object.freeze({
+        type: ASSET_TYPES.avatar,
+        messages: text.marketplaceSearch,
+        lists: [async onPage => onPage([...(await getPurchases()).values()])],
+        // Without a text, the marketplace is read in the order in which it is shown.
+        searchPath: (query, { order, owner }) => owner === 'owned' ? ''
+            : `avatars?marketplace=paid&metadata=true&sort=${
+                MARKETPLACE_ORDERS[query || order !== 'match' ? order : 'ascending']}${query && `&${query}`}`,
+        maxPages: 10,
+        isListed: data => isPrivate(data) || isIntact(data) && isForSale(data),
+        isAvailable: isIntact,
+        getOwned: getPurchases,
+    });
+    const PRIVATE_WORLDS = Object.freeze({
+        type: ASSET_TYPES.world,
+        messages: text.worldSearch,
+        lists: [
+            listOf('worlds?user=me&releaseStatus=private&sort=updated&order=descending', 5),
+            listOf('worlds/recent?releaseStatus=private', 3),
+            listOf('worlds/favorites', 4),
+        ],
+        // VRChat decides whose private worlds it names, if any.
+        searchPath: query => query && `worlds?releaseStatus=private&sort=relevance&${query}`,
+        isSearchOptional: true,
+        maxPages: 4,
+        isListed: isPrivate,
+        isAvailable: isIntact,
+        hasUrl: true,
+    });
+
+    function styleKey(name) {
+        const key = String(name || '').toLowerCase().replace(/[^a-z]/g, '');
+        return Object.hasOwn(text.styles, key) ? key : '';
+    }
+
+    // An impostor is a substitute that VRChat makes, not the avatar.
+    function bundlesOf(data) {
+        return readPackages(data).filter(pkg => !/impostor/i.test(pkg.variant || '') &&
+            PLATFORM_IDS.includes(normalizePlatformId(pkg.platform)));
+    }
+
+    // Whether VRChat says that the file is gone. A file that it does not talk
+    // about, or whose URL it withholds, is no reason to hide the avatar.
+    async function isBundleMissing(packages) {
+        const bundles = PLATFORM_IDS.map(id => rankPackages(packages, id)[0])
+            .filter(bundle => bundle?.hasFileRecord);
+        for (const { fileId } of bundles) {
+            try {
+                const metadata = await getFileMetadata(fileId);
+                if (!Array.isArray(metadata?.versions) || readFileVersions(metadata, fileId).length) return false;
+            } catch (error) {
+                if ([401, 429].includes(error?.status)) throw error;
+                if (error?.status !== 404) return false;
+            }
+        }
+        return bundles.length > 0;
+    }
+
+    // The lists of VRChat can be out of date. So each entry is read once more before
+    // it is shown. entry.state is empty until then, and "shown" or "dropped" after it,
+    // or "failed" if VRChat did not answer: such an entry is asked for again later.
+    function createListedCatalog(source) {
+        const { type, messages } = source;
+        const entries = new Map();
+        const catalog = {
+            entries, onChange: null, isLoading: false, error: null, progress: null,
+            loadLists, lookUp, view, work, forgetSearches: () => searches.clear(),
+        };
+        // What VRChat's search has answered so far, for each request.
+        const searches = new Map();
+        let owned = new Map();
+        let ownedReading = null;
+        let lists = null;
+        let listsExpireAt = 0;
+        let listError = null;
+        let lastWork = null;
+        let isWorking = false;
+        return catalog;
+
+        function describe(data) {
+            const name = String(data.name || '').trim();
+            const author = String(data.authorName || '').trim();
+            const tags = readTags(data).filter(tag => !/^(?:system|admin)_/.test(tag));
+            const styles = [data.styles?.primary, data.styles?.secondary].map(styleKey).filter(Boolean);
+            const styleNames = styles.map(key => text.styles[key]);
+            return {
+                name, title: searchableText(name), styles, tags: [...styleNames, ...tags],
+                labels: [
+                    author && text.author(author), owned.has(data.id) && text.owners.owned,
+                ].filter(Boolean),
+                tagTexts: [
+                    ...tags, author, ...styleNames, ...styles.map(key => MESSAGES.en.styles[key]),
+                ].map(searchableTag),
+                pictures: pictureUrls(data.thumbnailImageUrl, data.imageUrl),
+                createdAt: Date.parse(data.listingDate || data.created_at) || 0,
+                isListed: source.isListed(data),
+            };
+        }
+
+        // Returns the entry; a new one waits for its check.
+        function addEntry(data) {
+            const asset = makeAsset(type, String(data?.id || '').toLowerCase());
+            if (!asset) return null;
+            if (!entries.has(asset.id)) {
+                const { id, kind } = asset;
+                entries.set(id, {
+                    id, asset, url: source.hasUrl && `https://vrchat.com/home/${kind}/${id}`,
+                    aliases: [], state: '', ...describe(data),
+                });
+            }
+            return entries.get(asset.id);
+        }
+
+        function addEntries(items) {
+            const added = items.filter(source.isListed).map(addEntry).filter(Boolean);
+            catalog.onChange?.();
+            return added;
+        }
+
+        function loadLists() {
+            if (lists && Date.now() < listsExpireAt) return lists;
+            listsExpireAt = Infinity;
+            catalog.isLoading = true;
+            const errors = [];
+            const load = read => read(addEntries).catch(error => {
+                console.debug('[VRChat Assets] List unavailable:', error);
+                errors.push(error);
+            });
+            ownedReading = source.getOwned?.().then(found => { owned = found; }, () => {});
+            lists = Promise.all([ownedReading, ...source.lists.map(load)]).then(() => {
+                // The search works with some of the lists as well.
+                listError = errors.length === source.lists.length ? mapApiError(errors[0]) : null;
+                catalog.error = listError?.code === 'auth' ? listError : null;
+                catalog.isLoading = false;
+                listsExpireAt = Date.now() + (errors.length ? INVENTORY_RETRY_MS : CACHE_TTL_MS);
+                catalog.onChange?.();
+                resume();
+            });
+            return lists;
+        }
+
+        // A pasted URL or ID, in upper or lower case.
+        function idIn(value) {
+            return String(value || '').toLowerCase().match(type.idPattern)?.[1] || '';
+        }
+
+        function queryOf({ value }) {
+            return searchableText(value).replace(/^#/, '');
+        }
+
+        function searchPath(request) {
+            const query = queryOf(request);
+            // The profile of an author: what this person has made.
+            const author = query.match(USER_ID_RE);
+            if (author) return source.searchPath(`userId=${author[0]}`, request);
+            // One Latin letter would match almost everything, and an address nothing.
+            if (/^[\x20-\x7e]$|(?:avtr|wrld)_|vrchat\.com|^https?:/.test(query)) return '';
+            return source.searchPath(query && `search=${encodeURIComponent(query)}`, request);
+        }
+
+        function hasNextPage(request) {
+            const search = searches.get(searchPath(request));
+            return Boolean(search?.hasNext && search.pages < source.maxPages);
+        }
+
+        async function searchNextPage(request) {
+            const path = searchPath(request);
+            if (!path) return;
+            if (!searches.has(path)) {
+                searches.set(path, { listed: new Set(), pages: 0, offset: 0, hasNext: true, reading: null });
+                const query = queryOf(request);
+                if (source.hasCommunity && isCommunityWanted() && !USER_ID_RE.test(query)) {
+                    void searchCommunity(query, searches.get(path));
+                }
+            }
+            const search = searches.get(path);
+            search.reading ||= readSearchPage(path, search).finally(() => { search.reading = null; });
+            await search.reading;
+        }
+
+        async function readSearchPage(path, search) {
+            try {
+                const { items, hasNext } = await readPage(path, LIST_SIZE / 2, search.offset);
+                for (const entry of addEntries(items)) search.listed.add(entry);
+                search.hasNext = hasNext;
+                search.offset += items.length;
+                search.pages++;
+            } catch (error) {
+                search.hasNext = false;
+                const mapped = mapApiError(error);
+                const isRefused = !CONNECTION_ERRORS.includes(mapped?.code);
+                if (isRefused && source.isSearchOptional) return;
+                // Typing the same text later asks again.
+                if (!search.pages && !search.community) searches.delete(path);
+                throw isRefused ? new VrcwError('search_failed', 'VRChat did not search', { details: { error } })
+                    : mapped;
+            }
+        }
+
+        async function searchCommunity(query, search) {
+            search.community = 'busy';
+            try {
+                const items = await requestJson(COMMUNITY_URL + encodeURIComponent(query));
+                const added = addEntries(Array.isArray(items) ? items : []);
+                for (const entry of added) search.listed.add(entry);
+                search.community = 'done';
+            } catch (error) {
+                console.debug('[VRChat Assets] Community database unavailable:', error);
+                search.community = 'failed';
+            }
+            catalog.onChange?.();
+            resume();
+        }
+
+        async function lookUp(request) {
+            for (const entry of entries.values()) {
+                if (entry.state === 'failed') entry.state = '';
+            }
+            const id = idIn(request.value);
+            if (id) addEntry({ id });
+            else if (!searches.has(searchPath(request))) await searchNextPage(request);
+            catalog.onChange?.();
+            resume();
+        }
+
+        function select(request) {
+            const { value, category, owner } = request;
+            const id = idIn(value);
+            const candidates = [...entries.values()].filter(entry => id ? entry.id === id
+                : entry.isListed && (!category || entry.styles.includes(category)) &&
+                    (!owner || (owner === 'owned') === owned.has(entry.id)));
+            // A tag is looked for in the tags alone.
+            const listed = /^\s*[#＃]/.test(value) ? null : searches.get(searchPath(request))?.listed;
+            return searchEntries(candidates, id || value, { order: request.order, listed });
+        }
+
+        function isCandidate({ entry }) {
+            return !entry.state || entry.state === 'shown';
+        }
+
+        function view(request) {
+            const all = select(request);
+            const found = all.filter(isCandidate);
+            const first = found.slice(0, request.limit);
+            const hits = first.filter(({ entry }) => entry.state === 'shown');
+            const hasMore = found.length > request.limit || hasNextPage(request);
+            const search = searches.get(searchPath(request));
+            return {
+                hits,
+                isBusy: hits.length < first.length || Boolean(search?.reading) || search?.community === 'busy',
+                error: all.find(({ entry }) => entry.state === 'failed')?.entry.error || listError,
+                more: hasMore && hits.length >= request.limit && text.searchNext,
+                count: hasMore ? text.searchShown(hits.length) : text.searchCount(hits.length),
+                nothing: idIn(request.value) ? messages.unavailable : messages.none,
+                note: search?.community === 'failed' && text.communityFailed,
+            };
+        }
+
+        async function check(entry) {
+            let shown = null;
+            try {
+                const data = await getAssetData(entry.asset);
+                await ownedReading;
+                const description = describe(data);
+                const bundles = bundlesOf(data);
+                if (source.isAvailable(data) && description.pictures.length && bundles.length &&
+                    !(type === ASSET_TYPES.avatar && await isBundleMissing(bundles))) shown = description;
+            } catch (error) {
+                if (![403, 404].includes(error?.status)) throw mapApiError(error, entry.asset);
+            }
+            Object.assign(entry, shown, { state: shown ? 'shown' : 'dropped' });
+        }
+
+        // Checks the entries that the user is about to see, the best hits first.
+        async function work(readRequest, isWanted) {
+            lastWork = [readRequest, isWanted];
+            if (isWorking) return;
+            isWorking = true;
+            try {
+                while (isWanted()) {
+                    const pause = apiPausedUntil - Date.now();
+                    if (pause > 0) await new Promise(resolve => setTimeout(resolve, pause));
+                    const request = readRequest();
+                    const first = select(request).filter(isCandidate).slice(0, request.limit);
+                    const waiting = first.filter(({ entry }) => !entry.state).slice(0, CHECKS_AT_ONCE);
+                    if (waiting.length) {
+                        await Promise.all(waiting.map(({ entry }) => check(entry).catch(error => {
+                            if (error?.code === 'rate_limit') return;
+                            if (error?.code === 'auth') catalog.error = error;
+                            console.debug('[VRChat Assets] Not checked:', error);
+                            Object.assign(entry, { state: 'failed', error });
+                        })));
+                    } else if (first.length < request.limit && hasNextPage(request)) {
+                        await searchNextPage(request).catch(error => {
+                            console.debug('[VRChat Assets] Search stopped:', error);
+                        });
+                    } else {
+                        return;
+                    }
+                    catalog.onChange?.();
+                }
+            } finally {
+                isWorking = false;
+            }
+        }
+
+        // A list or a search has brought new entries.
+        function resume() {
+            if (lastWork) void work(...lastWork);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Downloads: Tampermonkey, native Manifest V3 extension, then fallback
     // ------------------------------------------------------------------
 
     function validateDownloadUrl(value) {
         const url = new URL(normalizeAssetUrl(value));
-        if (!matchCosmeticFile(url) &&
-            (url.hostname === COSMETIC_HOST || !FILE_PATH_RE.test(url.pathname))) {
+        if (!downloadPath(url).test(url.pathname)) {
             throw new VrcwError('unsafe_url', 'Unexpected VRChat download path');
         }
         return url.href;
@@ -1962,131 +3372,73 @@
         return `${asset.id}_${platformName}_v${version}.${extension || asset.spec.extension}`;
     }
 
-    function mapDownloadError(reason, asset = null) {
-        const raw = String(
-            reason?.error || reason?.code || reason?.name || reason?.message || '',
-        ).toLowerCase();
-        const status = Number(reason?.status || reason?.statusCode || 0);
-        if (
-            ['avatar', 'prop', 'accessory', 'cosmetic'].includes(asset?.kind) &&
-            (status === 403 || raw.includes('403') || raw.includes('forbidden'))
-        ) {
-            return new VrcwError(
-                'client_verification_required',
-                `VRChat rejected the ${asset.kind} bundle download`,
-                { status: 403, details: { asset, reason } },
-            );
-        }
-        if (
-            raw.includes('not_enabled') ||
-            raw.includes('not_supported') ||
-            raw.includes('disabled')
-        ) {
-            return new VrcwError('download_not_enabled', 'Managed downloads are disabled', {
-                details: reason,
-            });
-        }
-        if (raw.includes('not_whitelisted') || raw.includes('whitelist')) {
-            return new VrcwError('download_not_whitelisted', 'The file extension is not whitelisted', {
-                details: reason,
-            });
-        }
-        if (raw.includes('not_permitted') || raw.includes('permission')) {
-            return new VrcwError('download_not_permitted', 'Downloads permission is missing', {
-                details: reason,
-            });
-        }
-        if (raw.includes('timeout')) {
-            return new VrcwError('timeout', 'Download timed out', { details: reason });
-        }
-        return new VrcwError('download_failed', 'Managed download failed', {
-            details: reason,
-        });
+    const DOWNLOAD_ERRORS = Object.freeze([
+        [/not_enabled|not_supported|disabled/, 'download_not_enabled'],
+        [/whitelist/, 'download_not_whitelisted'],
+        [/not_permitted|permission/, 'download_not_permitted'],
+        [/timeout/, 'timeout'],
+        [/^/, 'download_failed'],
+    ]);
+
+    function mapDownloadError(reason, asset) {
+        const raw = String(reason?.error || reason?.code || reason?.name || reason?.message || '').toLowerCase();
+        const status = Number(reason?.status || reason?.statusCode) || 0;
+        const isRefused = status === 403 || /403|forbidden/.test(raw);
+        const [, code] = isRefused && ['avatar', 'prop', 'accessory', 'cosmetic'].includes(asset.kind)
+            ? [null, 'client_verification_required']
+            : DOWNLOAD_ERRORS.find(([pattern]) => pattern.test(raw));
+        return new VrcwError(code, `Download failed: ${raw || status}`, { status, details: { asset, reason } });
     }
 
-    function attachAssetDetails(error, asset) {
-        if (error instanceof VrcwError) {
-            error.details = { ...(error.details || {}), asset };
-        }
-        return error;
+    function reportProgress({ loaded, total } = {}, onProgress) {
+        if (total > 0) onProgress?.(Math.max(0, Math.min(100, Math.round((loaded / total) * 100))));
     }
 
     function downloadWithGM(url, filename, onProgress, asset) {
-        const download = gmDownloadFunction();
-        if (!download) return null;
-
         return new Promise((resolve, reject) => {
-            let settled = false;
-            const finish = callback => value => {
-                if (settled) return;
-                settled = true;
-                callback(value);
-            };
+            const fail = reason => reject(mapDownloadError(reason, asset));
             try {
-                download({
+                gmDownloadFunction()({
                     url,
                     name: filename,
                     saveAs: false,
                     conflictAction: 'uniquify',
-                    onprogress(event) {
-                        const loaded = Number(event?.loaded) || 0;
-                        const total = Number(event?.total) || 0;
-                        if (total > 0) onProgress?.(loaded, total);
-                    },
-                    onload: finish(() => resolve({ state: 'complete', method: 'tampermonkey' })),
-                    onerror: finish(reason => reject(mapDownloadError(reason, asset))),
-                    ontimeout: finish(reason => reject(new VrcwError('timeout', 'Download timed out', {
-                        details: reason,
-                    }))),
+                    onprogress: event => reportProgress(event, onProgress),
+                    onload: () => resolve({ state: 'complete' }),
+                    onerror: fail,
+                    ontimeout: () => fail({ error: 'timeout' }),
                 });
             } catch (error) {
-                reject(mapDownloadError(error, asset));
+                fail(error);
             }
         });
     }
 
     // GM_download refuses file extensions that are not in Tampermonkey's own
     // list, which has none of VRChat's. Load the file and save it from the page.
-    function downloadWithRequest(url, filename, onProgress, asset) {
-        const request = gmRequestFunction();
-        if (!request) return null;
-
-        return new Promise((resolve, reject) => {
-            const fail = reason => reject(mapDownloadError(reason, asset));
-            request({
-                method: 'GET',
-                url,
+    async function downloadWithRequest(url, filename, onProgress, asset) {
+        try {
+            const { response } = await requestWithGM(url, {
                 responseType: 'blob',
-                anonymous: false,
-                withCredentials: true,
-                onprogress(event) {
-                    const loaded = Number(event?.loaded) || 0;
-                    const total = Number(event?.total) || 0;
-                    if (total > 0) onProgress?.(loaded, total);
-                },
-                onload(response) {
-                    if (Number(response.status) !== 200 || !response.response) {
-                        fail({ status: response.status, error: `HTTP ${response.status}` });
-                        return;
-                    }
-                    saveBlob(response.response, filename);
-                    resolve({ state: 'complete', method: 'tampermonkey-request' });
-                },
-                onerror: fail,
-                onabort: fail,
-                ontimeout: () => fail({ error: 'timeout' }),
+                timeout: 0,
+                onProgress: event => reportProgress(event, onProgress),
             });
-        });
+            saveBlob(response, filename);
+            return { state: 'complete' };
+        } catch (error) {
+            throw mapDownloadError(error, asset);
+        }
+    }
+
+    function clickLink(properties) {
+        const link = Object.assign(make('a', '', document.body), properties);
+        link.click();
+        link.remove();
     }
 
     function saveBlob(blob, filename) {
         const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = filename;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
+        clickLink({ href: url, download: filename });
         // The browser may still be asking where to save the file.
         setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
     }
@@ -2096,12 +3448,7 @@
         return runtime?.id && typeof runtime.sendMessage === 'function' ? runtime : null;
     }
 
-    function extensionRequestId() {
-        return globalThis.crypto?.randomUUID?.() ||
-            `vrcw:${Date.now()}:${Math.random().toString(36).slice(2)}`;
-    }
-
-    function downloadWithExtension(url, filename, onProgress, asset) {
+    function downloadWithExtension(url, filename, asset) {
         const runtime = extensionRuntime();
         if (
             !runtime ||
@@ -2110,7 +3457,7 @@
         ) return null;
 
         return new Promise((resolve, reject) => {
-            const requestId = extensionRequestId();
+            const requestId = makeUniqueId();
             let settled = false;
             const timeout = setTimeout(() => {
                 finish(reject, new VrcwError('timeout', 'Extension download status timed out'));
@@ -2134,14 +3481,8 @@
                     message.requestId !== requestId
                 ) return;
 
-                if (message.state === 'progress') {
-                    const loaded = Number(message.loaded) || 0;
-                    const total = Number(message.total) || 0;
-                    if (total > 0) onProgress?.(loaded, total);
-                    return;
-                }
                 if (message.state === 'complete') {
-                    finish(resolve, { state: 'complete', method: 'extension' });
+                    finish(resolve, { state: 'complete' });
                     return;
                 }
                 if (message.state === 'interrupted') {
@@ -2177,125 +3518,97 @@
     }
 
     function downloadNatively(url, filename) {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = filename;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.referrerPolicy = 'no-referrer';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        return Promise.resolve({ state: 'opened', method: 'browser-fallback' });
+        clickLink({
+            href: url, download: filename, target: '_blank',
+            rel: 'noopener noreferrer', referrerPolicy: 'no-referrer',
+        });
+        return { state: 'opened' };
     }
+
+    // Refusals that say nothing about the file: another way can still work.
+    const SETUP_ERRORS = Object.freeze([
+        'download_not_enabled', 'download_not_whitelisted', 'download_not_permitted',
+    ]);
 
     async function downloadBundle(entry, asset, platform, onProgress) {
         await verifyDownloadPermission(asset);
         const url = validateDownloadUrl(entry.url);
         const filename = makeFilename(asset, platform, entry);
-        const preStartErrors = new Set([
-            'download_not_enabled',
-            'download_not_whitelisted',
-            'download_not_permitted',
-        ]);
-        let fallbackReason = null;
+        if (!gmRequestFunction() && !gmDownloadFunction()) {
+            return downloadWithExtension(url, filename, asset) || downloadNatively(url, filename);
+        }
 
+        let setupError = null;
         // For file types that it knows, such as .png, Tampermonkey first asks for
         // one more permission. Pictures are small, so save them from the page.
-        const isPicture = asset.kind === 'image' && gmRequestFunction();
-        const gmAttempt = isPicture ? null : downloadWithGM(url, filename, onProgress, asset);
-        if (gmAttempt) {
+        if (gmDownloadFunction() && !(asset.kind === 'image' && gmRequestFunction())) {
             try {
-                return await gmAttempt;
+                return await downloadWithGM(url, filename, onProgress, asset);
             } catch (error) {
-                attachAssetDetails(error, asset);
-                if (!preStartErrors.has(error?.code)) throw error;
-                fallbackReason = error;
+                if (!SETUP_ERRORS.includes(error.code)) throw error;
+                setupError = error;
             }
         }
-        if (gmAttempt || isPicture) {
-            const requestAttempt = downloadWithRequest(url, filename, onProgress, asset);
-            if (requestAttempt) {
-                try {
-                    return await requestAttempt;
-                } catch (error) {
-                    attachAssetDetails(error, asset);
-                    const hasAnswer = Number(error?.details?.status) > 0;
-                    if (error?.code !== 'download_failed' || hasAnswer) throw error;
-                    // Tampermonkey blocks redirects to hosts it does not know. The
-                    // browser follows them, but opens the link only right after
-                    // the click; later, only the Tampermonkey setting helps.
-                    if (navigator.userActivation?.isActive) return downloadNatively(url, filename);
-                    fallbackReason ||= error;
-                }
-            }
+        if (!gmRequestFunction()) throw setupError;
+        try {
+            return await downloadWithRequest(url, filename, onProgress, asset);
+        } catch (error) {
+            if (error.code !== 'download_failed' || error.status) throw error;
+            // Tampermonkey blocks redirects to hosts it does not know. The
+            // browser follows them, but opens the link only right after the
+            // click; later, only the Tampermonkey setting helps.
+            if (navigator.userActivation?.isActive) return downloadNatively(url, filename);
+            throw setupError || error;
         }
-
-        const extensionAttempt = downloadWithExtension(url, filename, onProgress, asset);
-        if (extensionAttempt) {
-            try {
-                return await extensionAttempt;
-            } catch (error) {
-                attachAssetDetails(error, asset);
-                if (!preStartErrors.has(error?.code)) throw error;
-                fallbackReason ||= error;
-            }
-        }
-
-        if (fallbackReason) throw fallbackReason;
-        const result = await downloadNatively(url, filename);
-        return result;
     }
 
+    // For each error the user can do something about: a short text and a full one.
+    const ERROR_TEXTS = Object.freeze({
+        auth: () => [text.loginShort, text.login],
+        forbidden: ({ noun }) => [text.accessShort, text.access(noun)],
+        client_verification_required: ({ noun, label }) =>
+            [text.clientOnlyShort(label), text.clientOnly(noun)],
+        not_in_inventory: () => [text.notInInventoryShort, text.notInInventory],
+        not_purchased: () => [text.notPurchasedShort, text.notPurchased],
+        not_found: () => [text.idNotFound],
+        not_image: () => [text.idNotImage],
+        rate_limit: () => [text.rateShort, text.rate],
+        no_packages: ({ noun }) => [text.noPackagesShort, text.noPackages(noun)],
+        bundle_url_unavailable: ({ noun, platform, isItem }) => [
+            text.bundleUrlHiddenShort(platform),
+            text.bundleUrlHidden(noun, platform) + (isItem ? '' : text.uploaderHint),
+        ],
+        no_platform: ({ noun, platform }) => [text.noPlatformShort(platform), text.noPlatform(noun, platform)],
+        wrong_file_type: ({ extension }) => [text.fileTypeShort, text.fileType(extension)],
+        download_not_enabled: () => [text.downloadDisabledShort, text.downloadDisabled],
+        download_not_whitelisted: ({ extension }) => [text.whitelistShort(extension), text.whitelist(extension)],
+        download_not_permitted: () => [text.permissionShort, text.permission],
+    });
+    const UNEXPECTED_ERROR_TEXTS = Object.freeze({
+        timeout: () => [text.timeoutShort, text.timeout],
+        network: () => [text.networkShort, text.network],
+        unsafe_url: () => [text.unsafeShort, text.unsafe],
+        generic: () => [text.genericShort, text.generic],
+    });
+
     function humanError(error) {
-        const asset = error?.details?.asset || null;
-        const noun = assetNoun(asset);
+        const { asset, platform } = error?.details || {};
         const extension = asset?.spec?.extension || 'vrcw';
-        const platform = platformLabel(error?.details?.platform);
-        switch (error?.code) {
-            case 'auth': return { short: text.loginShort, full: text.login };
-            case 'forbidden': return { short: text.accessShort, full: text.access(noun) };
-            case 'client_verification_required':
-                return { short: text.clientOnlyShort(asset?.spec.label || extension), full: text.clientOnly(noun) };
-            case 'not_in_inventory':
-                return { short: text.notInInventoryShort, full: text.notInInventory };
-            case 'rate_limit': return { short: text.rateShort, full: text.rate };
-            case 'timeout': return { short: text.timeoutShort, full: text.timeout };
-            case 'no_packages': return { short: text.noPackagesShort, full: text.noPackages(noun) };
-            case 'bundle_url_unavailable':
-                return {
-                    short: text.bundleUrlHiddenShort(platform),
-                    full: text.bundleUrlHidden(noun, platform) +
-                        (asset?.spec.requiresInventory ? '' : text.uploaderHint),
-                };
-            case 'no_platform':
-                return {
-                    short: text.noPlatformShort(platform),
-                    full: text.noPlatform(noun, platform),
-                };
-            case 'network': return { short: text.networkShort, full: text.network };
-            case 'unsafe_url': return { short: text.unsafeShort, full: text.unsafe };
-            case 'wrong_file_type':
-                return { short: text.fileTypeShort, full: text.fileType(extension) };
-            case 'download_not_enabled':
-                return { short: text.downloadDisabledShort, full: text.downloadDisabled };
-            case 'download_not_whitelisted':
-                return { short: text.whitelistShort(extension), full: text.whitelist(extension) };
-            case 'download_not_permitted':
-                return { short: text.permissionShort, full: text.permission };
-            default: return { short: text.genericShort, full: text.generic };
-        }
+        const describe = ERROR_TEXTS[error?.code] || UNEXPECTED_ERROR_TEXTS[error?.code] ||
+            UNEXPECTED_ERROR_TEXTS.generic;
+        const [short, full = short] = describe({
+            extension,
+            noun: assetNoun(asset),
+            label: asset?.spec?.label || extension,
+            platform: platformLabel(platform),
+            isItem: asset?.spec?.requiresInventory,
+        });
+        return { short, full };
     }
 
     function logControlError(error) {
-        const expected = [
-            'auth', 'forbidden', 'not_in_inventory', 'client_verification_required',
-            'rate_limit', 'no_packages', 'bundle_url_unavailable',
-            'no_platform', 'wrong_file_type', 'download_not_enabled',
-            'download_not_whitelisted', 'download_not_permitted',
-        ];
-        const method = expected.includes(error?.code) ? 'info' : 'error';
-        console[method]('[VRChat Assets]', error);
+        const isExpected = Object.hasOwn(ERROR_TEXTS, error?.code || '') || error?.code === 'search_failed';
+        console[isExpected ? 'info' : 'error']('[VRChat Assets]', error);
     }
 
     // ------------------------------------------------------------------
@@ -2317,40 +3630,32 @@
             else preloadQueue.delete(target);
         }
     }, { rootMargin: '200px 0px' });
-    function makeDownloadIcon() {
+    const DOWNLOAD_ICON = 'M7 1h2v7.6l2.8-2.8 1.4 1.4L8 12.4 2.8 7.2l1.4-1.4L7 8.6V1zM2 13h12v2H2v-2z';
+    // Two sheets of paper, the usual sign for copying.
+    const COPY_ICON = 'M5 5h9v10H5zM6.5 6.5v7h6v-7zM2 1h9v2.5H9.5v-1h-6V11H2z';
+    const CHECK_ICON = 'M6.2 12.6 1.8 8.2l1.4-1.4 3 3 6.6-6.6 1.4 1.4z';
+    // An arrow up and an arrow down, the usual sign for sorting.
+    const SORT_ICON = 'M4 2h2v8.2l1.6-1.6L9 10l-4 4-4-4 1.4-1.4L4 10.2zM10 14V5.8L8.4 7.4 7 6l4-4 4 4-1.4 1.4L12 5.8V14z';
+
+    function makeIcon(path) {
         const namespace = 'http://www.w3.org/2000/svg';
         const icon = document.createElementNS(namespace, 'svg');
         icon.setAttribute('class', 'vrcw-icon');
         icon.setAttribute('viewBox', '0 0 16 16');
         icon.setAttribute('aria-hidden', 'true');
         const shape = document.createElementNS(namespace, 'path');
-        shape.setAttribute('d', 'M7 1h2v7.6l2.8-2.8 1.4 1.4L8 12.4 2.8 7.2l1.4-1.4L7 8.6V1zM2 13h12v2H2v-2z');
+        shape.setAttribute('d', path);
         icon.appendChild(shape);
         return icon;
     }
 
     function makeLabel() {
-        const label = document.createElement('span');
-        label.className = 'vrcw-lbl';
-        return label;
+        return make('span', 'vrcw-lbl');
     }
 
     function readPreferredPlatform() {
-        try {
-            const value = localStorage.getItem(PLATFORM_STORAGE_KEY);
-            if (PLATFORMS.some(platform => platform.id === value)) return value;
-        } catch {
-            // Storage can be blocked; PC remains the safe default.
-        }
-        return 'standalonewindows';
-    }
-
-    function savePreferredPlatform(value) {
-        try {
-            localStorage.setItem(PLATFORM_STORAGE_KEY, value);
-        } catch {
-            // Preference persistence is optional.
-        }
+        const stored = readStorage(PLATFORM_STORAGE_KEY);
+        return PLATFORM_IDS.includes(stored) ? stored : PLATFORM_IDS[0];
     }
 
     function swallow(event) {
@@ -2362,16 +3667,30 @@
         event.stopPropagation();
     }
 
-    function makeControls(asset, { compact = false, placement = 'flow' } = {}) {
-        const row = document.createElement('div');
-        row.className = compact ? 'vrcw-row vrcw-compact' : 'vrcw-row';
+    // Typing there must not trigger the keyboard shortcuts of the page.
+    function keepKeys(element) {
+        for (const type of ['keydown', 'keyup', 'keypress']) element.addEventListener(type, stopPropagation);
+    }
+
+    // A field for names and IDs, which nothing should complete or correct.
+    function makeInput(className, parent, placeholder, label) {
+        const input = make('input', className, parent);
+        input.placeholder = placeholder;
+        input.setAttribute('aria-label', label);
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        input.setAttribute('autocapitalize', 'off');
+        input.enterKeyHint = 'search';
+        return input;
+    }
+
+    // onStatus receives 'busy', then 'done' or 'error', for every download.
+    function makeControls(asset, { compact = false, placement = 'flow', onStatus = null } = {}) {
+        const row = make('div', compact ? 'vrcw-row vrcw-compact' : 'vrcw-row');
         row.lang = text.languageTag;
         row.dataset.assetKind = asset.kind;
         row.dataset.assetId = asset.id;
-        if (asset.kind === 'world') row.dataset.worldId = asset.id;
-        if (asset.kind === 'avatar') row.dataset.avatarId = asset.id;
         row.dataset.placement = placement;
-        row.dataset.scriptVersion = SCRIPT_VERSION;
         row.dataset.scriptInstance = INSTANCE_ID;
         row.addEventListener('click', swallow);
         row.addEventListener('mousedown', stopPropagation);
@@ -2407,11 +3726,11 @@
             });
         }
 
-        row.append(makeButton());
+        row.append(makeDownloadButton());
         if (platforms.length > 1) row.append(makePlatformPicker());
         row.append(makeVersionPicker());
         refreshVersionTrigger();
-        if (placement === 'detail') {
+        if (placement === 'detail' || placement === 'panel') {
             void preloadVersions();
         } else {
             cardPreloaders.set(row, preloadVersions);
@@ -2454,9 +3773,10 @@
                     : failure ? UNKNOWN_VALUE : PENDING_VALUE;
                 setTriggerLabel(versionTrigger, [compact ? text.latestShort : text.latest, size], ' ');
             } else {
-                // Tiles are too narrow for the date; the tooltip has it.
+                // Some places are too narrow for the date; the tooltip has it.
                 const values = versionValues(entry);
-                setTriggerLabel(versionTrigger, placement === 'overlay' ? values.slice(0, 2) : values);
+                const isNarrow = ['overlay', 'panel', 'search'].includes(placement);
+                setTriggerLabel(versionTrigger, isNarrow ? values.slice(0, 2) : values);
             }
             versionTrigger.title = description;
             versionTrigger.setAttribute(
@@ -2495,13 +3815,11 @@
             if (requestedPlatform === platform) refreshVersionTrigger();
         }
 
-        function makeButton() {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'vrcw-dl-btn';
+        function makeDownloadButton() {
+            const button = makeButton('vrcw-dl-btn');
             const label = makeLabel();
             label.setAttribute('aria-live', 'polite');
-            button.append(makeDownloadIcon(), label);
+            button.append(makeIcon(DOWNLOAD_ICON), label);
             let statusTimer = null;
             showIdle();
 
@@ -2571,6 +3889,7 @@
                 const requestedPlatform = platform;
                 const requestedAsset = chosenAsset();
                 setBusy(true);
+                onStatus?.('busy');
 
                 try {
                     label.textContent = text.fetching;
@@ -2588,27 +3907,21 @@
                         entry,
                         requestedAsset,
                         requestedPlatform,
-                        (loaded, total) => {
-                            const percent = Math.max(0, Math.min(100, Math.round((loaded / total) * 100)));
+                        percent => {
                             label.textContent = compact ? `${percent}%` : text.downloading(percent);
                         },
                     );
 
                     if (result.state === 'complete') {
                         showSuccess(text.downloaded(entry.version));
-                    } else if (result.state === 'started') {
-                        showSuccess(text.started(entry.version));
                     } else {
                         showSuccess(text.opened(entry.version));
                     }
-                    if (result.warning) {
-                        const warning = humanError(result.warning).full;
-                        button.title = warning;
-                        button.setAttribute('aria-label', warning);
-                    }
+                    onStatus?.('done', { ...result, version: entry.version, platform: requestedPlatform });
                 } catch (error) {
                     logControlError(error);
                     showError(error);
+                    onStatus?.('error', error);
                 }
             });
 
@@ -2627,27 +3940,21 @@
             // never inside a date, and never leaving a separator on its own line.
             trigger.querySelector('.vrcw-lbl').replaceChildren(
                 ...values.flatMap((value, index) => {
-                    const part = document.createElement('span');
                     const isLast = index === values.length - 1;
-                    part.textContent = isLast ? value : value + separator.trimEnd();
+                    const part = make('span', '', null, isLast ? value : value + separator.trimEnd());
                     return isLast ? [part] : [part, ' '];
                 }),
             );
         }
 
         function makeDropdown({ triggerText, ariaLabel, buildItems }) {
-            const picker = document.createElement('div');
-            picker.className = 'vrcw-ver';
-
-            const trigger = document.createElement('button');
-            trigger.type = 'button';
-            trigger.className = 'vrcw-ver-trigger';
-            trigger.appendChild(makeLabel());
+            const picker = make('div', 'vrcw-ver');
+            const trigger = makeButton('vrcw-ver-trigger', picker);
+            trigger.append(makeLabel());
             setTriggerLabel(trigger, [triggerText]);
             trigger.setAttribute('aria-label', ariaLabel);
             trigger.setAttribute('aria-haspopup', 'menu');
             trigger.setAttribute('aria-expanded', 'false');
-            picker.appendChild(trigger);
             pickerTriggers.push(trigger);
 
             let menu = null;
@@ -2662,15 +3969,13 @@
 
             function open() {
                 activeMenuCloser?.(false);
-                menu = document.createElement('div');
+                menu = make('div', 'vrcw-ver-menu', document.body);
                 menu.id = `vrcw-menu-${++menuSequence}`;
-                menu.className = 'vrcw-ver-menu';
                 menu.lang = text.languageTag;
                 menu.setAttribute('role', 'menu');
                 menu.addEventListener('click', stopPropagation);
                 menu.addEventListener('mousedown', stopPropagation);
                 menu.addEventListener('keydown', onMenuKeydown);
-                document.body.appendChild(menu);
 
                 activeMenuCloser = close;
                 activeMenuTrigger = trigger;
@@ -2727,10 +4032,8 @@
             function showMessage(message, isError = false, retry = null) {
                 if (!menu) return;
                 menu.textContent = '';
-                const status = document.createElement(isError && retry ? 'button' : 'div');
-                if (status instanceof HTMLButtonElement) status.type = 'button';
-                status.className = 'vrcw-ver-msg' + (isError ? ' err' : '');
-                status.textContent = message;
+                const className = 'vrcw-ver-msg' + (isError ? ' err' : '');
+                const status = retry ? makeButton(className, menu, message) : make('div', className, menu, message);
                 status.setAttribute('role', isError ? 'alert' : 'status');
                 if (retry) {
                     status.addEventListener('click', event => {
@@ -2738,7 +4041,6 @@
                         retry();
                     });
                 }
-                menu.appendChild(status);
                 reposition();
             }
 
@@ -2790,10 +4092,8 @@
                     menu.textContent = '';
 
                     for (const option of platforms) {
-                        const item = document.createElement('button');
-                        item.type = 'button';
-                        item.className = 'vrcw-ver-item' + (option.id === platform ? ' active' : '');
-                        item.textContent = platformText(option.id);
+                        const className = 'vrcw-ver-item' + (option.id === platform ? ' active' : '');
+                        const item = makeButton(className, menu, platformText(option.id));
                         item.setAttribute('role', 'menuitemradio');
                         item.setAttribute('aria-checked', String(option.id === platform));
                         item.addEventListener('click', event => {
@@ -2802,7 +4102,7 @@
                                 platform = option.id;
                                 selected = null;
                                 loadGeneration++;
-                                if (option !== IMAGE_PLATFORM) savePreferredPlatform(platform);
+                                if (option !== IMAGE_PLATFORM) writeStorage(PLATFORM_STORAGE_KEY, platform);
                                 setTriggerLabel(trigger, [platformText(platform)]);
                                 refreshVersionTrigger();
                                 onPlatformChange?.();
@@ -2810,7 +4110,6 @@
                             }
                             close(true);
                         });
-                        menu.appendChild(item);
                     }
                     reposition();
                 },
@@ -2833,22 +4132,9 @@
             versionTrigger = trigger;
             return picker;
 
-            function makeCells(className, values) {
-                const line = document.createElement(className === 'vrcw-ver-head' ? 'div' : 'button');
-                line.className = className;
-                for (const value of values) {
-                    const cell = document.createElement('span');
-                    cell.textContent = value;
-                    line.appendChild(cell);
-                }
+            function addCells(line, values) {
+                for (const value of values) make('span', '', line, value);
                 return line;
-            }
-
-            function makeTag(label, className = '') {
-                const tag = document.createElement('span');
-                tag.className = `vrcw-ver-tag ${className}`.trim();
-                tag.textContent = label;
-                return tag;
             }
 
             function describeItem(item, entry, isLatest, unlocked) {
@@ -2893,30 +4179,28 @@
                     ? document.activeElement.dataset.key
                     : null;
                 menu.textContent = '';
-                const head = makeCells('vrcw-ver-head', [...text.versionColumns, '']);
-                head.setAttribute('aria-hidden', 'true');
-                menu.appendChild(head);
+                addCells(make('div', 'vrcw-ver-head', menu), [...text.versionColumns, ''])
+                    .setAttribute('aria-hidden', 'true');
 
                 const watch = watchEncryption(menu);
                 const activeKey = versionKey(selectedEntry(list));
                 list.forEach((entry, index) => {
                     const isLatest = index === 0;
                     const isActive = versionKey(entry) === activeKey;
-                    const item = makeCells('vrcw-ver-item vrcw-ver-entry', [
+                    const item = addCells(makeButton('vrcw-ver-item vrcw-ver-entry', menu), [
                         `v${entry.version}`,
                         formatFileSize(entry.sizeBytes) || UNKNOWN_VALUE,
                         formatVersionDate(entry.createdAt) || UNKNOWN_VALUE,
                         '',
                     ]);
-                    item.type = 'button';
                     item.dataset.key = versionKey(entry);
                     item.classList.toggle('active', isActive);
-                    if (isLatest) item.firstChild.appendChild(makeTag(text.latest));
+                    if (isLatest) make('span', 'vrcw-ver-tag', item.firstChild, text.latest);
                     else if (entry.fileId !== list[0].fileId && entry.unityVersion) {
                         // Numbering restarts in another file; its Unity version
                         // tells two entries with the same number apart.
                         const unity = `Unity ${entry.unityVersion.split('.')[0]}`;
-                        item.firstChild.appendChild(makeTag(unity, 'vrcw-ver-unity'));
+                        make('span', 'vrcw-ver-tag vrcw-ver-unity', item.firstChild, unity);
                     }
                     item.setAttribute('role', 'menuitemradio');
                     item.setAttribute('aria-checked', String(isActive));
@@ -2934,10 +4218,9 @@
                         refreshVersionTrigger();
                         close(true);
                     });
-                    menu.appendChild(item);
                 });
 
-                menu.appendChild(makeFooter(list, retry));
+                menu.append(makeFooter(list, retry));
                 menu.scrollTop = scrollTop;
                 if (focusedKey) {
                     [...menu.querySelectorAll('.vrcw-ver-entry')]
@@ -2947,27 +4230,20 @@
             }
 
             function makeFooter(list, retry) {
-                const foot = document.createElement(retry ? 'button' : 'div');
-                foot.className = 'vrcw-ver-foot';
                 if (retry) {
-                    foot.type = 'button';
-                    foot.textContent = text.olderFailed;
+                    const foot = makeButton('vrcw-ver-foot', null, text.olderFailed);
                     foot.addEventListener('click', event => {
                         swallow(event);
                         retry();
                     });
                     return foot;
                 }
-                const status = document.createElement('span');
-                status.setAttribute('role', 'status');
-                status.textContent = versionsByPlatform.get(platform)?.hasHistory
+                const foot = make('div', 'vrcw-ver-foot');
+                make('span', '', foot, versionsByPlatform.get(platform)?.hasHistory
                     ? text.versionCount(list.length)
-                    : text.searchingOlder;
-                foot.append(status);
+                    : text.searchingOlder).setAttribute('role', 'status');
                 if (platform !== IMAGE_PLATFORM.id) {
-                    const legend = document.createElement('span');
-                    legend.textContent = `${UNLOCKED_MARK} ${text.notEncrypted}`;
-                    foot.append(legend);
+                    make('span', '', foot, `${UNLOCKED_MARK} ${text.notEncrypted}`);
                 }
                 return foot;
             }
@@ -3116,6 +4392,11 @@
         return width > 0 && width < 380;
     }
 
+    // Rows of an earlier copy of the script do not work any more.
+    function isRowOf(row, asset) {
+        return row.dataset.assetId === asset.id && row.dataset.scriptInstance === INSTANCE_ID;
+    }
+
     let controlHostSequence = 0;
     function controlHostId(container) {
         let id = container.dataset.vrcwControlHost;
@@ -3130,12 +4411,7 @@
         const hostId = controlHostId(container);
         const existing = [...container.querySelectorAll('.vrcw-row:not(.vrcw-detail)')]
             .filter(row => row.dataset.controlHost === hostId);
-        const matching = existing.find(row =>
-            row.dataset.assetKind === asset.kind &&
-            row.dataset.assetId === asset.id &&
-            row.dataset.placement === placement &&
-            row.dataset.scriptVersion === SCRIPT_VERSION &&
-            row.dataset.scriptInstance === INSTANCE_ID);
+        const matching = existing.find(row => isRowOf(row, asset) && row.dataset.placement === placement);
 
         for (const row of existing) {
             if (row !== matching) row.remove();
@@ -3241,11 +4517,7 @@
             return;
         }
 
-        const matching = existing.find(row =>
-            row.dataset.assetKind === asset.kind &&
-            row.dataset.assetId === asset.id &&
-            row.dataset.scriptVersion === SCRIPT_VERSION &&
-            row.dataset.scriptInstance === INSTANCE_ID);
+        const matching = existing.find(row => isRowOf(row, asset));
         existing.forEach(row => {
             if (row !== matching) row.remove();
         });
@@ -3299,6 +4571,23 @@
         return false;
     }
 
+    function makeCaption(className, content) {
+        const caption = make('div', `vrcw-caption ${className}`, null, content);
+        caption.dataset.scriptInstance = INSTANCE_ID;
+        return caption;
+    }
+
+    // The ID goes above the picture, the title below it. VRChat writes the title
+    // on most pictures itself; only emojis and stickers have none.
+    function addCaptions(card, button, asset) {
+        card.querySelectorAll(':scope > .vrcw-caption').forEach(caption => caption.remove());
+        button.before(makeCaption('vrcw-item-id', asset.id));
+        const { name } = asset.inventoryItem;
+        if (name && !button.textContent.includes(name)) {
+            button.after(makeCaption('vrcw-item-title', name));
+        }
+    }
+
     function addToInventory() {
         const inventory = currentInventory();
         if (!inventory) return;
@@ -3327,11 +4616,634 @@
             reconcileControls(card, asset, 'inventory', true, () => {
                 const controls = makeControls(asset, { compact: true, placement: 'inventory' });
                 controls.classList.add('vrcw-inventory');
-                button.insertAdjacentElement('afterend', controls);
+                button.after(controls);
+                addCaptions(card, button, asset);
                 return controls;
             });
         });
         if (hasNewItem) ensureInventory(inventory, true);
+    }
+
+    // ------------------------------------------------------------------
+    // Search box above the first heading of the inventory, the avatars, and so on
+    // ------------------------------------------------------------------
+
+    const COPIED_MS = 2000;
+    // VRChat is asked for each text and each hit: wait until the user pauses.
+    const listedSearch = (path, source, filters) => ({
+        path, filters, messages: source.messages, hasCommunity: source.hasCommunity,
+        createCatalog: () => createListedCatalog(source),
+        asksForEachText: true, delay: 450, pageSize: 10,
+    });
+    // filters: the name in the request, its label, and its options, which are
+    // [value, label], or [label, options] for a group.
+    const SEARCHES = Object.freeze([
+        {
+            path: SEARCH_PATHS.inventory,
+            messages: text.inventorySearch,
+            createCatalog,
+            filters: [['category', text.categoryLabel, [
+                ['', text.allCategories.all], ...namesOf(text.categories, 'emoji', 'sticker'),
+                [text.categories.item, [
+                    ['item', text.allCategories.item], ...namesOf(text.categories, 'companion', 'prop'),
+                ]],
+                [text.categories.cosmetic, [
+                    ['cosmetic', text.allCategories.cosmetic], ...namesOf(text.categories, ...PUBLISHED_TYPES),
+                ]],
+                ...namesOf(text.categories, 'accessory'),
+            ]]],
+            delay: 120,
+            pageSize: 30,
+        },
+        listedSearch(SEARCH_PATHS.avatars, PUBLIC_AVATARS),
+        listedSearch(SEARCH_PATHS.marketplace, MARKETPLACE, [
+            ['category', text.categoryLabel, [['', text.allCategories.all], ...Object.entries(text.styles)]],
+            ['owner', text.ownerLabel, Object.entries(text.owners)],
+        ]),
+        listedSearch(SEARCH_PATHS.worlds, PRIVATE_WORLDS),
+    ]);
+    const catalogs = new Map();
+    let searchBox = null;
+    let shownSearch = null;
+    // A hit keeps its element, and with it the state of its download.
+    const hitElements = new WeakMap();
+
+    function addSearch() {
+        const search = SEARCHES.find(({ path }) => path.test(location.pathname)) || null;
+        if (search !== shownSearch) {
+            searchBox?.remove();
+            searchBox = null;
+            shownSearch = search;
+        }
+        if (!search) return;
+        const content = document.querySelector('.home-content');
+        if (!content || searchBox && content.contains(searchBox)) return;
+        let block = content.querySelector('h2');
+        while (block && block.parentElement !== content) block = block.parentElement;
+        if (!block) return;
+        searchBox ||= makeSearchBox(search);
+        block.before(searchBox);
+    }
+
+    function makeSearchBox(search) {
+        const { messages, filters = [] } = search;
+        const box = make('div', 'vrcw-search');
+        box.lang = text.languageTag;
+        box.dataset.scriptInstance = INSTANCE_ID;
+        const bar = make('div', 'vrcw-search-bar', box);
+        bar.classList.toggle('vrcw-search-wide', filters.length > 1);
+        const choices = filters.map(([name, ...rest]) => [name, makeSelect(...rest)]);
+        const order = makeSelect(text.orderLabel, Object.entries(text.orders));
+        order.parentElement.classList.add('vrcw-search-order');
+        order.before(makeIcon(SORT_ICON));
+        const input = makeInput('vrcw-search-input', bar, messages.placeholder, messages.label);
+        input.type = 'search';
+        input.setAttribute('aria-expanded', 'false');
+        input.setAttribute('aria-controls', 'vrcw-search-list');
+        const list = make('div', 'vrcw-search-list', box);
+        list.id = 'vrcw-search-list';
+        list.hidden = true;
+        const hits = make('div', 'vrcw-search-hits', list);
+        const more = makeButton('vrcw-search-more', list);
+        const foot = make('div', 'vrcw-search-foot', list);
+        const status = make('div', 'vrcw-search-status', foot);
+        status.setAttribute('role', 'status');
+        if (search.hasCommunity && isCommunityAllowed()) foot.append(makeCommunitySwitch());
+
+        if (!catalogs.has(search)) catalogs.set(search, search.createCatalog());
+        const catalog = catalogs.get(search);
+        catalog.onChange = render;
+        let limit = search.pageSize;
+        let timer = null;
+        // What VRChat is being asked for, and what went wrong.
+        let lookedUp = '';
+        let isLookingUp = false;
+        let lookUpError = null;
+
+        function render() {
+            if (list.hidden) return;
+            const view = catalog.view(readRequest());
+            const elements = view.hits.map(({ entry, rank }) => {
+                if (!hitElements.has(entry)) hitElements.set(entry, makeHit(entry));
+                const element = hitElements.get(entry);
+                element.classList.toggle('exact', rank === 0);
+                return element;
+            });
+            if (elements.length !== hits.children.length ||
+                elements.some((element, index) => element !== hits.children[index])) {
+                // Moving an element takes the focus away from it.
+                const { activeElement } = document;
+                hits.replaceChildren(...elements);
+                if (hits.contains(activeElement)) activeElement.focus({ preventScroll: true });
+            }
+            more.hidden = !view.more;
+            more.textContent = view.more || '';
+
+            const { error: listError, progress } = catalog;
+            const hitError = lookUpError || !elements.length && view.error;
+            // Only a problem with the connection says more than that the list is missing.
+            const isUnnamed = listError ? !CONNECTION_ERRORS.includes(listError.code)
+                : ['http', 'search_failed'].includes(hitError?.code);
+            const error = isUnnamed ? messages.failed
+                : (listError || hitError) && humanError(listError || hitError).full;
+            const isBusy = catalog.isLoading || isLookingUp || view.isBusy;
+            status.classList.toggle('err', Boolean(error));
+            status.textContent = [
+                error,
+                elements.length ? view.count : !error && !isBusy && view.nothing,
+                isBusy ? text.loading : progress && text.searchProgress(progress.done, progress.total),
+                view.note,
+            ].filter(Boolean).join(VALUE_SEPARATOR);
+        }
+
+        async function lookUp() {
+            const request = readRequest();
+            const key = JSON.stringify({ ...request, limit: 0 });
+            if (key === lookedUp) return;
+            lookedUp = key;
+            lookUpError = null;
+            isLookingUp = true;
+            render();
+            try {
+                await catalog.lookUp(request);
+            } catch (error) {
+                logControlError(error);
+                if (key === lookedUp) lookUpError = error;
+            }
+            if (key !== lookedUp) return;
+            isLookingUp = false;
+            render();
+        }
+
+        function setOpen(isOpen) {
+            list.hidden = !isOpen;
+            input.setAttribute('aria-expanded', String(isOpen));
+            const method = isOpen ? 'addEventListener' : 'removeEventListener';
+            document[method]('click', closeFromOutside, true);
+            document[method]('focusin', closeFromOutside, true);
+        }
+
+        function closeFromOutside({ target, isTrusted }) {
+            // A download can be saved with a click that the script makes itself.
+            if (!isTrusted) return;
+            // The menus of the hits are outside of the box.
+            const isInside = box.contains(target) || target.closest?.('.vrcw-ver-menu');
+            if (!box.isConnected || !isInside) setOpen(false);
+        }
+
+        // A filter or an order is enough to look through the items.
+        function isSearching() {
+            return Boolean(input.value.trim()) || order.value !== 'match' ||
+                choices.some(([, select]) => select.value);
+        }
+
+        function readRequest() {
+            const chosen = choices.map(([name, select]) => [name, select.value]);
+            return { ...Object.fromEntries(chosen), value: input.value.trim(), order: order.value, limit };
+        }
+
+        function work() {
+            void catalog.work(readRequest, () => box.isConnected && !disposed && isSearching());
+        }
+
+        function startSearch() {
+            setOpen(isSearching());
+            if (list.hidden) return;
+            render();
+            void lookUp();
+            work();
+        }
+
+        function searchAnew() {
+            limit = search.pageSize;
+            list.scrollTop = 0;
+            startSearch();
+        }
+
+        input.addEventListener('focus', () => {
+            void catalog.loadLists();
+            startSearch();
+        });
+        input.addEventListener('click', startSearch);
+        function searchSoon({ isComposing = false } = {}) {
+            clearTimeout(timer);
+            // Text that an input method still converts is no search for VRChat.
+            if (isComposing && search.asksForEachText) return;
+            timer = setTimeout(searchAnew, search.delay);
+        }
+
+        input.addEventListener('input', searchSoon);
+        input.addEventListener('compositionend', () => searchSoon());
+        for (const select of [order, ...choices.map(([, choice]) => choice)]) {
+            select.addEventListener('change', () => {
+                select.parentElement.classList.toggle('chosen', select.selectedIndex > 0);
+                searchAnew();
+            });
+        }
+        more.addEventListener('click', () => {
+            const next = hits.children.length;
+            limit += search.pageSize;
+            render();
+            work();
+            const hit = hits.children[next] || hits.lastElementChild;
+            hit?.querySelector('.vrcw-dl-btn').focus({ preventScroll: true });
+        });
+        // The controls of a hit keep their key events to themselves: listen first.
+        box.addEventListener('keydown', event => {
+            if (event.isComposing || event.keyCode === 229) return;
+            // An open menu of a hit closes first.
+            if (event.key === 'Escape' && !list.hidden && !activeMenuCloser) {
+                event.preventDefault();
+                input.focus();
+                setOpen(false);
+            } else if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
+                // Between the field and the download buttons.
+                const stops = [input, ...hits.querySelectorAll('.vrcw-dl-btn')];
+                const position = stops.indexOf(event.target);
+                if (position < 0) return;
+                event.preventDefault();
+                if (list.hidden) startSearch();
+                stops[position + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+            }
+        }, true);
+        keepKeys(box);
+        return box;
+
+        function makeSelect(label, options) {
+            const frame = make('div', 'vrcw-search-pick', bar);
+            const select = make('select', '', frame);
+            select.title = label;
+            select.setAttribute('aria-label', label);
+            (function add(entries, parent) {
+                for (const [value, content] of entries) {
+                    if (Array.isArray(content)) {
+                        const group = make('optgroup', '', parent);
+                        group.label = value;
+                        add(content, group);
+                    } else {
+                        make('option', '', parent, content).value = value;
+                    }
+                }
+            })(options, select);
+            return select;
+        }
+
+        // Says what is sent to whom, right where the user switches it on.
+        function makeCommunitySwitch() {
+            const label = make('label', 'vrcw-search-community');
+            const toggle = make('input', '', label);
+            toggle.type = 'checkbox';
+            toggle.checked = isCommunityWanted();
+            make('span', '', label, text.communitySearch);
+            toggle.addEventListener('change', () => {
+                writeStorage(COMMUNITY_KEY, toggle.checked ? 'on' : '');
+                catalog.forgetSearches();
+                lookedUp = '';
+                searchAnew();
+            });
+            return label;
+        }
+
+        function makeHit(entry) {
+            const hit = make('div', 'vrcw-hit');
+            const frame = make('div', 'vrcw-hit-picture', hit);
+            showIcon(frame, entry);
+            const about = make('div', 'vrcw-hit-text', hit);
+            const head = make('div', 'vrcw-hit-head', about);
+            make('span', 'vrcw-hit-title', head, entry.name);
+            for (const label of entry.labels) make('span', 'vrcw-hit-tag', head, label);
+            make('span', 'vrcw-hit-tag vrcw-hit-exact', head, text.exactMatch);
+            const line = make('div', 'vrcw-hit-id', about);
+            const address = make(entry.url ? 'a' : 'span', 'vrcw-item-id', line, entry.url || entry.id);
+            if (entry.url) {
+                address.href = entry.url;
+                address.target = '_blank';
+                address.rel = 'noopener';
+            }
+            line.append(makeCopyButton(address, entry.url ? text.copyUrl : text.copyId));
+            if (entry.tags.length) {
+                const tags = `${text.tags}: ${entry.tags.join(', ')}`;
+                make('div', 'vrcw-hit-tags', about, tags).title = tags;
+            }
+            hit.append(makeControls(entry.asset, { compact: true, placement: 'search' }));
+            return hit;
+        }
+
+        function showIcon(frame, { pictures, columns = 1 }) {
+            const [first, ...others] = pictures;
+            if (!first) {
+                frame.textContent = text.noImage;
+                return;
+            }
+            const picture = make('img', '');
+            picture.alt = '';
+            picture.loading = 'lazy';
+            // Shows only the first picture of an animation.
+            picture.style.width = picture.style.height = `${columns * 100}%`;
+            picture.addEventListener('error', () => {
+                frame.replaceChildren();
+                showIcon(frame, { pictures: others, columns });
+            });
+            picture.src = first;
+            frame.append(picture);
+        }
+
+        function makeCopyButton(source, label) {
+            const button = makeButton('vrcw-hit-copy');
+            let timer = null;
+            const show = isCopied => {
+                button.replaceChildren(makeIcon(isCopied ? CHECK_ICON : COPY_ICON));
+                button.classList.toggle('ok', isCopied);
+                button.title = isCopied ? text.copied : label;
+                button.setAttribute('aria-label', button.title);
+            };
+            show(false);
+            button.addEventListener('click', async () => {
+                try {
+                    await navigator.clipboard.writeText(source.textContent);
+                    show(true);
+                    clearTimeout(timer);
+                    timer = setTimeout(show, COPIED_MS, false);
+                } catch (error) {
+                    // Without permission: select the text, so that Ctrl+C copies it.
+                    console.debug('[VRChat Assets] Clipboard unavailable:', error);
+                    getSelection().selectAllChildren(source);
+                }
+            });
+            return button;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Menu on the left: a link to VRChat's page for redeeming codes
+    // ------------------------------------------------------------------
+
+    const REDEEM_PATH = '/home/redeem';
+    // VRChat has no icon for that page. This is the one it uses for gifts:
+    // Font Awesome Free 6, https://fontawesome.com, license CC BY 4.0.
+    const GIFT_ICON = 'M190.5 68.8L225.3 128l-1.3 0-72 0c-22.1 0-40-17.9-40-40s17.9-40 40-40l2.2 0c14.9 0 28.8 7.9 36.3 20.' +
+        '8zM64 88c0 14.4 3.5 28 9.6 40L32 128c-17.7 0-32 14.3-32 32l0 64c0 17.7 14.3 32 32 32l448 0c17.7 0 32' +
+        '-14.3 32-32l0-64c0-17.7-14.3-32-32-32l-41.6 0c6.1-12 9.6-25.6 9.6-40c0-48.6-39.4-88-88-88l-2.2 0c-31' +
+        '.9 0-61.5 16.9-77.7 44.4L256 85.5l-24.1-41C215.7 16.9 186.1 0 154.2 0L152 0C103.4 0 64 39.4 64 88zm3' +
+        '36 0c0 22.1-17.9 40-40 40l-72 0-1.3 0 34.8-59.2C329.1 55.9 342.9 48 357.8 48l2.2 0c22.1 0 40 17.9 40' +
+        ' 40zM32 288l0 176c0 26.5 21.5 48 48 48l144 0 0-224L32 288zM288 512l144 0c26.5 0 48-21.5 48-48l0-176-' +
+        '192 0 0 224z';
+
+    // Opens a page of the site as its own links do, without loading it anew:
+    // the router of the site reads the address after a popstate event.
+    function openPage(path) {
+        if (location.pathname === path) return;
+        history.pushState(null, '', path);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+
+    function addRedeemLink() {
+        const menu = document.querySelector('.leftbar');
+        const helpDesk = menu?.querySelector('a[href^="https://help.vrchat.com"]');
+        // Nothing to do either if VRChat adds such a link itself.
+        if (!helpDesk || menu.querySelector(`a[href="${REDEEM_PATH}"]`)) return;
+
+        // A copy of another link looks like the rest of the menu.
+        const link = (menu.querySelector('a[href="/home/help-articles"]') || helpDesk).cloneNode(true);
+        const icon = link.querySelector('svg');
+        const shape = icon?.querySelector('path');
+        const label = link.querySelector('div');
+        if (!shape || !label) return;
+        icon.setAttribute('viewBox', '0 0 512 512');
+        icon.setAttribute('data-icon', 'gift');
+        shape.setAttribute('d', GIFT_ICON);
+        label.textContent = 'Redeem';
+        link.title = 'redeem';
+        link.href = REDEEM_PATH;
+        link.removeAttribute('target');
+        link.classList.add('vrcw-redeem');
+        link.dataset.scriptInstance = INSTANCE_ID;
+        link.addEventListener('click', event => {
+            // Other clicks open a new tab or window.
+            if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            openPage(REDEEM_PATH);
+            // On narrow screens, the menu lies over the page until it is closed.
+            if (menu.matches('.leftOpen')) document.querySelector('.left-nav > button')?.click();
+        });
+        helpDesk.after(link);
+    }
+
+    // ------------------------------------------------------------------
+    // Bottom right corner: news, finished downloads, and the ID field
+    // ------------------------------------------------------------------
+
+    const TOAST_MS = 6000;
+    let dock = null;
+    let idPanel = null;
+
+    function getDock() {
+        if (!dock) {
+            dock = make('div', 'vrcw-dock');
+            dock.lang = text.languageTag;
+            dock.dataset.scriptInstance = INSTANCE_ID;
+            keepKeys(dock);
+        }
+        if (!dock.isConnected) document.body.appendChild(dock);
+        return dock;
+    }
+
+    function showToast(title, detail) {
+        // A download can outlast this copy of the script.
+        if (disposed) return;
+        dock?.querySelector('.vrcw-toast')?.remove();
+        const toast = make('div', 'vrcw-toast', getDock());
+        toast.setAttribute('role', 'status');
+        make('div', 'vrcw-toast-title', toast, title);
+        make('div', '', toast, detail);
+        // The time only counts while the message can be read: it is hidden as
+        // long as the friends list is open.
+        let remaining = TOAST_MS;
+        const timer = setInterval(() => {
+            if (getComputedStyle(toast).visibility === 'hidden') return;
+            remaining -= 500;
+            if (remaining > 0) return;
+            clearInterval(timer);
+            toast.remove();
+        }, 500);
+    }
+
+    async function loadPicture(urls) {
+        for (const url of urls) {
+            const picture = make('img', '');
+            const isLoaded = await new Promise(resolve => {
+                picture.addEventListener('load', () => resolve(true));
+                picture.addEventListener('error', () => resolve(false));
+                picture.src = url;
+            });
+            if (isLoaded) return picture;
+        }
+        return null;
+    }
+
+    function updateIdPanel() {
+        const isWanted = ID_ROUTE_RE.test(location.pathname);
+        if (isWanted) idPanel ||= makeIdPanel();
+        if (idPanel) idPanel.hidden = !isWanted;
+        if (isWanted && !idPanel.isConnected) getDock().append(idPanel);
+    }
+
+    // Enter an ID, look at the picture, download, and start again.
+    function makeIdPanel() {
+        const panel = make('div', 'vrcw-id');
+        // Only on narrow screens: opens and closes the drawer.
+        const toggle = makeButton('vrcw-id-toggle', panel);
+        const box = make('div', 'vrcw-id-box', panel);
+        const message = make('div', 'vrcw-id-msg', box);
+        message.setAttribute('role', 'status');
+        const input = makeInput('vrcw-id-input', box, text.idPlaceholder, text.idLabel);
+        input.type = 'text';
+        input.title = text.idLabel;
+        input.inputMode = 'url';
+        toggle.title = text.idLabel;
+        toggle.setAttribute('aria-label', text.idLabel);
+        toggle.setAttribute('aria-expanded', 'false');
+        const toggleLabel = makeLabel();
+        toggleLabel.textContent = 'ID';
+        toggle.append(makeIcon(DOWNLOAD_ICON), toggleLabel);
+        toggle.addEventListener('click', () => {
+            const isOpen = panel.classList.toggle('open');
+            toggle.setAttribute('aria-expanded', String(isOpen));
+            if (isOpen) input.focus({ preventScroll: true });
+        });
+
+        let result = null;
+        // Rises with every new search, so that a late answer is ignored.
+        let search = 0;
+
+        function showMessage(content, isError = false) {
+            message.textContent = content;
+            message.classList.toggle('err', isError);
+        }
+
+        function clearResult() {
+            search++;
+            result?.remove();
+            result = null;
+            showMessage('');
+        }
+
+        function setBusy(isBusy) {
+            input.readOnly = isBusy;
+            const close = result?.querySelector('.vrcw-id-close');
+            if (close) close.disabled = isBusy;
+        }
+
+        function startAgain() {
+            // Leave the focus where it is if the user has moved on.
+            const { activeElement } = document;
+            const isHere = !activeElement || activeElement === document.body ||
+                panel.contains(activeElement);
+            clearResult();
+            input.value = '';
+            if (isHere) input.focus();
+        }
+
+        function showResult({ asset, name, pictures }) {
+            result = make('div', 'vrcw-id-result');
+            const frame = make('div', 'vrcw-id-picture', null, text.loading);
+            const title = makeCaption('vrcw-item-title', name);
+            const close = makeButton('vrcw-id-close', null, '×');
+            close.title = text.close;
+            close.setAttribute('aria-label', text.close);
+            close.addEventListener('click', startAgain);
+            result.append(makeCaption('vrcw-item-id', asset.id), close, frame, title, makeControls(asset, {
+                compact: true,
+                placement: 'panel',
+                onStatus(status, detail) {
+                    setBusy(status === 'busy');
+                    showMessage(status === 'error' ? humanError(detail).full : '', true);
+                    if (status !== 'done') return;
+                    const { state, version, platform } = detail;
+                    showToast(
+                        state === 'complete' ? text.downloadComplete : text.opened(version),
+                        [
+                            title.textContent || asset.id,
+                            platform === IMAGE_PLATFORM.id ? text.image : platformLabel(platform),
+                            `v${version}`,
+                        ].join(VALUE_SEPARATOR),
+                    );
+                    startAgain();
+                },
+            }));
+            box.prepend(result);
+            void showPicture(frame, title, asset, pictures);
+        }
+
+        async function showPicture(frame, title, asset, pictures) {
+            const lookUp = () => findInventoryItem(asset).catch(error => {
+                console.debug('[VRChat Assets] Item not found in the inventory:', error);
+                return { name: '', pictures: [] };
+            });
+            if (!title.textContent) {
+                void lookUp().then(({ name }) => { title.textContent = name; });
+            }
+            let picture = await loadPicture(pictures);
+            if (!picture && frame.isConnected) {
+                picture = await loadPicture((await lookUp()).pictures);
+            }
+            // The title is right below.
+            if (picture) picture.alt = '';
+            frame.replaceChildren(picture || text.noImage);
+        }
+
+        async function submit() {
+            if (input.readOnly || !input.value) return;
+            clearResult();
+            const asset = assetFromId(input.value);
+            if (!asset) {
+                showMessage(text.idInvalid, true);
+                return;
+            }
+            const current = search;
+            showMessage(text.loading);
+            try {
+                const found = await lookUpAsset(asset);
+                if (found.isUnconfirmed && !await loadPicture(found.pictures)) {
+                    throw mapLookupError({ status: 404 }, asset);
+                }
+                if (current !== search) return;
+                showMessage('');
+                showResult(found);
+            } catch (error) {
+                logControlError(error);
+                if (current === search) showMessage(humanError(error).full, true);
+            }
+        }
+
+        // Runs after every change, but not while an input method (IME) is still
+        // composing: its text is only final afterwards.
+        function onInput(event) {
+            if (event.isComposing) return;
+            clearResult();
+            const { value, selectionStart } = input;
+            const clean = halfWidthOnly(value);
+            if (clean === value) return;
+            const caret = halfWidthOnly(value.slice(0, selectionStart)).length;
+            input.value = clean;
+            input.setSelectionRange(caret, caret);
+            // Spaces around a pasted ID are no mistake.
+            if (/[^\s\x21-\x7e]/.test(value)) showMessage(text.idHalfWidth, true);
+        }
+
+        input.addEventListener('input', onInput);
+        input.addEventListener('compositionend', () => onInput({}));
+        input.addEventListener('keydown', event => {
+            // Enter also confirms the text of an input method.
+            if (event.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                void submit();
+            } else if (event.key === 'Escape' && !input.readOnly) {
+                startAgain();
+            }
+        });
+        return panel;
     }
 
     // ------------------------------------------------------------------
@@ -3344,36 +5256,24 @@
     let offeredVersion = null;
 
     function showPanel({ title, changes = [], note = '', actions }) {
-        document.querySelectorAll('.vrcw-news').forEach(panel => panel.remove());
-        const panel = document.createElement('div');
-        panel.className = 'vrcw-news';
-        panel.lang = text.languageTag;
+        dock?.querySelector('.vrcw-news')?.remove();
+        const panel = make('div', 'vrcw-news');
         panel.setAttribute('role', 'status');
-        panel.dataset.scriptInstance = INSTANCE_ID;
-        const addText = (tag, className, content, parent = panel) => {
-            const element = document.createElement(tag);
-            if (className) element.className = className;
-            element.textContent = content;
-            parent.appendChild(element);
-            return element;
-        };
-        addText('div', 'vrcw-news-app', APP_NAME);
-        addText('div', 'vrcw-news-title', title);
-        if (note) addText('p', '', note);
+        make('div', 'vrcw-news-app', panel, APP_NAME);
+        make('div', 'vrcw-news-title', panel, title);
+        if (note) make('p', '', panel, note);
         if (changes.length) {
-            const list = addText('ul', '', '');
-            for (const change of changes) addText('li', '', change, list);
+            const list = make('ul', '', panel);
+            for (const change of changes) make('li', '', list, change);
         }
-        const buttons = addText('div', 'vrcw-news-actions', '');
+        const buttons = make('div', 'vrcw-news-actions', panel);
         for (const [label, action] of actions) {
-            const button = addText('button', '', label, buttons);
-            button.type = 'button';
-            button.addEventListener('click', () => {
+            makeButton('', buttons, label).addEventListener('click', () => {
                 panel.remove();
                 action?.();
             });
         }
-        document.body.appendChild(panel);
+        getDock().prepend(panel);
     }
 
     function announceUpdate(news) {
@@ -3461,6 +5361,9 @@
             addToCards(document);
             addToDetailPage();
             addToInventory();
+            addSearch();
+            addRedeemLink();
+            updateIdPanel();
         } finally {
             observePage();
         }
@@ -3478,7 +5381,7 @@
     observer = new MutationObserver(mutations => {
         const relevant = mutations.some(mutation => {
             const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
-            return !target?.closest('.vrcw-row, .vrcw-ver-menu');
+            return !target?.closest('.vrcw-row, .vrcw-ver-menu, .vrcw-dock, .vrcw-search');
         });
         if (relevant) scheduleRefresh();
     });
@@ -3525,7 +5428,8 @@
         window.removeEventListener('hashchange', detectLocationChange);
         if (history.pushState === pushStateWrapper) history.pushState = originalPushState;
         if (history.replaceState === replaceStateWrapper) history.replaceState = originalReplaceState;
-        document.querySelectorAll('.vrcw-row, .vrcw-news').forEach(row => {
+        const added = '.vrcw-row, .vrcw-caption, .vrcw-search, .vrcw-redeem, .vrcw-dock';
+        document.querySelectorAll(added).forEach(row => {
             if (row.dataset.scriptInstance === INSTANCE_ID) row.remove();
         });
     }

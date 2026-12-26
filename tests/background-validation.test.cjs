@@ -10,7 +10,9 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'background.js'
 
 function harness({ fetch, origin = 'chrome-extension://test/' } = {}) {
     let messageListener;
+    let downloadListener;
     const downloads = [];
+    const statuses = [];
     const context = {
         AbortController,
         AbortSignal,
@@ -26,7 +28,7 @@ function harness({ fetch, origin = 'chrome-extension://test/' } = {}) {
                     downloads.push(options);
                     callback(17);
                 },
-                onChanged: { addListener() {} },
+                onChanged: { addListener(listener) { downloadListener = listener; } },
             },
             runtime: {
                 getURL(file) { return origin + file; },
@@ -36,11 +38,11 @@ function harness({ fetch, origin = 'chrome-extension://test/' } = {}) {
                 onMessage: { addListener(listener) { messageListener = listener; } },
             },
             storage: { session: { async set() {}, async get() { return {}; }, async remove() {} } },
-            tabs: { sendMessage() {} },
+            tabs: { sendMessage(tabId, message) { statuses.push([tabId, message]); } },
         },
     };
     vm.runInNewContext(source, context, { filename: 'background.js' });
-    return { downloads, messageListener };
+    return { downloads, downloadListener, messageListener, statuses };
 }
 
 function request(listener, message, sender = {}) {
@@ -67,6 +69,38 @@ test('accepts the supplied avatar and a matching safe VRCA filename', async () =
     });
     assert.equal(response.ok, true);
     assert.equal(downloads.length, 1);
+});
+
+test('tells the page once when its download has ended', async () => {
+    const { downloadListener, messageListener, statuses } = harness();
+    await request(messageListener, {
+        type: 'VRCHAT_ASSET_DOWNLOAD',
+        url: 'https://vrchat.com/api/1/file/file_11111111-2222-3333-4444-555555555555/7/file',
+        filename: 'avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v7.vrca',
+        requestId: 'request_aaaaaaaa',
+        assetKind: 'avatar',
+        entityId: 'avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    });
+    const change = async delta => {
+        downloadListener(delta);
+        await new Promise(resolve => setTimeout(resolve, 5));
+    };
+    await change({ id: 17, totalBytes: { current: 5 } });
+    await change({ id: 18, state: { current: 'complete' } });
+    assert.deepEqual(statuses, []);
+    await change({ id: 17, state: { current: 'interrupted' }, error: { current: 'NETWORK_FAILED' } });
+    await change({ id: 17, state: { current: 'complete' } });
+    assert.deepEqual(JSON.parse(JSON.stringify(statuses)), [[9, {
+        type: 'VRCW_DOWNLOAD_STATUS', requestId: 'request_aaaaaaaa', state: 'interrupted', error: 'NETWORK_FAILED',
+    }]]);
+});
+
+test('ignores messages that it does not know', async () => {
+    const { downloads, messageListener } = harness();
+    for (const type of ['VRCW_DOWNLOAD', 'toString', undefined]) {
+        assert.equal(await request(messageListener, { type, url: 'https://vrchat.com/' }), undefined);
+    }
+    assert.deepEqual(downloads, []);
 });
 
 test('rejects foreign hosts and mismatched filenames', async () => {
@@ -123,6 +157,11 @@ test('repeats only the read-only API requests that the controls need', async () 
         'auth/user', `worlds/wrld_${uuid}`, `worlds/wrld_${uuid}/files`, `avatars/avtr_${uuid}`,
         `props/prop_${uuid}`, `avatarparts/avp_${uuid}`, `adminassetbundles/aab_${uuid}`, `file/file_${uuid}`, `analysis/file_${uuid}/12/security`,
         'inventory?n=100&offset=0&types=prop&archived=false', 'inventory/global', `inventory/inv_${uuid}`,
+        'avatars?marketplace=free&search=cat&n=50&offset=0', 'avatars/favorites?n=50&offset=0',
+        'avatars/licensed?n=100&offset=0', 'avatars?marketplace=paid&sort=listingDate&n=50&offset=0',
+        'worlds?user=me&releaseStatus=private&n=100&offset=0', 'worlds/recent?n=100&offset=0',
+        'worlds/favorites?n=100&offset=0', 'props?n=100&offset=0',
+        'inventory/drops', `inventory/template/invt_${uuid}`, 'cosmetics/index/portalskin',
     ];
     for (const path of allowed) {
         const response = await get(base + path);
@@ -133,11 +172,18 @@ test('repeats only the read-only API requests that the controls need', async () 
     assert.ok(requested.every(([, credentials, method]) => credentials === 'include' && !method));
 
     for (const url of [
+        `${base}avatars/avtr_${uuid}/select`, `${base}inventory/template`, `${base}cosmetics/index/portalskin/x`,
         `${base}auth/user/friends`, `${base}auth`, `${base}users/usr_${uuid}`, `${base}file/file_${uuid}/7/file`,
+        `${base}worlds/active`, `${base}props/x`, 'https://paw-api.amelia.fun/', 'https://paw-api.amelia.fun.example.com/vrcx_search?search=cat',
         'https://example.com/api/1/auth/user', 'http://vrchat.com/api/1/auth/user', 'not a url', undefined,
     ]) assert.equal((await get(url)).ok, false, String(url));
     assert.equal((await get(`${base}auth/user`, { url: 'https://example.com/' })).ok, false);
     assert.equal(requested.length, allowed.length);
+
+    // The community database learns nothing about the account.
+    const community = 'https://paw-api.amelia.fun/vrcx_search?n=50&search=cat';
+    assert.equal((await get(community)).ok, true);
+    assert.deepEqual(requested.at(-1).slice(0, 2), [community, 'omit']);
 });
 
 test('reads only the first bytes of a file and then drops the connection', async () => {

@@ -18,7 +18,7 @@ const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_
         makeAsset,
         mapDownloadError,
         readPackages,
-        selectCanonicalPackage,
+        rankPackages,
     };
     return;
 
@@ -56,7 +56,7 @@ function createHarness({ avatar, file }) {
     const requests = [];
     const gmDownloads = [];
     const context = {
-        AbortController,
+        AbortSignal,
         Event: class Event {},
         URL,
         clearTimeout,
@@ -103,6 +103,20 @@ test('uses the top-level URL when the target PC descriptor omits assetUrl', asyn
     const versions = await harness.api.loadVersions(makeAvatar(harness.api), 'PC');
     assert.equal(versions.length, 1);
     assert.equal(versions[0].version, 7);
+});
+
+test('prefers the newest package, and of the same age the standard one', () => {
+    const { api } = createHarness({ avatar: {} });
+    const pkg = (assetVersion, version, variant) => pcPackage({
+        assetVersion, variant, assetUrl: assetUrl().replace('/7/', `/${version}/`),
+    });
+    const ranked = (...packages) => [...api.rankPackages(packages, 'PC')]
+        .map(({ assetVersion, variant, version }) => `${assetVersion} ${variant} ${version}`);
+    assert.deepEqual(
+        ranked(pkg(4, 9, 'security'), pkg(3, 12, 'standard'), pkg(4, 8, 'standard'), pkg(4, 9, 'impostor')),
+        ['4 standard 8', '4 security 9', '3 standard 12'],
+    );
+    assert.deepEqual(ranked(pkg(4, 2, 'impostor'), pkg(4, 3, 'impostor')), ['4 impostor 3', '4 impostor 2']);
 });
 
 test('keeps a canonical URL when file metadata is merely partial', async () => {

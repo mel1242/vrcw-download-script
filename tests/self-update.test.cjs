@@ -35,7 +35,7 @@ function background({
     const local = area();
     const { content_scripts, manifest_version } = JSON.parse(read(`${manifest}/manifest.json`));
     vm.runInNewContext(read('src/background.js'), {
-        AbortController, AbortSignal, URL, clearTimeout, setTimeout,
+        AbortSignal, AbortSignal, URL, clearTimeout, setTimeout,
         console: { error() {}, warn() {} },
         navigator: { userAgent },
         async fetch(url) {
