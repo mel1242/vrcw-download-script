@@ -93,8 +93,9 @@ const inventory = (...items) => query => {
     const offset = Number(query.get('offset'));
     return { data: data.slice(offset, offset + Number(query.get('n'))), totalCount: data.length };
 };
-const names = (api, catalog, value) => Array.from(
-    api.searchEntries(catalog.entries.values(), value), ({ entry, rank }) => `${rank} ${entry.name}`);
+const names = (api, catalog, value, options) => Array.from(
+    api.searchEntries(catalog.entries.values(), value, options), ({ entry, rank }) => `${rank} ${entry.name}`);
+const titles = (...values) => names(...values).map(name => name.slice(2));
 
 test('ranks whole titles and IDs before parts of them', async () => {
     const { api } = createHarness({
@@ -113,12 +114,74 @@ test('ranks whole titles and IDs before parts of them', async () => {
     assert.deepEqual(names(api, catalog, `prop_${uuid(4)}`), ['0 Mug']);
     assert.deepEqual(names(api, catalog, `PROP_${uuid(4)}`), ['0 Mug']);
     assert.deepEqual(names(api, catalog, `invt_${uuid(4)}`), ['0 Mug']);
-    assert.deepEqual(names(api, catalog, 'prop_0000'), ['3 Drone  Buddy', '3 Mug']);
+    assert.deepEqual(names(api, catalog, 'prop_0000'), ['4 Drone  Buddy', '4 Mug']);
     // Two characters are in almost every ID.
     assert.deepEqual(names(api, catalog, '22'), []);
-    for (const value of ['', '   ', undefined, 'camera']) assert.deepEqual(names(api, catalog, value), []);
+    assert.deepEqual(names(api, catalog, 'camera'), []);
     const [{ entry }] = api.searchEntries(catalog.entries.values(), 'buddy');
     assert.equal(entry.category, 'companion');
+});
+
+test('searches tags, collections, and categories', async () => {
+    const { api } = createHarness({
+        '/inventory': inventory(
+            item(1, 'Cozy Lodge', 'portalskin', cosmetic(1), {
+                tags: ['winter_2025', 'author_tag_cabin'], collections: ['Premium Portals'],
+            }),
+            item(2, 'Winter Hat', 'accessory', { avatarpartId: `avp_${uuid(2)}` }, { flags: ['vrc_plus_exclusive'] }),
+            item(3, 'Sign #7', 'prop', { ...prop(3), propKind: 0 }, { tags: null, itemTypeLabel: 'Gadget' }),
+        ),
+    });
+    const catalog = api.createCatalog();
+    await catalog.loadLists();
+    const search = value => names(api, catalog, value);
+
+    assert.deepEqual(search('winter'), ['1 Winter Hat', '3 Cozy Lodge']);
+    for (const value of ['winter_2025', 'WINTER 2025', '#winter_2025', '＃２０２５', 'cabin', 'premium', '#portal', 'cosmetic']) {
+        assert.deepEqual(search(value), ['3 Cozy Lodge'], value);
+    }
+    assert.deepEqual(search('vrc+'), ['3 Winter Hat']);
+    assert.deepEqual(search('gadget'), ['3 Sign #7']);
+    // A title can contain the sign as well.
+    assert.deepEqual(search('#7'), ['2 Sign #7']);
+    // One letter is in almost every tag; author_tag_ is not a tag of its own.
+    assert.deepEqual(search('b'), []);
+    assert.deepEqual(search('author'), []);
+    const [{ entry }] = api.searchEntries(catalog.entries.values(), 'cozy');
+    assert.deepEqual(Array.from(entry.tags), ['winter_2025', 'cabin', 'Premium Portals']);
+});
+
+test('limits the hits to a category and sorts them', async () => {
+    const dated = (created_at, extra) => ({ created_at: '2026-01-01T00:00:00Z', template_created_at: created_at, ...extra });
+    const { api } = createHarness({
+        '/inventory': inventory(
+            item(1, 'Gate 10', 'portalskin', cosmetic(1), dated('2025-03-01T00:00:00Z')),
+            item(2, 'Gate 9', 'portalskin', cosmetic(2), dated('2025-02-01T00:00:00Z')),
+            item(3, 'Red Drone', 'droneskin', cosmetic(3), dated('2025-04-01T00:00:00Z')),
+            item(4, 'Undated', 'droneskin', cosmetic(4)),
+            item(5, 'Buddy', 'prop', { ...prop(5), propKind: 1 }, dated('2025-01-01T00:00:00Z')),
+            item(6, 'Mug', 'prop', { ...prop(6), propKind: 0 }, dated('2024-01-01T00:00:00Z')),
+            // The template of an own emoji is older than the emoji.
+            item(7, 'My emoji', 'emoji', { imageUrl: fileUrl(7) }, dated('2023-01-01T00:00:00Z', { flags: ['ugc'] })),
+        ),
+    });
+    const catalog = api.createCatalog();
+    await catalog.loadLists();
+    const list = (category, order, value = '') => titles(api, catalog, value, { category, order });
+
+    assert.deepEqual(list('portalskin'), ['Gate 9', 'Gate 10']);
+    assert.deepEqual(list('cosmetic'), ['Gate 9', 'Gate 10', 'Red Drone', 'Undated']);
+    assert.deepEqual(list('item'), ['Buddy', 'Mug']);
+    assert.deepEqual(list('companion'), ['Buddy']);
+    assert.deepEqual(list('prop'), ['Mug']);
+    assert.deepEqual(list('sticker'), []);
+    assert.deepEqual(list('cosmetic', 'match', 'drone'), ['Red Drone', 'Undated']);
+    assert.deepEqual(list('portalskin', 'match', 'drone'), []);
+
+    assert.deepEqual(list('', 'newest'), ['My emoji', 'Red Drone', 'Gate 10', 'Gate 9', 'Buddy', 'Mug', 'Undated']);
+    assert.deepEqual(list('', 'oldest'), ['Mug', 'Buddy', 'Gate 9', 'Gate 10', 'Red Drone', 'My emoji', 'Undated']);
+    assert.deepEqual(list('portalskin', 'ascending'), ['Gate 9', 'Gate 10']);
+    assert.deepEqual(list('portalskin', 'descending'), ['Gate 10', 'Gate 9']);
 });
 
 test('searches everything in the inventory except photos', async () => {
@@ -188,7 +251,9 @@ const publicRoutes = {
         { isDisabled: true, templateIds: [`invt_${uuid(9)}`] },
     ],
     [`/inventory/template/invt_${uuid(3)}`]: template(3, 'Hidden Drone', 'droneskin', cosmetic(3)),
-    [`/inventory/template/invt_${uuid(4)}`]: template(4, 'Snowball', 'prop', prop(4)),
+    [`/inventory/template/invt_${uuid(4)}`]: template(4, 'Snowball', 'prop', prop(4), {
+        tags: ['winter'], created_at: '2025-05-01T00:00:00Z',
+    }),
     [`/inventory/template/invt_${uuid(5)}`]: template(5, 'Bundle', 'bundle', {
         inventoryItemsToInstantiate: [`invt_${uuid(6)}`],
     }),
@@ -224,6 +289,15 @@ test('finds items that the account does not own', async () => {
     await again.loadTemplates(() => true);
     assert.deepEqual(names(next.api, again, 'goggles'), ['0 Goggles']);
     assert.deepEqual(templateRequests(next.requests), []);
+    const [{ entry }] = next.api.searchEntries(again.entries.values(), '#winter');
+    assert.equal(entry.name, 'Snowball');
+    assert.equal(entry.createdAt, Date.parse('2025-05-01T00:00:00Z'));
+
+    // What an older version of the script stored lacks the tags.
+    const { items, until } = JSON.parse(storage.get('vrcwTemplates'));
+    const old = createHarness(publicRoutes, new Map([['vrcwTemplates', JSON.stringify({ items, until })]]));
+    await old.api.createCatalog().loadTemplates(() => true);
+    assert.deepEqual(templateRequests(old.requests), templateRequests(requests));
 });
 
 test('stops reading templates when the search ends or VRChat refuses them', async () => {
@@ -282,6 +356,7 @@ test('looks up a complete ID that is in none of the lists', async () => {
     assert.deepEqual(await search(` PROP_${uuid(2)} `), ['0 Unowned']);
     assert.deepEqual(await search(`file_${uuid(4)}`), ['0 ']);
     assert.deepEqual(await search(`invt_${uuid(6)}`), ['0 From template']);
+    assert.deepEqual(titles(api, catalog, '', { category: 'sticker' }), ['']);
     // Photos are not searched, not even by ID.
     assert.deepEqual(await search(`file_${uuid(5)}`), []);
     await assert.rejects(catalog.lookUp(`avp_${uuid(3)}`), error => error.code === 'forbidden');

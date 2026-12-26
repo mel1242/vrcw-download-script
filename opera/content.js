@@ -238,9 +238,10 @@
             noImage: 'No image',
             downloadComplete: 'Download complete ✓',
             searchLabel: 'Search the inventory',
-            searchPlaceholder: 'Search by title or ID',
+            searchPlaceholder: 'Search title, ID, or tag',
             searchCount: count => `Found: ${count}`,
-            searchNone: 'No item has this title or ID. The Photo Gallery is not searched.',
+            searchNone: 'No item has this title, ID, or tag. The Photo Gallery is not searched.',
+            searchElsewhere: count => `Nothing in this category. Found in other categories: ${count}`,
             searchFailed: 'VRChat did not send the list of your inventory. Try again in a minute.',
             searchProgress: (done, total) => `Loading items that you do not own… ${done}/${total}`,
             searchMore: count => `Show ${count} more`,
@@ -248,11 +249,19 @@
             copyId: 'Copy ID',
             copied: 'Copied ✓',
             categories: {
-                companion: 'Companion', prop: 'Item', accessory: 'Accessory',
+                item: 'Item', companion: 'Companion', prop: 'Prop', accessory: 'Accessory',
                 droneskin: 'Drone', portalskin: 'Portal', warpeffect: 'Warp effect',
                 loadingscreen: 'Loading screen', cosmetic: 'Cosmetic',
                 emoji: 'Emoji', sticker: 'Sticker', image: 'Image',
             },
+            categoryLabel: 'Category',
+            allCategories: { all: 'All types', item: 'All items', cosmetic: 'All cosmetics' },
+            orderLabel: 'Sort',
+            orders: {
+                match: 'Best match', newest: 'Newest', oldest: 'Oldest',
+                ascending: 'Title A→Z', descending: 'Title Z→A',
+            },
+            tags: 'Tags',
         },
         ja: {
             languageTag: 'ja',
@@ -329,9 +338,10 @@
             noImage: '画像なし',
             downloadComplete: 'ダウンロードが完了しました ✓',
             searchLabel: 'インベントリを検索',
-            searchPlaceholder: 'タイトルかIDで検索',
+            searchPlaceholder: 'タイトル・ID・タグ検索',
             searchCount: count => `${count}件`,
-            searchNone: 'タイトルかIDが一致するアイテムはありません。フォトギャラリーは検索の対象外です。',
+            searchNone: 'タイトル、ID、タグが一致するアイテムはありません。フォトギャラリーは検索の対象外です。',
+            searchElsewhere: count => `このカテゴリにはありません。ほかのカテゴリに${count}件あります。`,
             searchFailed: 'インベントリの一覧を読み込めませんでした。1分ほど待ってから、もう一度お試しください。',
             searchProgress: (done, total) => `所持していないアイテムも読み込んでいます… ${done}/${total}`,
             searchMore: count => `あと${count}件を表示`,
@@ -339,11 +349,19 @@
             copyId: 'IDをコピー',
             copied: 'コピーしました ✓',
             categories: {
-                companion: 'コンパニオン', prop: 'アイテム', accessory: 'アクセサリー',
+                item: 'アイテム', companion: 'コンパニオン', prop: 'プロップ', accessory: 'アクセサリー',
                 droneskin: 'ドローン', portalskin: 'ポータル', warpeffect: 'ワープ',
                 loadingscreen: 'ロード画面', cosmetic: 'コスメ',
                 emoji: '絵文字', sticker: 'ステッカー', image: '画像',
             },
+            categoryLabel: 'カテゴリ',
+            allCategories: { all: '全カテゴリ', item: '全アイテム', cosmetic: '全コスメ' },
+            orderLabel: '並べ替え',
+            orders: {
+                match: '一致度順', newest: '新しい順', oldest: '古い順',
+                ascending: 'タイトル A→Z', descending: 'タイトル Z→A',
+            },
+            tags: 'タグ',
         },
         zh: {
             languageTag: 'zh-CN',
@@ -420,9 +438,10 @@
             noImage: '无图片',
             downloadComplete: '下载完成 ✓',
             searchLabel: '搜索库存',
-            searchPlaceholder: '按名称或 ID 搜索',
+            searchPlaceholder: '按名称、ID 或标签搜索',
             searchCount: count => `共 ${count} 项`,
-            searchNone: '没有名称或 ID 匹配的物品。照片库不在搜索范围内。',
+            searchNone: '没有名称、ID 或标签匹配的物品。照片库不在搜索范围内。',
+            searchElsewhere: count => `此类别中没有结果。其他类别中有 ${count} 项。`,
             searchFailed: '无法加载库存列表。请等待约一分钟后重试。',
             searchProgress: (done, total) => `正在加载你未拥有的物品… ${done}/${total}`,
             searchMore: count => `再显示 ${count} 项`,
@@ -430,11 +449,19 @@
             copyId: '复制 ID',
             copied: '已复制 ✓',
             categories: {
-                companion: '伙伴', prop: '物品', accessory: '配饰',
+                item: '物品', companion: '伙伴', prop: '道具', accessory: '配饰',
                 droneskin: '无人机', portalskin: '传送门', warpeffect: '传送特效',
                 loadingscreen: '加载画面', cosmetic: '装饰',
                 emoji: '表情', sticker: '贴纸', image: '图片',
             },
+            categoryLabel: '类别',
+            allCategories: { all: '所有类别', item: '所有物品', cosmetic: '所有装饰' },
+            orderLabel: '排序',
+            orders: {
+                match: '最佳匹配', newest: '从新到旧', oldest: '从旧到新',
+                ascending: '名称 A→Z', descending: '名称 Z→A',
+            },
+            tags: '标签',
         },
         ru: {
             languageTag: 'ru',
@@ -512,9 +539,10 @@
             noImage: 'Нет картинки',
             downloadComplete: 'Скачивание завершено ✓',
             searchLabel: 'Поиск в инвентаре',
-            searchPlaceholder: 'Поиск по названию или ID',
+            searchPlaceholder: 'Название, ID или тег',
             searchCount: count => `Найдено: ${count}`,
-            searchNone: 'Нет предметов с таким названием или ID. Фотогалерея в поиск не входит.',
+            searchNone: 'Нет предметов с таким названием, ID или тегом. Фотогалерея в поиск не входит.',
+            searchElsewhere: count => `В этой категории ничего нет. Найдено в других: ${count}`,
             searchFailed: 'Не удалось загрузить список инвентаря. Повторите попытку через минуту.',
             searchProgress: (done, total) => `Загружаются предметы, которых у вас нет… ${done}/${total}`,
             searchMore: count => `Показать ещё ${count}`,
@@ -522,11 +550,19 @@
             copyId: 'Скопировать ID',
             copied: 'Скопировано ✓',
             categories: {
-                companion: 'Компаньон', prop: 'Предмет', accessory: 'Аксессуар',
+                item: 'Предмет', companion: 'Компаньон', prop: 'Проп', accessory: 'Аксессуар',
                 droneskin: 'Дрон', portalskin: 'Портал', warpeffect: 'Эффект перемещения',
                 loadingscreen: 'Экран загрузки', cosmetic: 'Косметика',
                 emoji: 'Эмодзи', sticker: 'Стикер', image: 'Картинка',
             },
+            categoryLabel: 'Категория',
+            allCategories: { all: 'Все типы', item: 'Все предметы', cosmetic: 'Вся косметика' },
+            orderLabel: 'Сортировка',
+            orders: {
+                match: 'По совпадению', newest: 'Сначала новые', oldest: 'Сначала старые',
+                ascending: 'Название A→Z', descending: 'Название Z→A',
+            },
+            tags: 'Теги',
         },
     });
     const UNKNOWN_VALUE = '—';
@@ -878,24 +914,82 @@
         @media (min-width: 768px) and (max-width: 1780px) {
             .vrcw-search { margin-right: 90px; }
         }
-        .vrcw-search-input {
-            display: block;
+        .vrcw-search-bar {
+            container-type: inline-size;
+            display: flex;
             box-sizing: border-box;
-            width: 100%;
             height: 44px;
-            margin: 0;
-            padding: 0 14px;
+            overflow: hidden;
             color: #fff;
             background: #181b1f;
             border: 2px solid #064b5c;
             border-radius: 8px;
+            font-size: 14px;
+            color-scheme: dark;
+        }
+        .vrcw-search-bar:focus-within { border-color: #6ae3f9; }
+        .vrcw-search-pick {
+            position: relative;
+            flex: none;
+            display: flex;
+            align-items: center;
+            border-right: 2px solid #064b5c;
+        }
+        .vrcw-search-pick::after {
+            content: "";
+            position: absolute;
+            right: 10px;
+            border: 5px solid transparent;
+            border-top-color: currentColor;
+            border-bottom-width: 0;
+            pointer-events: none;
+        }
+        .vrcw-search-pick.chosen { color: #6ae3f9; }
+        .vrcw-search-pick select {
+            appearance: none;
+            box-sizing: border-box;
+            width: 100%;
+            max-width: 180px;
+            height: 100%;
+            margin: 0;
+            padding: 0 26px 0 12px;
+            color: inherit;
+            background: none;
+            border: 0;
+            border-radius: 0;
+            outline: 0;
+            font: inherit;
+            text-overflow: ellipsis;
+            cursor: pointer;
+        }
+        .vrcw-search-pick:hover,
+        .vrcw-search-pick:focus-within { background: #20262c; }
+        .vrcw-search-pick :is(option, optgroup) { color: #fff; background: #181b1f; }
+        .vrcw-search-order .vrcw-icon { display: none; }
+        .vrcw-search-input {
+            flex: 1 1 0;
+            min-width: 0;
+            margin: 0;
+            padding: 0 14px;
+            color: inherit;
+            background: none;
+            border: 0;
             outline: 0;
             font-family: inherit;
             font-size: 16px;
-            color-scheme: dark;
+            text-overflow: ellipsis;
         }
-        .vrcw-search-input:focus { border-color: #6ae3f9; }
-        .vrcw-search-input::placeholder { color: #9c9c9c; opacity: 1; }
+        .vrcw-search-input::placeholder { color: #9c9c9c; font-size: 14px; opacity: 1; }
+        /* Leaves room for the text on a phone: the order is only an icon there. */
+        @container (max-width: 560px) {
+            .vrcw-search-pick select { max-width: 108px; padding-left: 10px; font-size: 13px; }
+            .vrcw-search-order { justify-content: center; width: 42px; }
+            .vrcw-search-order::after { display: none; }
+            .vrcw-search-order .vrcw-icon { display: block; font-size: 16px; }
+            .vrcw-search-order select { position: absolute; inset: 0; max-width: none; opacity: 0; }
+            .vrcw-search-input { padding: 0 8px; }
+            .vrcw-search-input::placeholder { font-size: 13px; }
+        }
         .vrcw-search-list {
             position: absolute;
             top: calc(100% + 4px);
@@ -960,6 +1054,13 @@
         .vrcw-hit-exact { color: #7fdca0; border-color: #1c6b3c; }
         .vrcw-hit:not(.exact) .vrcw-hit-exact { display: none; }
         .vrcw-hit .vrcw-item-id { margin: 0; font-size: 12px; text-align: left; }
+        .vrcw-hit-tags {
+            overflow: hidden;
+            color: #9c9c9c;
+            font-size: 11px;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
         .vrcw-hit-copy {
             flex: none;
             display: flex;
@@ -1284,19 +1385,19 @@
             en: ['New field in the bottom right corner of VRChat: enter a prop_, file_, aab_, or avp_ ID and press Enter to see its image and download it. The item does not have to be in your inventory; VRChat decides whether your account may download it. On narrow screens such as phones, the ID button on the right edge opens the field.',
                 'Inventory: the ID of each item is above its image. Emojis and stickers also have their title below the image.',
                 'The menu on the left has a link to the page for redeeming codes: Redeem, below Help Desk.',
-                'Inventory: new search box above the title. It finds emojis, stickers, items, cosmetics, and accessories by title or ID while you type, including items that you do not own, and each hit can be downloaded right there.'],
+                'Inventory: new search box above the title. It finds emojis, stickers, items, cosmetics, and accessories by title, ID, or tag while you type, including items that you do not own, and each hit can be downloaded right there. Hits can be limited to a category and sorted.'],
             ja: ['VRChatの画面右下に入力欄を追加しました。prop_、file_、aab_、avp_のIDを入力してEnterを押すと、画像を確認してダウンロードできます。所持していないアイテムのIDも入力できます。ダウンロードできるかどうかはVRChatが判断します。スマートフォンなどの狭い画面では、右端の「ID」ボタンを押すと入力欄が開きます。',
                 'インベントリで、画像の上に各アイテムのIDを表示するようにしました。絵文字とステッカーは、画像の下にタイトルも表示します。',
                 '左側のメニューの「Help Desk」の下に、コードを引き換えるページへのリンク「Redeem」を追加しました。',
-                'インベントリの見出しの上に検索欄を追加しました。入力すると、タイトルかIDが一致する絵文字、ステッカー、アイテム、コスメ、アクセサリーの候補をすぐに表示し、その場でダウンロードできます。所持していないアイテムも検索できます。'],
+                'インベントリの見出しの上に検索欄を追加しました。入力すると、タイトル、ID、タグが一致する絵文字、ステッカー、アイテム、コスメ、アクセサリーの候補をすぐに表示し、その場でダウンロードできます。カテゴリでの絞り込みと並べ替えもでき、所持していないアイテムも検索できます。'],
             zh: ['在 VRChat 页面右下角新增输入框：输入 prop_、file_、aab_ 或 avp_ ID 并按 Enter，即可查看图片并下载。物品无需在你的库存中，能否下载由 VRChat 决定。在手机等窄屏上，点击右侧边缘的“ID”按钮即可展开输入框。',
                 '库存：每个物品的图片上方会显示其 ID；表情和贴纸的图片下方还会显示名称。',
                 '左侧菜单的“Help Desk”下方新增“Redeem”链接，可直接打开兑换码页面。',
-                '库存：标题上方新增搜索框。输入时即可按名称或 ID 查找表情、贴纸、物品、装饰和配饰（包括你未拥有的物品），并可直接下载。'],
+                '库存：标题上方新增搜索框。输入时即可按名称、ID 或标签查找表情、贴纸、物品、装饰和配饰（包括你未拥有的物品），并可直接下载。结果可按类别筛选和排序。'],
             ru: ['Новое поле в правом нижнем углу VRChat: введите ID prop_, file_, aab_ или avp_ и нажмите Enter, чтобы увидеть картинку и скачать файл. Предмету не обязательно быть в вашем инвентаре: разрешить ли скачивание, решает VRChat. На узких экранах, например на телефоне, поле открывает кнопка «ID» у правого края.',
                 'Инвентарь: над картинкой каждого предмета показан его ID, а у эмодзи и стикеров под картинкой есть и название.',
                 'В меню слева под «Help Desk» появилась ссылка «Redeem» на страницу активации кодов.',
-                'Инвентарь: над заголовком появилось поле поиска. Прямо во время ввода оно находит по названию или ID эмодзи, стикеры, предметы, косметику и аксессуары, в том числе те, которых у вас нет, и их можно сразу скачать.'],
+                'Инвентарь: над заголовком появилось поле поиска. Прямо во время ввода оно находит по названию, ID или тегу эмодзи, стикеры, предметы, косметику и аксессуары, в том числе те, которых у вас нет, и их можно сразу скачать. Результаты можно отобрать по категории и отсортировать.'],
         },
         {
             version: '5.7.1',
@@ -2447,6 +2548,8 @@
             asset,
             name: String(data?.name || '').trim(),
             pictures: pictureUrls(data?.thumbnailImageUrl, data?.imageUrl),
+            tags: data?.tags,
+            createdAt: data?._created_at || data?.created_at,
         };
     }
 
@@ -2476,7 +2579,8 @@
             pictures: [`https://vrchat.com/api/1/image/${asset.id}/${version}/256`, url],
             // Nothing else shows that the file exists and is a picture.
             isUnconfirmed: !metadata,
-            isPhoto: Boolean(metadata?.tags?.includes('gallery')),
+            tags: metadata?.tags,
+            createdAt: metadata?.versions?.[0]?.created_at,
         };
     }
 
@@ -2507,6 +2611,7 @@
     const SEARCH_MAX_PAGES = 50;
     // Shorter parts would match almost every ID.
     const MIN_ID_QUERY = 3;
+    const MIN_TAG_QUERY = 2;
     // VRChat lists all its cosmetics. Of the other items that the account does not
     // own, it only lists the IDs of the templates that it has handed out ("drops"),
     // so each of them has to be read: slowly, and only once a month.
@@ -2516,6 +2621,8 @@
     const TEMPLATE_LIMIT = 200;
     const TEMPLATE_FAILURE_LIMIT = 3;
     const TEMPLATES_KEY = 'vrcwTemplates';
+    // Changes whenever compactTemplate() keeps something else.
+    const TEMPLATES_FORMAT = 2;
     const TEMPLATES_TTL_MS = 30 * 24 * 60 * 60 * 1000;
     // Found in public sources (item.md), in case no list has them.
     const KNOWN_TEMPLATES = Object.freeze([
@@ -2527,28 +2634,72 @@
         'invt_1f11aa73-8f05-4d50-a1a8-c59074d03ce2',
     ]);
 
+    // As on the pages of the inventory: these categories consist of several.
+    const CATEGORY_GROUPS = Object.freeze({
+        item: ['companion', 'prop', 'item'],
+        cosmetic: [...PUBLISHED_TYPES, 'cosmetic'],
+    });
+
     // Upper case, full-width letters, and extra spaces make no difference.
     function searchableText(value) {
         return String(value || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
     }
 
+    function searchableTag(value) {
+        return searchableText(String(value || '').replace(/_/g, ' '));
+    }
+
+    // What VRChat attaches to an item: its tags and collections, and VRC+.
+    function readTags({ tags, collections, flags }) {
+        const list = value => Array.isArray(value) ? value : [];
+        return [...new Set([
+            ...list(tags).map(tag => String(tag).replace(/^author_tag_/, '')),
+            ...list(collections).map(String),
+            ...(list(flags).includes('vrc_plus_exclusive') ? ['VRC+'] : []),
+        ])].filter(tag => tag.trim());
+    }
+
+    // The category counts as a tag as well, in the language of the user and in English.
+    function categoryNames(category) {
+        const group = Object.keys(CATEGORY_GROUPS).find(name => CATEGORY_GROUPS[name].includes(category));
+        return [category, group].filter(Boolean)
+            .flatMap(name => [text.categories[name], MESSAGES.en.categories[name]]);
+    }
+
     // 0: the whole title or ID, 1: start of the title, 2: part of the title,
-    // 3: part of the ID, -1: no match.
+    // 3: part of a tag, 4: part of the ID, -1: no match. #… does not search the IDs.
     function matchRank(entry, query) {
         if (entry.title === query || entry.id === query || entry.aliases.includes(query)) return 0;
         if (entry.title.startsWith(query)) return 1;
         if (entry.title.includes(query)) return 2;
-        return query.length >= MIN_ID_QUERY && entry.id.includes(query) ? 3 : -1;
+        const tag = searchableTag(query.replace(/^#/, ''));
+        const isTagQuery = query.startsWith('#') || tag.length >= MIN_TAG_QUERY;
+        if (isTagQuery && entry.tagTexts.some(value => value.includes(tag))) return 3;
+        return query.length >= MIN_ID_QUERY && entry.id.includes(query) ? 4 : -1;
     }
 
-    function searchEntries(entries, value) {
+    const { compare: compareText } = new Intl.Collator(undefined, { numeric: true });
+    // Items without a title or a date come last, whatever the direction.
+    const byTitle = (a, b, direction = 1) => !a.title - !b.title ||
+        direction * compareText(a.title, b.title) || compareText(a.id, b.id);
+    const SEARCH_ORDERS = Object.freeze({
+        match: (a, b) => a.rank - b.rank || byTitle(a.entry, b.entry),
+        newest: ({ entry: a }, { entry: b }) => b.createdAt - a.createdAt || byTitle(a, b),
+        oldest: ({ entry: a }, { entry: b }) => !a.createdAt - !b.createdAt ||
+            a.createdAt - b.createdAt || byTitle(a, b),
+        ascending: ({ entry: a }, { entry: b }) => byTitle(a, b),
+        descending: ({ entry: a }, { entry: b }) => byTitle(a, b, -1),
+    });
+
+    // Without a value, everything in the category.
+    function searchEntries(entries, value, { category = '', order = 'match' } = {}) {
         const query = searchableText(value);
-        if (!query) return [];
+        const categories = CATEGORY_GROUPS[category] || [category];
         return [...entries]
-            .map(entry => ({ entry, rank: matchRank(entry, query) }))
+            .filter(entry => !category || categories.includes(entry.category))
+            .map(entry => ({ entry, rank: query ? matchRank(entry, query) : 1 }))
             .filter(({ rank }) => rank >= 0)
-            .sort((a, b) => a.rank - b.rank ||
-                a.entry.title.localeCompare(b.entry.title) || a.entry.id.localeCompare(b.entry.id));
+            .sort(SEARCH_ORDERS[order]);
     }
 
     // Columns of the grid in the picture of an animated emoji or sticker.
@@ -2560,11 +2711,11 @@
     function readStoredTemplates() {
         try {
             const stored = JSON.parse(localStorage.getItem(TEMPLATES_KEY));
-            if (stored?.until > Date.now() && stored.items) return stored;
+            if (stored?.format === TEMPLATES_FORMAT && stored.until > Date.now()) return stored;
         } catch {
             // Storage can be blocked or damaged: read the templates again.
         }
-        return { until: Date.now() + TEMPLATES_TTL_MS, items: {} };
+        return { format: TEMPLATES_FORMAT, until: Date.now() + TEMPLATES_TTL_MS, items: {} };
     }
 
     function storeTemplates(stored) {
@@ -2576,10 +2727,12 @@
     }
 
     // The parts of a template that the search needs.
-    function compactTemplate(id, { name, itemType, imageUrl, metadata }) {
+    function compactTemplate(id, template) {
+        const { name, itemType, itemTypeLabel, imageUrl, metadata, tags, collections, flags } = template;
         const { propId, propKind, avatarpartId, assetBundleId, animated, frames } = metadata || {};
         return {
-            id, name, itemType, imageUrl,
+            id, name, itemType, itemTypeLabel, imageUrl, tags, collections, flags,
+            created_at: template.created_at,
             metadata: {
                 propId, propKind, avatarpartId, assetBundleId, animated, frames,
                 imageUrl: metadata?.imageUrl,
@@ -2605,14 +2758,19 @@
         let failureCount = 0;
         return catalog;
 
-        function addEntry({ asset, effect, name, category, pictures, columns = 1, aliases = [] }) {
+        function addEntry({
+            asset, effect, name, category, pictures, columns = 1, aliases = [],
+            tags = [], typeLabel = '', createdAt,
+        }) {
             const key = assetKey(asset);
             if (entries.has(key)) return;
             const searched = withoutInventoryCheck(asset);
             if (effect) searched.effect = withoutInventoryCheck(effect);
             entries.set(key, {
                 id: asset.id, asset: searched, name, title: searchableText(name),
-                category, pictures, columns, aliases,
+                category, pictures, columns, aliases, tags,
+                tagTexts: [...tags, typeLabel, ...categoryNames(category)].map(searchableTag),
+                createdAt: Date.parse(createdAt) || 0,
             });
         }
 
@@ -2625,11 +2783,16 @@
                     asset,
                     effect,
                     name: String(item.name || '').trim(),
-                    category: item.itemType === 'prop' && item.metadata?.propKind === 1
-                        ? 'companion' : item.itemType,
+                    category: item.itemType === 'prop'
+                        ? ['prop', 'companion'][item.metadata?.propKind] || 'item' : item.itemType,
                     pictures: pictureUrls(item.imageUrl, item.metadata?.imageUrl),
                     columns: pictureColumns(item.metadata),
                     aliases: [item.id, item.templateId, effect?.id].filter(Boolean),
+                    tags: readTags(item),
+                    typeLabel: item.itemTypeLabel,
+                    // When the item was created, not when the account received it.
+                    // The user's own images share one template.
+                    createdAt: !item.flags?.includes('ugc') && item.template_created_at || item.created_at,
                 });
             }
             catalog.onChange?.();
@@ -2780,8 +2943,11 @@
                 return;
             }
             const found = await lookUpAsset(asset);
-            if (found.isPhoto || (found.isUnconfirmed && !await loadPicture(found.pictures))) return;
-            addEntry({ ...found, category: asset.kind });
+            const tags = readTags(found);
+            if (tags.includes('gallery') || (found.isUnconfirmed && !await loadPicture(found.pictures))) return;
+            const pictureType = ['emoji', 'sticker'].find(type => tags.some(tag => tag.startsWith(type)));
+            const category = asset.kind === 'prop' ? 'item' : asset.kind === 'image' && pictureType || asset.kind;
+            addEntry({ ...found, category, tags });
             catalog.onChange?.();
         }
     }
@@ -3167,6 +3333,8 @@
     // Two sheets of paper, the usual sign for copying.
     const COPY_ICON = 'M5 5h9v10H5zM6.5 6.5v7h6v-7zM2 1h9v2.5H9.5v-1h-6V11H2z';
     const CHECK_ICON = 'M6.2 12.6 1.8 8.2l1.4-1.4 3 3 6.6-6.6 1.4 1.4z';
+    // An arrow up and an arrow down, the usual sign for sorting.
+    const SORT_ICON = 'M4 2h2v8.2l1.6-1.6L9 10l-4 4-4-4 1.4-1.4L4 10.2zM10 14V5.8L8.4 7.4 7 6l4-4 4 4-1.4 1.4L12 5.8V14z';
 
     function makeIcon(path) {
         const namespace = 'http://www.w3.org/2000/svg';
@@ -4247,7 +4415,17 @@
         const box = make('div', 'vrcw-search');
         box.lang = text.languageTag;
         box.dataset.scriptInstance = INSTANCE_ID;
-        const input = make('input', 'vrcw-search-input', box);
+        const bar = make('div', 'vrcw-search-bar', box);
+        const category = makeSelect(text.categoryLabel, [
+            ['', text.allCategories.all], 'emoji', 'sticker',
+            [text.categories.item, [['item', text.allCategories.item], 'companion', 'prop']],
+            [text.categories.cosmetic, [['cosmetic', text.allCategories.cosmetic], ...PUBLISHED_TYPES]],
+            'accessory',
+        ]);
+        const order = makeSelect(text.orderLabel, Object.entries(text.orders));
+        order.parentElement.classList.add('vrcw-search-order');
+        order.before(makeIcon(SORT_ICON));
+        const input = make('input', 'vrcw-search-input', bar);
         input.type = 'search';
         input.placeholder = text.searchPlaceholder;
         input.setAttribute('aria-label', text.searchLabel);
@@ -4277,7 +4455,10 @@
 
         function render() {
             if (list.hidden) return;
-            const found = searchEntries(catalog.entries.values(), input.value);
+            const found = searchEntries(catalog.entries.values(), input.value, {
+                category: category.value,
+                order: order.value,
+            });
             const elements = found.slice(0, limit).map(({ entry, rank }) => {
                 if (!hitElements.has(entry)) hitElements.set(entry, makeHit(entry));
                 const element = hitElements.get(entry);
@@ -4300,10 +4481,13 @@
                 ? hasReason ? humanError(listError).full : text.searchFailed
                 : !found.length && lookUpError && humanError(lookUpError).full;
             const isBusy = catalog.isLoading || isLookingUp;
+            const elsewhere = !found.length && category.value &&
+                searchEntries(catalog.entries.values(), input.value).length;
+            const nothing = elsewhere ? text.searchElsewhere(elsewhere) : text.searchNone;
             status.classList.toggle('err', Boolean(error));
             status.textContent = [
                 error,
-                found.length ? text.searchCount(found.length) : !error && !isBusy && text.searchNone,
+                found.length ? text.searchCount(found.length) : !error && !isBusy && nothing,
                 isBusy ? text.loading : progress && text.searchProgress(progress.done, progress.total),
             ].filter(Boolean).join(VALUE_SEPARATOR);
         }
@@ -4341,12 +4525,23 @@
             if (!box.isConnected || !isInside) setOpen(false);
         }
 
+        // A category or an order is enough to look through the items.
+        function isSearching() {
+            return Boolean(input.value.trim() || category.value) || order.value !== 'match';
+        }
+
         function search() {
-            setOpen(Boolean(input.value.trim()));
+            setOpen(isSearching());
             if (list.hidden) return;
             render();
             void lookUp(input.value.trim());
-            void catalog.loadTemplates(() => box.isConnected && !disposed && Boolean(input.value.trim()));
+            void catalog.loadTemplates(() => box.isConnected && !disposed && isSearching());
+        }
+
+        function searchAnew() {
+            limit = SEARCH_PAGE_SIZE;
+            list.scrollTop = 0;
+            search();
         }
 
         input.addEventListener('focus', () => {
@@ -4355,13 +4550,15 @@
         });
         input.addEventListener('click', search);
         input.addEventListener('input', () => {
-            limit = SEARCH_PAGE_SIZE;
             clearTimeout(timer);
-            timer = setTimeout(() => {
-                list.scrollTop = 0;
-                search();
-            }, SEARCH_DELAY_MS);
+            timer = setTimeout(searchAnew, SEARCH_DELAY_MS);
         });
+        for (const select of [category, order]) {
+            select.addEventListener('change', () => {
+                select.parentElement.classList.toggle('chosen', select.selectedIndex > 0);
+                searchAnew();
+            });
+        }
         more.addEventListener('click', () => {
             const next = hits.children.length;
             limit += SEARCH_PAGE_SIZE;
@@ -4389,6 +4586,29 @@
         for (const type of ['keydown', 'keyup', 'keypress']) box.addEventListener(type, stopPropagation);
         return box;
 
+        // options: a category, [value, label], or [label, options] for a group.
+        function makeSelect(label, options) {
+            const frame = make('div', 'vrcw-search-pick', bar);
+            const select = make('select', '', frame);
+            select.title = label;
+            select.setAttribute('aria-label', label);
+            (function add(entries, parent) {
+                for (const entry of entries) {
+                    const [value, content] = Array.isArray(entry) ? entry : [entry, text.categories[entry]];
+                    if (Array.isArray(content)) {
+                        const group = make('optgroup', '', parent);
+                        group.label = value;
+                        add(content, group);
+                    } else {
+                        const option = make('option', '', parent);
+                        option.value = value;
+                        option.textContent = content;
+                    }
+                }
+            })(options, select);
+            return select;
+        }
+
         function makeHit(entry) {
             const hit = make('div', 'vrcw-hit');
             const frame = make('div', 'vrcw-hit-picture', hit);
@@ -4402,6 +4622,11 @@
             const id = make('span', 'vrcw-item-id', line);
             id.textContent = entry.id;
             line.append(makeCopyButton(id));
+            if (entry.tags.length) {
+                const tags = make('div', 'vrcw-hit-tags', about);
+                tags.textContent = `${text.tags}: ${entry.tags.join(', ')}`;
+                tags.title = tags.textContent;
+            }
             hit.append(makeControls(entry.asset, { compact: true, placement: 'search' }));
             return hit;
         }

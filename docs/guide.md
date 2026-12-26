@@ -8,7 +8,7 @@ A Manifest V3 browser extension for Chrome, Edge, Firefox, and Opera / Opera GX,
 - `.vrca` avatar packages, your own or other people's, when VRChat gives the signed-in account a download URL for them;
 - `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
 - the emojis, stickers, cosmetics (drones, portals, warp effects, and loading screens), and accessories in that inventory, including archived ones;
-- a [search box](#search-the-inventory) on the inventory pages that finds items by title or ID, whether you own them or not;
+- a [search box](#search-the-inventory) on the inventory pages that finds items by title, ID, or tag, whether you own them or not;
 - a field in the bottom right corner that [downloads an item by its ID](#download-by-id);
 - a **Redeem** link in the menu on the left, below **Help Desk**, that opens VRChat's page for [redeeming codes](https://vrchat.com/home/redeem);
 - PC, Android, and iOS platform selection;
@@ -85,12 +85,14 @@ Emoji and sticker cards are drawn without a name or an image address, so a card 
 
 ### Search the inventory
 
-<img src="images/inventory-search.png" alt="Search box above the inventory with four hits, each with an image, title, category, ID, and the download, platform, and version controls" width="640">
+<img src="images/inventory-search.png" alt="Search box above the inventory with menus for the category and the order, and four hits, each with an image, title, category, ID, tags, and the download, platform, and version controls" width="640">
 
 The search box is above the title of every inventory page. Hits appear while you type:
 
 - A search matches any part of a title. From three characters on, it also matches any part of an ID. Hits whose whole title or ID matches come first and are marked **Exact match**. Upper case, full-width letters, and extra spaces make no difference.
-- Each hit shows its image, title, category, and ID, with an icon that copies the ID, followed by the download button and the platform and version menus.
+- A search also matches the tags of an item: the tags and collections that VRChat gives it, **VRC+** for items of subscribers, and its category, such as *portal*. Start with **#** to leave out the IDs, for example `#winter`.
+- The menus to the left limit the hits to a category and sort them by match, date, or title. They also work without a search text, for example to list all portals. The date is the one on which the item was created, not the one on which you received it.
+- Each hit shows its image, title, category, tags, and ID, with an icon that copies the ID, followed by the download button and the platform and version menus.
 - Items (props and companions), cosmetics, accessories, emojis, and stickers are searched, including archived ones. The Photo Gallery is not.
 - **↓** and **↑** move between the box and the download buttons of the hits. **Escape** or a click elsewhere closes the list.
 
@@ -98,8 +100,8 @@ Items that you do not own are found as well, as far as VRChat lists them:
 
 | Not in your inventory | Found by |
 | --- | --- |
-| Drones, portals, warp effects, and loading screens | Title or ID, from VRChat's lists of published cosmetics. VRChat may not offer such a list for every kind. |
-| Items that VRChat has handed out in its drops, and the contents of their bundles | Title or ID. VRChat only lists the IDs of these items, so their details are loaded one per second while you search. The browser keeps them for 30 days. |
+| Drones, portals, warp effects, and loading screens | Title, ID, or tag, from VRChat's lists of published cosmetics. VRChat may not offer such a list for every kind. |
+| Items that VRChat has handed out in its drops, and the contents of their bundles | Title, ID, or tag. VRChat only lists the IDs of these items, so their details are loaded one per second while you search. The browser keeps them for 30 days. |
 | Anything else, for example an item that is only sold in the store | Its complete ID (`prop_…`, `file_…`, `aab_…`, `avp_…`, or the template ID `invt_…`) |
 
 Items of drops that have not started yet are left out. VRChat decides whether your account receives a file, and its refusal is final. Being able to download an item grants no right to use it.
