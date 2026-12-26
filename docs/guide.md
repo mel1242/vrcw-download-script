@@ -85,6 +85,9 @@ Emoji and sticker cards are drawn without a name or an image address, so a card 
 
 The field in the bottom right corner is on every page of the VRChat website except the sign-in pages. VRChat's cookie notice covers it until you answer the notice.
 
+- While the site's friends list is open, the field is hidden and does not react. It comes back when you close the list. A running download continues, and its message waits until the list is closed.
+- On narrow screens such as phones (up to 768 pixels wide), the field is folded away at the right edge. The **ID** button opens it, and the arrow folds it away again.
+
 1. Enter or paste a complete ID and press **Enter**. The field accepts half-width characters only.
 2. The image of the item appears, with the download button and the platform and version menus below it.
 3. Select the download button. When the file is saved, a message says so and the field is empty again, ready for the next ID.

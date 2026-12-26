@@ -810,7 +810,7 @@
         }
         .vrcw-news,
         .vrcw-toast,
-        .vrcw-id {
+        .vrcw-id-box {
             flex: none;
             box-sizing: border-box;
             color: #fff;
@@ -829,9 +829,21 @@
         }
         .vrcw-toast { order: 1; padding: 10px 16px; border-color: #1c6b3c; overflow-wrap: anywhere; }
         .vrcw-toast-title { color: #7fdca0; font-weight: 700; }
-        .vrcw-id { order: 2; overflow: hidden; }
+        .vrcw-id { order: 2; flex: none; display: flex; align-items: flex-end; }
         .vrcw-id[hidden] { display: none; }
-        .vrcw-id:focus-within { border-color: #6ae3f9; }
+        .vrcw-id-box { flex: 1 1 0; min-width: 0; overflow: hidden; }
+        .vrcw-id-box:focus-within { border-color: #6ae3f9; }
+        .vrcw-id-toggle { display: none; }
+        /* The friends list of the site opens over this corner: hide the field at
+           once, so that it cannot be clicked, and show it again when the list
+           has slid away (0.5s). A download that is running continues. */
+        .vrcw-id,
+        .vrcw-toast { transition: opacity .15s .45s, visibility 0s .45s; }
+        body:has(.rightbar.open) :is(.vrcw-id, .vrcw-toast) {
+            visibility: hidden;
+            opacity: 0;
+            transition: none;
+        }
         .vrcw-id-input {
             display: block;
             box-sizing: border-box;
@@ -900,9 +912,79 @@
             cursor: pointer;
         }
         .vrcw-news button:hover { border-color: #086c84; }
+        /* Where the site has its layout for phones, the ID field is a drawer on
+           the right side, and only its button is visible until it is opened. */
+        @media (max-width: 768px) {
+            .vrcw-dock { right: 0; width: 100%; max-width: 420px; }
+            .vrcw-news,
+            .vrcw-toast { margin: 0 12px; }
+            .vrcw-id-toggle {
+                flex: none;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 2px;
+                box-sizing: border-box;
+                width: 42px;
+                height: 48px;
+                margin: 0;
+                padding: 0;
+                color: #fff;
+                background: #064b5c;
+                border: 2px solid #086c84;
+                border-right: 0;
+                border-radius: 8px 0 0 8px;
+                box-shadow: 0 6px 20px rgba(0,0,0,.55);
+                font-size: 11px;
+                font-weight: 700;
+                line-height: 1;
+                font-family: inherit;
+                cursor: pointer;
+                pointer-events: auto;
+            }
+            .vrcw-id-toggle .vrcw-icon { width: 16px; height: 16px; }
+            .vrcw-id.open .vrcw-id-toggle > * { display: none; }
+            .vrcw-id.open .vrcw-id-toggle::before {
+                content: "";
+                width: 9px;
+                height: 9px;
+                margin-left: -5px;
+                border: solid currentColor;
+                border-width: 3px 3px 0 0;
+                transform: rotate(45deg);
+            }
+            .vrcw-id-box {
+                min-height: 48px;
+                border-right: 0;
+                border-radius: 8px 0 0 0;
+                visibility: hidden;
+                transition: visibility 0s .25s;
+            }
+            .vrcw-id.open .vrcw-id-box { visibility: inherit; transition: none; }
+            .vrcw-id {
+                margin-left: 4px;
+                transform: translateX(calc(100% - 42px));
+                transition: transform .25s, opacity .15s .45s, visibility 0s .45s;
+            }
+            .vrcw-id.open { transform: none; }
+            .vrcw-id-input { height: 44px; }
+            .vrcw-id .vrcw-dl-btn,
+            .vrcw-id .vrcw-ver-trigger { min-height: 40px; padding: 3px 7px; }
+            /* The menu of the site takes the whole screen here as well. */
+            body:has(.leftbar.leftOpen) :is(.vrcw-id, .vrcw-toast) {
+                visibility: hidden;
+                opacity: 0;
+                transition: none;
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .vrcw-id { transition: none; }
+        }
         .vrcw-ver-tag.vrcw-ver-unity { color: #d0d0d0; background: #464646; }
         .vrcw-news button:focus-visible,
         .vrcw-id-close:focus-visible,
+        .vrcw-id-toggle:focus-visible,
         .vrcw-dl-btn:focus-visible,
         .vrcw-ver-trigger:focus-visible,
         .vrcw-ver-item:focus-visible,
@@ -973,10 +1055,10 @@
     const RELEASE_NOTES = Object.freeze([
         {
             version: '5.8.0',
-            en: ['New field in the bottom right corner of VRChat: enter a prop_, file_, aab_, or avp_ ID and press Enter to see its image and download it. The item does not have to be in your inventory; VRChat decides whether your account may download it.'],
-            ja: ['VRChatの画面右下に入力欄を追加しました。prop_、file_、aab_、avp_のIDを入力してEnterを押すと、画像を確認してダウンロードできます。所持していないアイテムのIDも入力できます。ダウンロードできるかどうかはVRChatが判断します。'],
-            zh: ['在 VRChat 页面右下角新增输入框：输入 prop_、file_、aab_ 或 avp_ ID 并按 Enter，即可查看图片并下载。物品无需在你的库存中，能否下载由 VRChat 决定。'],
-            ru: ['Новое поле в правом нижнем углу VRChat: введите ID prop_, file_, aab_ или avp_ и нажмите Enter, чтобы увидеть картинку и скачать файл. Предмету не обязательно быть в вашем инвентаре: разрешить ли скачивание, решает VRChat.'],
+            en: ['New field in the bottom right corner of VRChat: enter a prop_, file_, aab_, or avp_ ID and press Enter to see its image and download it. The item does not have to be in your inventory; VRChat decides whether your account may download it. On narrow screens such as phones, the ID button on the right edge opens the field.'],
+            ja: ['VRChatの画面右下に入力欄を追加しました。prop_、file_、aab_、avp_のIDを入力してEnterを押すと、画像を確認してダウンロードできます。所持していないアイテムのIDも入力できます。ダウンロードできるかどうかはVRChatが判断します。スマートフォンなどの狭い画面では、右端の「ID」ボタンを押すと入力欄が開きます。'],
+            zh: ['在 VRChat 页面右下角新增输入框：输入 prop_、file_、aab_ 或 avp_ ID 并按 Enter，即可查看图片并下载。物品无需在你的库存中，能否下载由 VRChat 决定。在手机等窄屏上，点击右侧边缘的“ID”按钮即可展开输入框。'],
+            ru: ['Новое поле в правом нижнем углу VRChat: введите ID prop_, file_, aab_ или avp_ и нажмите Enter, чтобы увидеть картинку и скачать файл. Предмету не обязательно быть в вашем инвентаре: разрешить ли скачивание, решает VRChat. На узких экранах, например на телефоне, поле открывает кнопка «ID» у правого края.'],
         },
         {
             version: '5.7.1',
@@ -3599,7 +3681,16 @@
             toast.append(line);
         }
         getDock().append(toast);
-        setTimeout(() => toast.remove(), TOAST_MS);
+        // The time only counts while the message can be read: it is hidden as
+        // long as the friends list is open.
+        let remaining = TOAST_MS;
+        const timer = setInterval(() => {
+            if (getComputedStyle(toast).visibility === 'hidden') return;
+            remaining -= 500;
+            if (remaining > 0) return;
+            clearInterval(timer);
+            toast.remove();
+        }, 500);
     }
 
     async function loadPicture(urls) {
@@ -3626,6 +3717,8 @@
     function makeIdPanel() {
         const panel = document.createElement('div');
         panel.className = 'vrcw-id';
+        const box = document.createElement('div');
+        box.className = 'vrcw-id-box';
         const message = document.createElement('div');
         message.className = 'vrcw-id-msg';
         message.setAttribute('role', 'status');
@@ -3639,7 +3732,24 @@
         input.spellcheck = false;
         input.setAttribute('autocapitalize', 'off');
         input.inputMode = 'url';
-        panel.append(message, input);
+        input.enterKeyHint = 'search';
+        box.append(message, input);
+        // Only on narrow screens: opens and closes the drawer.
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'vrcw-id-toggle';
+        toggle.title = text.idLabel;
+        toggle.setAttribute('aria-label', text.idLabel);
+        toggle.setAttribute('aria-expanded', 'false');
+        const toggleLabel = makeLabel();
+        toggleLabel.textContent = 'ID';
+        toggle.append(makeDownloadIcon(), toggleLabel);
+        toggle.addEventListener('click', () => {
+            const isOpen = panel.classList.toggle('open');
+            toggle.setAttribute('aria-expanded', String(isOpen));
+            if (isOpen) input.focus({ preventScroll: true });
+        });
+        panel.append(toggle, box);
 
         let result = null;
         // Rises with every new search, so that a late answer is ignored.
@@ -3706,7 +3816,7 @@
                     startAgain();
                 },
             }));
-            panel.prepend(result);
+            box.prepend(result);
             void showPicture(frame, asset, name, pictures);
         }
 
