@@ -4,7 +4,7 @@
 
 # VRChat Authorized Asset Downloader
 
-A Manifest V3 browser extension and Tampermonkey userscript that add download buttons for worlds, avatars, and inventory items to the VRChat website, search boxes for [inventory items](docs/guide.md#search-the-inventory) and [public avatars](docs/guide.md#search-public-avatars), and a field for [downloading an item by its ID](docs/guide.md#download-by-id). Use it only for content that you own or have permission to download.
+A Manifest V3 browser extension and Tampermonkey userscript that add download buttons for worlds, avatars, and inventory items to the VRChat website, search boxes for [inventory items](docs/guide.md#search-the-inventory), [public avatars](docs/guide.md#search-public-avatars), [avatars for sale](docs/guide.md#search-the-marketplace), and [private worlds](docs/guide.md#search-private-worlds), and a field for [downloading an item by its ID](docs/guide.md#download-by-id). Use it only for content that you own or have permission to download.
 
 ## Requirements
 

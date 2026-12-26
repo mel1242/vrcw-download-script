@@ -24,7 +24,7 @@
 | `tools/build.cjs` | Generates the browser folders and packages, including the settings that differ between browsers. |
 | `docs/` | This documentation, its images, and the [install page](#install-page). |
 | `item.md` | Known IDs of VRChat items, cosmetics, and accessories, in Japanese. |
-| `tests/` | Permission, package-selection, version-history, inventory, inventory-search, avatar-search, download-by-ID, localization, packaging, update, security, and public-surface tests. |
+| `tests/` | Permission, package-selection, version-history, inventory, item, avatar, marketplace, and world search, download-by-ID, localization, packaging, update, security, and public-surface tests. |
 
 ## Development and testing
 

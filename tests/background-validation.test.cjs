@@ -10,7 +10,9 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'background.js'
 
 function harness({ fetch, origin = 'chrome-extension://test/' } = {}) {
     let messageListener;
+    let downloadListener;
     const downloads = [];
+    const statuses = [];
     const context = {
         AbortController,
         AbortSignal,
@@ -26,7 +28,7 @@ function harness({ fetch, origin = 'chrome-extension://test/' } = {}) {
                     downloads.push(options);
                     callback(17);
                 },
-                onChanged: { addListener() {} },
+                onChanged: { addListener(listener) { downloadListener = listener; } },
             },
             runtime: {
                 getURL(file) { return origin + file; },
@@ -36,11 +38,11 @@ function harness({ fetch, origin = 'chrome-extension://test/' } = {}) {
                 onMessage: { addListener(listener) { messageListener = listener; } },
             },
             storage: { session: { async set() {}, async get() { return {}; }, async remove() {} } },
-            tabs: { sendMessage() {} },
+            tabs: { sendMessage(tabId, message) { statuses.push([tabId, message]); } },
         },
     };
     vm.runInNewContext(source, context, { filename: 'background.js' });
-    return { downloads, messageListener };
+    return { downloads, downloadListener, messageListener, statuses };
 }
 
 function request(listener, message, sender = {}) {
@@ -67,6 +69,38 @@ test('accepts the supplied avatar and a matching safe VRCA filename', async () =
     });
     assert.equal(response.ok, true);
     assert.equal(downloads.length, 1);
+});
+
+test('tells the page once when its download has ended', async () => {
+    const { downloadListener, messageListener, statuses } = harness();
+    await request(messageListener, {
+        type: 'VRCHAT_ASSET_DOWNLOAD',
+        url: 'https://vrchat.com/api/1/file/file_11111111-2222-3333-4444-555555555555/7/file',
+        filename: 'avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee_PC_v7.vrca',
+        requestId: 'request_aaaaaaaa',
+        assetKind: 'avatar',
+        entityId: 'avtr_aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    });
+    const change = async delta => {
+        downloadListener(delta);
+        await new Promise(resolve => setTimeout(resolve, 5));
+    };
+    await change({ id: 17, totalBytes: { current: 5 } });
+    await change({ id: 18, state: { current: 'complete' } });
+    assert.deepEqual(statuses, []);
+    await change({ id: 17, state: { current: 'interrupted' }, error: { current: 'NETWORK_FAILED' } });
+    await change({ id: 17, state: { current: 'complete' } });
+    assert.deepEqual(JSON.parse(JSON.stringify(statuses)), [[9, {
+        type: 'VRCW_DOWNLOAD_STATUS', requestId: 'request_aaaaaaaa', state: 'interrupted', error: 'NETWORK_FAILED',
+    }]]);
+});
+
+test('ignores messages that it does not know', async () => {
+    const { downloads, messageListener } = harness();
+    for (const type of ['VRCW_DOWNLOAD', 'toString', undefined]) {
+        assert.equal(await request(messageListener, { type, url: 'https://vrchat.com/' }), undefined);
+    }
+    assert.deepEqual(downloads, []);
 });
 
 test('rejects foreign hosts and mismatched filenames', async () => {

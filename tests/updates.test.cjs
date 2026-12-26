@@ -206,6 +206,8 @@ test('saves a file whose extension Tampermonkey does not allow', async () => {
     assert.deepEqual(progress, [50]);
     assert.match(requests[0].url, /^https:\/\/vrchat\.com\/api\/1\/file\//);
     assert.equal(requests[0].responseType, 'blob');
+    // Tampermonkey gives up at once if the limit is 0.
+    assert.equal('timeout' in requests[0], false);
 });
 
 test('leaves the download to the browser when Tampermonkey cannot load the file', async () => {

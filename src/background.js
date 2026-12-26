@@ -361,7 +361,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     };
     const type = message?.type;
     const isReader = Object.hasOwn(readers, type || '');
-    const updater = { [UPDATE_MESSAGE]: answerUpdateCheck, [UPDATE_PAGE_MESSAGE]: openUpdatePage }[type];
+    const updater = new Map([[UPDATE_MESSAGE, answerUpdateCheck], [UPDATE_PAGE_MESSAGE, openUpdatePage]]).get(type);
     if (!isReader && !updater && type !== DOWNLOAD_MESSAGE) return false;
 
     const source = sender.url || sender.tab?.url || '';

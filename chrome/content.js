@@ -1177,6 +1177,7 @@
             .vrcw-search-order .vrcw-icon { display: block; font-size: 16px; }
             .vrcw-search-order select { position: absolute; inset: 0; max-width: none; opacity: 0; }
             .vrcw-search-input { padding: 0 8px; }
+            .vrcw-search-wide .vrcw-search-input { border-top: 2px solid #064b5c; }
             .vrcw-search-input::placeholder { font-size: 13px; }
         }
         /* With more than one filter, the field gets a line of its own on a phone. */
@@ -1747,7 +1748,8 @@
 
     // Loads a file with the user's session, unless it is requested anonymously.
     // Fails with http, timeout, or network. onProgress can stop the request.
-    function requestWithGM(url, { onProgress, ...options } = {}) {
+    // timeout 0: no limit; Tampermonkey itself would take a 0 literally.
+    function requestWithGM(url, { onProgress, timeout = API_TIMEOUT_MS, ...options } = {}) {
         return new Promise((resolve, reject) => {
             const fail = (code, message, details = {}) => reject(new VrcwError(code, message, details));
             const failNetwork = details => fail('network', 'GM_xmlhttpRequest failed', { details });
@@ -1755,7 +1757,7 @@
                 const handle = gmRequestFunction()({
                     method: 'GET',
                     url,
-                    timeout: API_TIMEOUT_MS,
+                    ...(timeout && { timeout }),
                     anonymous: false,
                     withCredentials: !options.anonymous,
                     ...options,
@@ -4738,7 +4740,7 @@
             more.textContent = view.more || '';
 
             const { error: listError, progress } = catalog;
-            const hitError = !elements.length && (lookUpError || view.error);
+            const hitError = lookUpError || !elements.length && view.error;
             // Only a problem with the connection says more than that the list is missing.
             const isUnnamed = listError ? !CONNECTION_ERRORS.includes(listError.code)
                 : ['http', 'search_failed'].includes(hitError?.code);
