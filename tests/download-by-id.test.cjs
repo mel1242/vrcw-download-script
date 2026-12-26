@@ -53,7 +53,7 @@ function createHarness(routes = {}) {
     const requests = [];
     const downloads = [];
     const context = {
-        AbortController,
+        AbortSignal,
         Event: class Event {},
         URL,
         URLSearchParams,

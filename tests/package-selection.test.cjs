@@ -18,7 +18,7 @@ const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_
         makeAsset,
         mapDownloadError,
         readPackages,
-        selectCanonicalPackage,
+        rankPackages,
     };
     return;
 
@@ -56,7 +56,7 @@ function createHarness({ avatar, file }) {
     const requests = [];
     const gmDownloads = [];
     const context = {
-        AbortController,
+        AbortSignal,
         Event: class Event {},
         URL,
         clearTimeout,

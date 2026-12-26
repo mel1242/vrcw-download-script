@@ -36,7 +36,7 @@ const version = metadata(source, 'version');
 function createHarness(globals = {}) {
     const saved = [];
     const context = {
-        AbortController,
+        AbortSignal,
         Event: class Event {},
         URL: Object.assign(class extends URL {}, {
             createObjectURL: blob => `blob:${blob.name}`,
@@ -45,7 +45,7 @@ function createHarness(globals = {}) {
         clearTimeout,
         console: { debug() {}, error() {}, info() {}, warn() {} },
         document: {
-            body: { appendChild() {} },
+            body: { append() {} },
             createElement() {
                 return { click() { saved.push([this.href, this.download]); }, remove() {} };
             },
@@ -187,7 +187,7 @@ function download(globals) {
     const { api, saved } = createHarness(globals);
     const progress = [];
     const asset = api.makeAsset(api.specs.world, worldId);
-    return api.downloadBundle(entry, asset, 'standalonewindows', (...values) => progress.push(values))
+    return api.downloadBundle(entry, asset, 'standalonewindows', percent => progress.push(percent))
         .then(result => ({ progress, result, saved }), error => ({ error, saved }));
 }
 
@@ -203,7 +203,7 @@ test('saves a file whose extension Tampermonkey does not allow', async () => {
     });
     assert.equal(result.state, 'complete');
     assert.deepEqual(saved, [['blob:bundle', `${worldId}_PC_v7.vrcw`]]);
-    assert.deepEqual(progress, [[5, 10]]);
+    assert.deepEqual(progress, [50]);
     assert.match(requests[0].url, /^https:\/\/vrchat\.com\/api\/1\/file\//);
     assert.equal(requests[0].responseType, 'blob');
 });
@@ -231,7 +231,7 @@ test('reports a refusal by VRChat instead of trying another way', async () => {
         navigator: { userActivation: { isActive: true } },
     });
     assert.equal(error.code, 'download_failed');
-    assert.equal(error.details.status, 403);
+    assert.equal(error.status, 403);
     assert.deepEqual(saved, []);
 });
 
@@ -240,5 +240,5 @@ test('does not load the file again when Tampermonkey can save it', async () => {
         GM_download({ onload }) { onload(); },
         GM_xmlhttpRequest() { assert.fail('unexpected request'); },
     });
-    assert.equal(result.method, 'tampermonkey');
+    assert.equal(result.state, 'complete');
 });

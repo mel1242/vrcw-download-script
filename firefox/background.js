@@ -1,7 +1,6 @@
 'use strict';
 
 const DOWNLOAD_MESSAGE = 'VRCHAT_ASSET_DOWNLOAD';
-const LEGACY_DOWNLOAD_MESSAGE = 'VRCW_DOWNLOAD';
 const STATUS_MESSAGE = 'VRCW_DOWNLOAD_STATUS';
 const API_MESSAGE = 'VRCHAT_API_GET';
 const HEADER_MESSAGE = 'VRCHAT_ASSET_HEADER';
@@ -108,7 +107,7 @@ async function readHeader(url) {
             headers: { Range: `bytes=0-${HEADER_BYTES - 1}` },
             signal: controller.signal,
         });
-        if (!response.ok) return { ok: false, error: `HTTP ${response.status}` };
+        if (!response.ok) return { ok: false, error: `HTTP ${response.status}`, status: response.status };
         // A server that ignores the range answers 200 with the whole file.
         const size = response.headers.get('content-range')?.split('/')[1] ||
             (response.status === 200 ? response.headers.get('content-length') : null);
@@ -130,11 +129,6 @@ function isSafeFilename(value) {
     return typeof value === 'string' &&
         !value.includes('..') &&
         !/[\\/]/.test(value);
-}
-
-function isAllowedLegacyFilename(value) {
-    return isSafeFilename(value) &&
-        /^VRChat_[a-fA-F0-9]{8}_(?:PC|Android|iOS)_v\d+\.vrcw$/i.test(value);
 }
 
 function isAllowedFilename(value, assetKind, entityId) {
@@ -368,7 +362,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const type = message?.type;
     const isReader = Object.hasOwn(readers, type || '');
     const updater = { [UPDATE_MESSAGE]: answerUpdateCheck, [UPDATE_PAGE_MESSAGE]: openUpdatePage }[type];
-    if (!isReader && !updater && ![DOWNLOAD_MESSAGE, LEGACY_DOWNLOAD_MESSAGE].includes(type)) return false;
+    if (!isReader && !updater && type !== DOWNLOAD_MESSAGE) return false;
 
     const source = sender.url || sender.tab?.url || '';
     if (!isAllowedPage(source)) {
@@ -392,12 +386,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
         return true;
     }
-    const validFilename = message.type === LEGACY_DOWNLOAD_MESSAGE
-        ? isAllowedLegacyFilename(message.filename)
-        : isAllowedFilename(message.filename, message.assetKind, message.entityId);
     if (
         !isAllowedDownload(message.url) ||
-        !validFilename ||
+        !isAllowedFilename(message.filename, message.assetKind, message.entityId) ||
         !isAllowedRequestId(message.requestId) ||
         !Number.isInteger(sender.tab?.id)
     ) {
@@ -436,29 +427,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
 });
 
-chrome.downloads.onChanged.addListener(delta => {
-    const state = delta.state?.current;
-    const terminal = state === 'complete' || state === 'interrupted';
-    const hasProgress = delta.bytesReceived || delta.totalBytes;
-    if (!terminal && !hasProgress) return;
-
+chrome.downloads.onChanged.addListener(({ id, state, error }) => {
+    if (!['complete', 'interrupted'].includes(state?.current)) return;
     void (async () => {
-        const record = await readPending(delta.id);
+        const record = await readPending(id);
         if (!record) return;
-
-        if (terminal) {
-            sendStatus(record, {
-                state,
-                error: delta.error?.current || null,
-            });
-            await removePending(delta.id);
-            return;
-        }
-
-        sendStatus(record, {
-            state: 'progress',
-            loaded: Number(delta.bytesReceived?.current) || 0,
-            total: Number(delta.totalBytes?.current) || 0,
-        });
-    })().catch(error => console.error('[VRChat Assets] Download status tracking failed:', error));
+        sendStatus(record, { state: state.current, error: error?.current || null });
+        await removePending(id);
+    })().catch(reason => console.error('[VRChat Assets] Download status tracking failed:', reason));
 });
