@@ -1,0 +1,308 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const scriptPath = path.join(__dirname, '..', 'vrcwDownloader.user.js');
+const source = fs.readFileSync(scriptPath, 'utf8');
+const injectionPoint = '    // Controls';
+assert.ok(source.includes(injectionPoint), 'test injection point missing');
+
+const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_API__ = {
+        createCatalog,
+        INVENTORY_PATH_RE,
+        KNOWN_TEMPLATES,
+        pictureColumns,
+        searchEntries,
+        verifyDownloadPermission,
+    };
+    return;
+
+${injectionPoint}`);
+
+const uuid = number => `${String(number).padStart(8, '0')}-2222-4333-8444-555555555555`;
+const fileUrl = (number, version = 1) =>
+    `https://api.vrchat.cloud/api/1/file/file_${uuid(number)}/${version}/file`;
+const item = (number, name, itemType, metadata, extra = {}) => ({
+    id: `inv_${uuid(number)}`,
+    templateId: `invt_${uuid(number)}`,
+    name,
+    itemType,
+    imageUrl: `https://api.vrchat.cloud/api/1/image/file_${uuid(number + 500)}/1/256`,
+    metadata,
+    ...extra,
+});
+const template = (...values) => {
+    const { templateId, ...data } = item(...values);
+    return { ...data, id: templateId };
+};
+const prop = number => ({ propId: `prop_${uuid(number)}` });
+const cosmetic = number => ({ assetBundleId: `aab_${uuid(number)}` });
+
+// Timers run at once: the script waits between the requests for templates.
+function createHarness(routes = {}, storage = new Map()) {
+    const requests = [];
+    const waits = [];
+    const context = {
+        AbortController,
+        Event: class Event {},
+        URL,
+        URLSearchParams,
+        clearTimeout() {},
+        console: { debug() {}, error() {}, info() {}, warn() {} },
+        document: {
+            createElement() { return {}; },
+            dispatchEvent() {},
+            getElementById() { return null; },
+            head: { appendChild() {} },
+        },
+        async fetch(url) {
+            const request = String(url).replace('https://vrchat.com/api/1', '');
+            requests.push(request);
+            const [route, query] = request.split('?');
+            const known = routes[route] ?? 404;
+            const body = typeof known === 'function' ? known(new URLSearchParams(query)) : known;
+            const status = typeof body === 'number' ? body : 200;
+            return { ok: status === 200, status, async json() { return body; } };
+        },
+        localStorage: {
+            getItem: key => storage.get(key) ?? null,
+            setItem: (key, value) => storage.set(key, value),
+        },
+        location: { origin: 'https://vrchat.com', pathname: '/' },
+        navigator: { languages: ['en'] },
+        setTimeout(callback, delay) {
+            // The time limit of a request has to stay silent.
+            if (delay >= 18000) return 0;
+            waits.push(delay);
+            setImmediate(callback);
+            return 0;
+        },
+    };
+    vm.runInNewContext(instrumented, context, { filename: scriptPath });
+    return { api: context.__VRCW_TEST_API__, requests, storage, waits };
+}
+
+const inventory = (...items) => query => {
+    const types = query.get('types').split(',');
+    const data = items.filter(entry => types.includes(entry.itemType) &&
+        String(Boolean(entry.isArchived)) === query.get('archived'));
+    const offset = Number(query.get('offset'));
+    return { data: data.slice(offset, offset + Number(query.get('n'))), totalCount: data.length };
+};
+const names = (api, catalog, value) => Array.from(
+    api.searchEntries(catalog.entries.values(), value), ({ entry, rank }) => `${rank} ${entry.name}`);
+
+test('ranks whole titles and IDs before parts of them', async () => {
+    const { api } = createHarness({
+        '/inventory': inventory(
+            item(1, 'Drone', 'droneskin', cosmetic(1)),
+            item(2, 'Red Drone', 'droneskin', cosmetic(2)),
+            item(3, 'Drone  Buddy', 'prop', { ...prop(3), propKind: 1 }),
+            item(4, 'Mug', 'prop', prop(4)),
+        ),
+    });
+    const catalog = api.createCatalog();
+    await catalog.loadLists();
+
+    assert.deepEqual(names(api, catalog, 'drone'), ['0 Drone', '1 Drone  Buddy', '2 Red Drone']);
+    assert.deepEqual(names(api, catalog, ' ＤＲＯＮＥ　ｂｕ'), ['1 Drone  Buddy']);
+    assert.deepEqual(names(api, catalog, `prop_${uuid(4)}`), ['0 Mug']);
+    assert.deepEqual(names(api, catalog, `PROP_${uuid(4)}`), ['0 Mug']);
+    assert.deepEqual(names(api, catalog, `invt_${uuid(4)}`), ['0 Mug']);
+    assert.deepEqual(names(api, catalog, 'prop_0000'), ['3 Drone  Buddy', '3 Mug']);
+    // Two characters are in almost every ID.
+    assert.deepEqual(names(api, catalog, '22'), []);
+    for (const value of ['', '   ', undefined, 'camera']) assert.deepEqual(names(api, catalog, value), []);
+    const [{ entry }] = api.searchEntries(catalog.entries.values(), 'buddy');
+    assert.equal(entry.category, 'companion');
+});
+
+test('searches everything in the inventory except photos', async () => {
+    const { api, requests } = createHarness({
+        '/inventory': inventory(
+            item(1, 'Test prop', 'prop', prop(1)),
+            item(2, 'Test crown', 'accessory', { avatarpartId: `avp_${uuid(2)}` }),
+            item(3, 'Test warp', 'warpeffect', cosmetic(3), { isArchived: true }),
+            item(4, 'Test sticker', 'sticker', { imageUrl: fileUrl(4), animated: true, frames: 9 }),
+            item(5, 'Test emoji', 'emoji', { imageUrl: fileUrl(5), ...cosmetic(5) }),
+            item(6, 'Test bundle', 'bundle', {}),
+        ),
+        '/inventory/global': [template(7, 'Test pen', 'prop', prop(7)), template(1, 'Test prop', 'prop', prop(1))],
+    });
+    const catalog = api.createCatalog();
+    let changes = 0;
+    catalog.onChange = () => { changes++; };
+    await catalog.loadLists();
+    assert.ok(changes > 1);
+
+    const found = Object.fromEntries(Array.from(
+        api.searchEntries(catalog.entries.values(), 'test'), ({ entry }) => [entry.name, entry]));
+    assert.deepEqual(Object.keys(found).sort(), [
+        'Test crown', 'Test emoji', 'Test pen', 'Test prop', 'Test sticker', 'Test warp',
+    ]);
+    assert.equal(found['Test emoji'].id, `file_${uuid(5)}`);
+    assert.equal(found['Test emoji'].asset.effect.id, `aab_${uuid(5)}`);
+    assert.equal(found['Test sticker'].columns, 4);
+    assert.ok(requests.every(request => !/file|gallery|icons/.test(request)));
+
+    // Nothing is asked for again while the answers are fresh.
+    const { length } = requests;
+    await catalog.loadLists();
+    assert.equal(requests.length, length);
+
+    // No hit has to be in the inventory when it is downloaded.
+    for (const { asset } of catalog.entries.values()) await api.verifyDownloadPermission(asset);
+    await api.verifyDownloadPermission(found['Test emoji'].asset.effect);
+    assert.equal(requests.length, length);
+});
+
+test('reads every page of a large inventory', async () => {
+    const { api } = createHarness({
+        '/inventory': inventory(...Array.from({ length: 1234 }, (_, index) =>
+            item(index + 1, `Prop ${index + 1}`, 'prop', prop(index + 1)))),
+    });
+    const catalog = api.createCatalog();
+    await catalog.loadLists();
+    assert.equal(catalog.entries.size, 1234);
+});
+
+const publicRoutes = {
+    '/inventory': inventory(item(1, 'Red Drone', 'droneskin', cosmetic(1))),
+    '/inventory/global': [],
+    '/cosmetics/index/droneskin': [
+        template(1, 'Red Drone', 'droneskin', cosmetic(1)),
+        template(2, 'Gold Drone', 'droneskin', cosmetic(2)),
+        // Without its bundle, the template has to be read.
+        template(3, 'Drone without details', 'droneskin', undefined),
+    ],
+    '/cosmetics/index/portalskin': [],
+    '/cosmetics/index/warpeffect': [],
+    '/inventory/drops': [
+        { startDropDate: '2025-01-01T00:00:00Z', templateIds: [`invt_${uuid(4)}`] },
+        { startDropDate: '2025-06-01T00:00:00Z', templateIds: [`invt_${uuid(5)}`, 'invt_/../x'] },
+        { startDropDate: '2999-01-01T00:00:00Z', templateIds: [`invt_${uuid(8)}`] },
+        { isDisabled: true, templateIds: [`invt_${uuid(9)}`] },
+    ],
+    [`/inventory/template/invt_${uuid(3)}`]: template(3, 'Hidden Drone', 'droneskin', cosmetic(3)),
+    [`/inventory/template/invt_${uuid(4)}`]: template(4, 'Snowball', 'prop', prop(4)),
+    [`/inventory/template/invt_${uuid(5)}`]: template(5, 'Bundle', 'bundle', {
+        inventoryItemsToInstantiate: [`invt_${uuid(6)}`],
+    }),
+    [`/inventory/template/invt_${uuid(6)}`]: template(6, 'Goggles', 'accessory', { avatarpartId: `avp_${uuid(6)}` }),
+};
+const templateRequests = requests => requests
+    .filter(request => request.startsWith('/inventory/template/'))
+    .map(request => request.split('/').pop());
+
+test('finds items that the account does not own', async () => {
+    const { api, requests, storage, waits } = createHarness(publicRoutes);
+    const catalog = api.createCatalog();
+    await catalog.loadLists();
+    assert.deepEqual(names(api, catalog, 'drone'), ['2 Gold Drone', '2 Red Drone']);
+
+    const progress = [];
+    catalog.onChange = () => { if (catalog.progress) progress.push(catalog.progress.total); };
+    await catalog.loadTemplates(() => true);
+    assert.deepEqual(names(api, catalog, 'drone'), ['2 Gold Drone', '2 Hidden Drone', '2 Red Drone']);
+    assert.deepEqual(names(api, catalog, 'snowball'), ['0 Snowball']);
+    assert.deepEqual(names(api, catalog, 'goggles'), ['0 Goggles']);
+    assert.equal(catalog.progress, null);
+    assert.ok(progress.length > 1);
+
+    // The newest drop first, nothing unpublished, and one request per second.
+    const wanted = [3, 5, 4].map(number => `invt_${uuid(number)}`);
+    assert.deepEqual(templateRequests(requests), [...wanted, ...api.KNOWN_TEMPLATES, `invt_${uuid(6)}`]);
+    assert.equal(waits.filter(delay => delay >= 1000).length, templateRequests(requests).length);
+
+    // The next visit reads nothing again.
+    const next = createHarness(publicRoutes, storage);
+    const again = next.api.createCatalog();
+    await again.loadTemplates(() => true);
+    assert.deepEqual(names(next.api, again, 'goggles'), ['0 Goggles']);
+    assert.deepEqual(templateRequests(next.requests), []);
+});
+
+test('stops reading templates when the search ends or VRChat refuses them', async () => {
+    const drops = [{ templateIds: Array.from({ length: 300 }, (_, index) => `invt_${uuid(index + 1)}`) }];
+    const run = async (answer, isWanted = () => true) => {
+        const routes = { '/inventory': inventory(), '/inventory/drops': drops };
+        for (const id of drops[0].templateIds) routes[`/inventory/template/${id}`] = answer;
+        const { api, requests, storage } = createHarness(routes);
+        await api.createCatalog().loadTemplates(isWanted);
+        return { count: templateRequests(requests).length, stored: storage.has('vrcwTemplates') };
+    };
+    let searches = 5;
+    assert.equal((await run(template(1, 'x', 'prop', prop(1)), () => searches-- > 0)).count, 5);
+    assert.equal((await run(template(1, 'x', 'prop', prop(1)))).count, 200);
+    assert.deepEqual(await run(403), { count: 3, stored: false });
+});
+
+test('works without the public lists and reports a failed inventory', async () => {
+    const own = createHarness({ '/inventory': inventory(item(1, 'Mug', 'prop', prop(1))) });
+    const catalog = own.api.createCatalog();
+    await catalog.loadLists();
+    assert.equal(catalog.error, null);
+    assert.deepEqual(names(own.api, catalog, 'mug'), ['0 Mug']);
+
+    const signedOut = createHarness({ '/inventory': 401 });
+    const empty = signedOut.api.createCatalog();
+    await empty.loadTemplates(() => true);
+    assert.equal(empty.error.code, 'auth');
+    assert.deepEqual(templateRequests(signedOut.requests), []);
+});
+
+test('looks up a complete ID that is in none of the lists', async () => {
+    const bundle = { platform: 'standalonewindows', assetUrl: fileUrl(900, 3), variant: 'standard' };
+    const picture = (number, tags) => ({
+        id: `file_${uuid(number)}`,
+        extension: '.png',
+        mimeType: 'image/png',
+        tags,
+        versions: [{ version: 1, status: 'complete', file: { status: 'complete', url: fileUrl(number), sizeInBytes: 9 } }],
+    });
+    const { api, requests } = createHarness({
+        '/inventory': inventory(item(1, 'Mug', 'prop', prop(1))),
+        [`/props/prop_${uuid(2)}`]: { id: `prop_${uuid(2)}`, name: 'Unowned', unityPackages: [bundle] },
+        [`/avatarparts/avp_${uuid(3)}`]: 403,
+        [`/file/file_${uuid(4)}`]: picture(4, ['sticker']),
+        [`/file/file_${uuid(5)}`]: picture(5, ['gallery']),
+        [`/inventory/template/invt_${uuid(6)}`]: template(6, 'From template', 'prop', prop(6)),
+    });
+    const catalog = api.createCatalog();
+    const search = async value => {
+        await catalog.lookUp(value);
+        return names(api, catalog, value);
+    };
+    assert.deepEqual(await search(`prop_${uuid(1)}`), ['0 Mug']);
+    assert.ok(!requests.some(request => request.startsWith('/props/')));
+    assert.deepEqual(await search(` PROP_${uuid(2)} `), ['0 Unowned']);
+    assert.deepEqual(await search(`file_${uuid(4)}`), ['0 ']);
+    assert.deepEqual(await search(`invt_${uuid(6)}`), ['0 From template']);
+    // Photos are not searched, not even by ID.
+    assert.deepEqual(await search(`file_${uuid(5)}`), []);
+    await assert.rejects(catalog.lookUp(`avp_${uuid(3)}`), error => error.code === 'forbidden');
+    await assert.rejects(catalog.lookUp(`prop_${uuid(9)}`), error => error.code === 'not_found');
+
+    const { length } = requests;
+    for (const value of ['', 'mug', 'prop_1234', `wrld_${uuid(1)}`, `avtr_${uuid(1)}`]) await catalog.lookUp(value);
+    assert.equal(requests.length, length);
+});
+
+test('shows one frame of an animation and the search on inventory pages only', () => {
+    const { api } = createHarness();
+    const columns = [undefined, 1, 2, 4, 5, 16, 17, 64].map(frames => api.pictureColumns({ animated: true, frames }));
+    assert.deepEqual(columns, [1, 1, 2, 2, 4, 4, 8, 8]);
+    assert.equal(api.pictureColumns({ frames: 16 }), 1);
+    assert.equal(api.pictureColumns(undefined), 1);
+
+    for (const page of ['/home/inventory', '/home/inventory/', '/home/inventory/photos', '/home/inventory/items/props']) {
+        assert.ok(api.INVENTORY_PATH_RE.test(page), page);
+    }
+    for (const page of ['/home', '/home/worlds', '/home/inventoryx', '/x/home/inventory']) {
+        assert.ok(!api.INVENTORY_PATH_RE.test(page), page);
+    }
+});

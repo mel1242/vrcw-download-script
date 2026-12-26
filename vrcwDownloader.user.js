@@ -128,6 +128,8 @@
     const INVENTORY_PAGE_SIZE = 100;
     const INVENTORY_MAX_PAGES = 10;
     const INVENTORY_RETRY_MS = 60 * 1000;
+    // The search box is on every inventory page.
+    const INVENTORY_PATH_RE = /^\/home\/inventory(?:\/|$)/;
     const VALUE_SEPARATOR = ' · ';
     // Shows a single world, to launch it or to join an instance from a link.
     const LAUNCH_ROUTE_RE = /^\/home\/launch(?:\/|$)/;
@@ -235,6 +237,22 @@
             idNotImage: 'This file is not an image. Only images can be downloaded with a file_ ID.',
             noImage: 'No image',
             downloadComplete: 'Download complete ✓',
+            searchLabel: 'Search the inventory',
+            searchPlaceholder: 'Search by title or ID',
+            searchCount: count => `Found: ${count}`,
+            searchNone: 'No item has this title or ID. The Photo Gallery is not searched.',
+            searchFailed: 'VRChat did not send the list of your inventory. Try again in a minute.',
+            searchProgress: (done, total) => `Loading items that you do not own… ${done}/${total}`,
+            searchMore: count => `Show ${count} more`,
+            exactMatch: 'Exact match',
+            copyId: 'Copy ID',
+            copied: 'Copied ✓',
+            categories: {
+                companion: 'Companion', prop: 'Item', accessory: 'Accessory',
+                droneskin: 'Drone', portalskin: 'Portal', warpeffect: 'Warp effect',
+                loadingscreen: 'Loading screen', cosmetic: 'Cosmetic',
+                emoji: 'Emoji', sticker: 'Sticker', image: 'Image',
+            },
         },
         ja: {
             languageTag: 'ja',
@@ -310,6 +328,22 @@
             idNotImage: 'このファイルは画像ではありません。file_のIDでダウンロードできるのは画像だけです。',
             noImage: '画像なし',
             downloadComplete: 'ダウンロードが完了しました ✓',
+            searchLabel: 'インベントリを検索',
+            searchPlaceholder: 'タイトルかIDで検索',
+            searchCount: count => `${count}件`,
+            searchNone: 'タイトルかIDが一致するアイテムはありません。フォトギャラリーは検索の対象外です。',
+            searchFailed: 'インベントリの一覧を読み込めませんでした。1分ほど待ってから、もう一度お試しください。',
+            searchProgress: (done, total) => `所持していないアイテムも読み込んでいます… ${done}/${total}`,
+            searchMore: count => `あと${count}件を表示`,
+            exactMatch: '全体一致',
+            copyId: 'IDをコピー',
+            copied: 'コピーしました ✓',
+            categories: {
+                companion: 'コンパニオン', prop: 'アイテム', accessory: 'アクセサリー',
+                droneskin: 'ドローン', portalskin: 'ポータル', warpeffect: 'ワープ',
+                loadingscreen: 'ロード画面', cosmetic: 'コスメ',
+                emoji: '絵文字', sticker: 'ステッカー', image: '画像',
+            },
         },
         zh: {
             languageTag: 'zh-CN',
@@ -385,6 +419,22 @@
             idNotImage: '此文件不是图片。使用 file_ ID 只能下载图片。',
             noImage: '无图片',
             downloadComplete: '下载完成 ✓',
+            searchLabel: '搜索库存',
+            searchPlaceholder: '按名称或 ID 搜索',
+            searchCount: count => `共 ${count} 项`,
+            searchNone: '没有名称或 ID 匹配的物品。照片库不在搜索范围内。',
+            searchFailed: '无法加载库存列表。请等待约一分钟后重试。',
+            searchProgress: (done, total) => `正在加载你未拥有的物品… ${done}/${total}`,
+            searchMore: count => `再显示 ${count} 项`,
+            exactMatch: '完全匹配',
+            copyId: '复制 ID',
+            copied: '已复制 ✓',
+            categories: {
+                companion: '伙伴', prop: '物品', accessory: '配饰',
+                droneskin: '无人机', portalskin: '传送门', warpeffect: '传送特效',
+                loadingscreen: '加载画面', cosmetic: '装饰',
+                emoji: '表情', sticker: '贴纸', image: '图片',
+            },
         },
         ru: {
             languageTag: 'ru',
@@ -461,6 +511,22 @@
             idNotImage: 'Этот файл — не изображение. По ID file_ можно скачать только изображения.',
             noImage: 'Нет картинки',
             downloadComplete: 'Скачивание завершено ✓',
+            searchLabel: 'Поиск в инвентаре',
+            searchPlaceholder: 'Поиск по названию или ID',
+            searchCount: count => `Найдено: ${count}`,
+            searchNone: 'Нет предметов с таким названием или ID. Фотогалерея в поиск не входит.',
+            searchFailed: 'Не удалось загрузить список инвентаря. Повторите попытку через минуту.',
+            searchProgress: (done, total) => `Загружаются предметы, которых у вас нет… ${done}/${total}`,
+            searchMore: count => `Показать ещё ${count}`,
+            exactMatch: 'Точное совпадение',
+            copyId: 'Скопировать ID',
+            copied: 'Скопировано ✓',
+            categories: {
+                companion: 'Компаньон', prop: 'Предмет', accessory: 'Аксессуар',
+                droneskin: 'Дрон', portalskin: 'Портал', warpeffect: 'Эффект перемещения',
+                loadingscreen: 'Экран загрузки', cosmetic: 'Косметика',
+                emoji: 'Эмодзи', sticker: 'Стикер', image: 'Картинка',
+            },
         },
     });
     const UNKNOWN_VALUE = '—';
@@ -485,13 +551,18 @@
         return { kind: spec.kind, id, spec };
     }
 
-    // The exact ID of an item, typed or pasted into the ID field. VRChat decides
-    // whether the account receives it, as it does for worlds and avatars: an item
-    // that is entered by ID does not have to be in the account's inventory.
+    // For items that the user looks for by ID or title: they do not have to be in
+    // the account's inventory. VRChat decides whether the account receives them,
+    // as it does for worlds and avatars.
+    function withoutInventoryCheck(asset) {
+        return { ...asset, skipsInventory: true };
+    }
+
+    // The exact ID of an item, typed or pasted.
     function assetFromId(value) {
         const id = String(value || '').trim().toLowerCase();
         const asset = ID_SPECS.map(spec => makeAsset(spec, id)).find(Boolean);
-        return asset ? { ...asset, enteredById: true } : null;
+        return asset ? withoutInventoryCheck(asset) : null;
     }
 
     function halfWidthOnly(value) {
@@ -798,6 +869,142 @@
             border-radius: 999px;
             font-size: 11px;
         }
+        /* Search box above the title of the inventory; its hits lie over the page. */
+        .vrcw-search { position: relative; z-index: 30; margin: 0 0 12px; }
+        /* Above the marks on the tabs. A click on one of the menus at the sides,
+           which are on the same level (50), closes the list first. */
+        .vrcw-search:has(.vrcw-search-list:not([hidden])) { z-index: 51; }
+        /* Leaves room for the round button of the friends list. */
+        @media (min-width: 768px) and (max-width: 1780px) {
+            .vrcw-search { margin-right: 90px; }
+        }
+        .vrcw-search-input {
+            display: block;
+            box-sizing: border-box;
+            width: 100%;
+            height: 44px;
+            margin: 0;
+            padding: 0 14px;
+            color: #fff;
+            background: #181b1f;
+            border: 2px solid #064b5c;
+            border-radius: 8px;
+            outline: 0;
+            font-family: inherit;
+            font-size: 16px;
+            color-scheme: dark;
+        }
+        .vrcw-search-input:focus { border-color: #6ae3f9; }
+        .vrcw-search-input::placeholder { color: #9c9c9c; opacity: 1; }
+        .vrcw-search-list {
+            position: absolute;
+            top: calc(100% + 4px);
+            right: 0;
+            left: 0;
+            /* Ends above the ID field in the corner. */
+            max-height: min(640px, calc(100vh - 210px));
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            color: #fff;
+            background: #181b1f;
+            border: 2px solid #064b5c;
+            border-radius: 8px;
+            box-shadow: 0 6px 20px rgba(0,0,0,.55);
+            font-size: 14px;
+            line-height: 1.4;
+            text-align: left;
+            container-type: inline-size;
+        }
+        .vrcw-search-list[hidden],
+        .vrcw-search-more[hidden] { display: none; }
+        .vrcw-hit {
+            display: flex;
+            align-items: center;
+            gap: 6px 12px;
+            padding: 8px 12px;
+            border-bottom: 1px solid #333;
+        }
+        .vrcw-hit:hover,
+        .vrcw-hit:focus-within { background: #20262c; }
+        .vrcw-hit-picture {
+            flex: none;
+            display: flex;
+            width: 56px;
+            height: 56px;
+            overflow: hidden;
+            color: #9c9c9c;
+            background: #0c0e10;
+            border-radius: 4px;
+            font-size: 11px;
+            text-align: center;
+            align-items: center;
+            justify-content: center;
+        }
+        .vrcw-hit-picture:has(img) { display: block; }
+        .vrcw-hit-picture img { display: block; max-width: none; object-fit: contain; }
+        .vrcw-hit-text { flex: 1 1 0; min-width: 0; }
+        .vrcw-hit-head,
+        .vrcw-hit-id { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+        .vrcw-hit-title { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+        .vrcw-hit-title:empty { display: none; }
+        .vrcw-hit-tag {
+            flex: none;
+            padding: 0 8px;
+            color: #6ae3f9;
+            border: 1px solid #086c84;
+            border-radius: 999px;
+            font-size: 11px;
+        }
+        .vrcw-hit-exact { color: #7fdca0; border-color: #1c6b3c; }
+        .vrcw-hit:not(.exact) .vrcw-hit-exact { display: none; }
+        .vrcw-hit .vrcw-item-id { margin: 0; font-size: 12px; text-align: left; }
+        .vrcw-hit-copy {
+            flex: none;
+            margin: 0;
+            padding: 1px 8px;
+            color: #fff;
+            background: #333;
+            border: 1px solid #464646;
+            border-radius: 4px;
+            font-family: inherit;
+            font-size: 11px;
+            cursor: pointer;
+        }
+        .vrcw-hit-copy:hover { border-color: #9c9c9c; }
+        .vrcw-hit .vrcw-row { flex: none; flex-wrap: nowrap; margin: 0; }
+        .vrcw-hit .vrcw-dl-btn,
+        .vrcw-hit .vrcw-ver-trigger { min-height: 34px; padding: 3px 9px; font-size: 14px; }
+        /* In a narrow list, the controls have a line of their own. */
+        @container (max-width: 720px) {
+            .vrcw-hit { flex-wrap: wrap; }
+            .vrcw-hit-text { flex-basis: calc(100% - 68px); }
+            .vrcw-hit .vrcw-row { flex: 1 1 100%; }
+            .vrcw-hit .vrcw-dl-btn { flex: 1 1 auto; }
+            .vrcw-hit .vrcw-dl-btn,
+            .vrcw-hit .vrcw-ver-trigger { min-height: 40px; }
+            .vrcw-hit-copy { padding: 5px 10px; }
+        }
+        .vrcw-search-more {
+            display: block;
+            width: 100%;
+            margin: 0;
+            padding: 10px 12px;
+            color: #6ae3f9;
+            background: none;
+            border: 0;
+            font: inherit;
+            cursor: pointer;
+        }
+        .vrcw-search-more:hover { background: #20262c; }
+        .vrcw-search-status {
+            position: sticky;
+            bottom: 0;
+            padding: 7px 12px;
+            color: #9c9c9c;
+            background: #181b1f;
+            font-size: 12px;
+        }
+        .vrcw-search-status.err { color: #ff9a9a; }
         .vrcw-dock {
             position: fixed;
             right: 16px;
@@ -999,6 +1206,8 @@
         .vrcw-news button:focus-visible,
         .vrcw-id-close:focus-visible,
         .vrcw-id-toggle:focus-visible,
+        .vrcw-hit-copy:focus-visible,
+        .vrcw-search-more:focus-visible,
         .vrcw-dl-btn:focus-visible,
         .vrcw-ver-trigger:focus-visible,
         .vrcw-ver-item:focus-visible,
@@ -1071,16 +1280,20 @@
             version: '5.8.0',
             en: ['New field in the bottom right corner of VRChat: enter a prop_, file_, aab_, or avp_ ID and press Enter to see its image and download it. The item does not have to be in your inventory; VRChat decides whether your account may download it. On narrow screens such as phones, the ID button on the right edge opens the field.',
                 'Inventory: the ID of each item is above its image. Emojis and stickers also have their title below the image.',
-                'The menu on the left has a link to the page for redeeming codes: Redeem, below Help Desk.'],
+                'The menu on the left has a link to the page for redeeming codes: Redeem, below Help Desk.',
+                'Inventory: new search box above the title. It finds emojis, stickers, items, cosmetics, and accessories by title or ID while you type, including items that you do not own, and each hit can be downloaded right there.'],
             ja: ['VRChatの画面右下に入力欄を追加しました。prop_、file_、aab_、avp_のIDを入力してEnterを押すと、画像を確認してダウンロードできます。所持していないアイテムのIDも入力できます。ダウンロードできるかどうかはVRChatが判断します。スマートフォンなどの狭い画面では、右端の「ID」ボタンを押すと入力欄が開きます。',
                 'インベントリで、画像の上に各アイテムのIDを表示するようにしました。絵文字とステッカーは、画像の下にタイトルも表示します。',
-                '左側のメニューの「Help Desk」の下に、コードを引き換えるページへのリンク「Redeem」を追加しました。'],
+                '左側のメニューの「Help Desk」の下に、コードを引き換えるページへのリンク「Redeem」を追加しました。',
+                'インベントリの見出しの上に検索欄を追加しました。入力すると、タイトルかIDが一致する絵文字、ステッカー、アイテム、コスメ、アクセサリーの候補をすぐに表示し、その場でダウンロードできます。所持していないアイテムも検索できます。'],
             zh: ['在 VRChat 页面右下角新增输入框：输入 prop_、file_、aab_ 或 avp_ ID 并按 Enter，即可查看图片并下载。物品无需在你的库存中，能否下载由 VRChat 决定。在手机等窄屏上，点击右侧边缘的“ID”按钮即可展开输入框。',
                 '库存：每个物品的图片上方会显示其 ID；表情和贴纸的图片下方还会显示名称。',
-                '左侧菜单的“Help Desk”下方新增“Redeem”链接，可直接打开兑换码页面。'],
+                '左侧菜单的“Help Desk”下方新增“Redeem”链接，可直接打开兑换码页面。',
+                '库存：标题上方新增搜索框。输入时即可按名称或 ID 查找表情、贴纸、物品、装饰和配饰（包括你未拥有的物品），并可直接下载。'],
             ru: ['Новое поле в правом нижнем углу VRChat: введите ID prop_, file_, aab_ или avp_ и нажмите Enter, чтобы увидеть картинку и скачать файл. Предмету не обязательно быть в вашем инвентаре: разрешить ли скачивание, решает VRChat. На узких экранах, например на телефоне, поле открывает кнопка «ID» у правого края.',
                 'Инвентарь: над картинкой каждого предмета показан его ID, а у эмодзи и стикеров под картинкой есть и название.',
-                'В меню слева под «Help Desk» появилась ссылка «Redeem» на страницу активации кодов.'],
+                'В меню слева под «Help Desk» появилась ссылка «Redeem» на страницу активации кодов.',
+                'Инвентарь: над заголовком появилось поле поиска. Прямо во время ввода оно находит по названию или ID эмодзи, стикеры, предметы, косметику и аксессуары, в том числе те, которых у вас нет, и их можно сразу скачать.'],
         },
         {
             version: '5.7.1',
@@ -1549,9 +1762,9 @@
     }
 
     async function verifyDownloadPermission(asset) {
-        // Worlds, avatars, and IDs that the user enters need no check here: VRChat
-        // decides whether to return a URL.
-        if (asset.spec.requiresInventory && !asset.enteredById) await verifyInventoryItem(asset);
+        // Worlds, avatars, and items that the user looks for need no check here:
+        // VRChat decides whether to return a URL.
+        if (asset.spec.requiresInventory && !asset.skipsInventory) await verifyInventoryItem(asset);
     }
 
     function assetApiUrl(asset) {
@@ -2102,9 +2315,9 @@
     }
 
     // type: one item type, or several separated by commas.
-    async function fetchInventoryItems({ type, archived }) {
+    async function fetchInventoryItems({ type, archived, maxPages = INVENTORY_MAX_PAGES }) {
         const items = [];
-        for (let page = 0; page < INVENTORY_MAX_PAGES; page++) {
+        for (let page = 0; page < maxPages; page++) {
             const query = new URLSearchParams({
                 n: String(INVENTORY_PAGE_SIZE),
                 offset: String(page * INVENTORY_PAGE_SIZE),
@@ -2260,6 +2473,7 @@
             pictures: [`https://vrchat.com/api/1/image/${asset.id}/${version}/256`, url],
             // Nothing else shows that the file exists and is a picture.
             isUnconfirmed: !metadata,
+            isPhoto: Boolean(metadata?.tags?.includes('gallery')),
         };
     }
 
@@ -2280,6 +2494,293 @@
             }
         }
         return { name: '', pictures: [] };
+    }
+
+    // ------------------------------------------------------------------
+    // Inventory search: the items that VRChat lists by title, owned or not
+    // ------------------------------------------------------------------
+
+    const SEARCH_TYPES = Object.freeze(Object.values(INVENTORY_TYPES).join(',').split(','));
+    const SEARCH_MAX_PAGES = 50;
+    // Shorter parts would match almost every ID.
+    const MIN_ID_QUERY = 3;
+    // VRChat lists all its cosmetics. Of the other items that the account does not
+    // own, it only lists the IDs of the templates that it has handed out ("drops"),
+    // so each of them has to be read: slowly, and only once a month.
+    const PUBLISHED_TYPES = Object.freeze(INVENTORY_TYPES.cosmetics.split(','));
+    const TEMPLATE_ID_RE = new RegExp(`^invt_${UUID_PATTERN}$`);
+    const TEMPLATE_INTERVAL_MS = 1000;
+    const TEMPLATE_LIMIT = 200;
+    const TEMPLATE_FAILURE_LIMIT = 3;
+    const TEMPLATES_KEY = 'vrcwTemplates';
+    const TEMPLATES_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+    // Found in public sources (item.md), in case no list has them.
+    const KNOWN_TEMPLATES = Object.freeze([
+        'invt_616b68bc-59b7-43cc-94cb-2c05d2305775',
+        'invt_aee7eecb-69c4-48f1-a6d9-0c76fac88db3',
+        'invt_7839a7a2-644e-4e6e-bdee-b745650c14be',
+        'invt_e5398be4-2ef9-4fcc-849c-1e9dc771664a',
+        'invt_08e50f24-8807-4ec2-a0f9-9e008371280b',
+        'invt_1f11aa73-8f05-4d50-a1a8-c59074d03ce2',
+    ]);
+
+    // Upper case, full-width letters, and extra spaces make no difference.
+    function searchableText(value) {
+        return String(value || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+    }
+
+    // 0: the whole title or ID, 1: start of the title, 2: part of the title,
+    // 3: part of the ID, -1: no match.
+    function matchRank(entry, query) {
+        if (entry.title === query || entry.id === query || entry.aliases.includes(query)) return 0;
+        if (entry.title.startsWith(query)) return 1;
+        if (entry.title.includes(query)) return 2;
+        return query.length >= MIN_ID_QUERY && entry.id.includes(query) ? 3 : -1;
+    }
+
+    function searchEntries(entries, value) {
+        const query = searchableText(value);
+        if (!query) return [];
+        return [...entries]
+            .map(entry => ({ entry, rank: matchRank(entry, query) }))
+            .filter(({ rank }) => rank >= 0)
+            .sort((a, b) => a.rank - b.rank ||
+                a.entry.title.localeCompare(b.entry.title) || a.entry.id.localeCompare(b.entry.id));
+    }
+
+    // Columns of the grid in the picture of an animated emoji or sticker.
+    function pictureColumns(metadata) {
+        const frames = metadata?.animated ? Number(metadata.frames) || 1 : 1;
+        return frames === 1 ? 1 : frames <= 4 ? 2 : frames <= 16 ? 4 : 8;
+    }
+
+    function readStoredTemplates() {
+        try {
+            const stored = JSON.parse(localStorage.getItem(TEMPLATES_KEY));
+            if (stored?.until > Date.now() && stored.items) return stored;
+        } catch {
+            // Storage can be blocked or damaged: read the templates again.
+        }
+        return { until: Date.now() + TEMPLATES_TTL_MS, items: {} };
+    }
+
+    function storeTemplates(stored) {
+        try {
+            localStorage.setItem(TEMPLATES_KEY, JSON.stringify(stored));
+        } catch {
+            // Only costs the requests of the next visit.
+        }
+    }
+
+    // The parts of a template that the search needs.
+    function compactTemplate(id, { name, itemType, imageUrl, metadata }) {
+        const { propId, propKind, avatarpartId, assetBundleId, animated, frames } = metadata || {};
+        return {
+            id, name, itemType, imageUrl,
+            metadata: {
+                propId, propKind, avatarpartId, assetBundleId, animated, frames,
+                imageUrl: metadata?.imageUrl,
+                inventoryItemsToInstantiate: metadata?.inventoryItemsToInstantiate,
+            },
+        };
+    }
+
+    // Collects the items while the user searches, and calls onChange after each step.
+    function createCatalog() {
+        const entries = new Map();
+        const catalog = {
+            entries, onChange: null, isLoading: false, error: null, progress: null,
+            loadLists, loadTemplates, lookUp,
+        };
+        const templates = new Set();
+        const finished = new Set();
+        const stored = readStoredTemplates();
+        let lists = null;
+        let listsExpireAt = 0;
+        let isReadingTemplates = false;
+        let requestCount = 0;
+        let failureCount = 0;
+        return catalog;
+
+        function addEntry({ asset, effect, name, category, pictures, columns = 1, aliases = [] }) {
+            const key = assetKey(asset);
+            if (entries.has(key)) return;
+            const searched = withoutInventoryCheck(asset);
+            if (effect) searched.effect = withoutInventoryCheck(effect);
+            entries.set(key, {
+                id: asset.id, asset: searched, name, title: searchableText(name),
+                category, pictures, columns, aliases,
+            });
+        }
+
+        function addItems(items) {
+            for (const item of items) {
+                if (!SEARCH_TYPES.includes(item?.itemType)) continue;
+                const [asset, effect] = inventoryItemAssets(item);
+                if (!asset) continue;
+                addEntry({
+                    asset,
+                    effect,
+                    name: String(item.name || '').trim(),
+                    category: item.itemType === 'prop' && item.metadata?.propKind === 1
+                        ? 'companion' : item.itemType,
+                    pictures: pictureUrls(item.imageUrl, item.metadata?.imageUrl),
+                    columns: pictureColumns(item.metadata),
+                    aliases: [item.id, item.templateId, effect?.id].filter(Boolean),
+                });
+            }
+            catalog.onChange?.();
+        }
+
+        function addTemplateIds(ids) {
+            for (const id of Array.isArray(ids) ? ids : []) {
+                if (TEMPLATE_ID_RE.test(id)) templates.add(id);
+            }
+        }
+
+        async function readList(path) {
+            const data = await requestJson(`https://vrchat.com/api/1/${path}`);
+            return Array.isArray(data) ? data : [];
+        }
+
+        async function readOwned() {
+            const type = SEARCH_TYPES.join(',');
+            for (const archived of [false, true]) {
+                addItems(await fetchInventoryItems({ type, archived, maxPages: SEARCH_MAX_PAGES }));
+            }
+        }
+
+        async function readPublished(type) {
+            const items = await readList(`cosmetics/index/${type}`);
+            const isComplete = item => Boolean(item?.metadata?.assetBundleId);
+            addItems(items.filter(isComplete));
+            addTemplateIds(items.filter(item => !isComplete(item)).map(item => item?.id));
+        }
+
+        async function readDrops() {
+            const start = drop => Date.parse(drop?.startDropDate) || 0;
+            const drops = (await readList('inventory/drops'))
+                // What VRChat has not handed out yet stays a surprise.
+                .filter(drop => drop && !drop.isDisabled && start(drop) <= Date.now())
+                .sort((a, b) => start(b) - start(a));
+            for (const drop of drops) addTemplateIds(drop.templateIds);
+        }
+
+        // These lists are the same for everyone and hardly change. The search
+        // also works without them, so a failure is no reason for a message.
+        async function readPublic() {
+            const steps = [
+                ...PUBLISHED_TYPES.map(type => [type, () => readPublished(type)]),
+                ['drops', readDrops],
+            ];
+            for (const [name, read] of steps) {
+                if (finished.has(name)) continue;
+                try {
+                    await read();
+                    finished.add(name);
+                } catch (error) {
+                    console.debug(`[VRChat Assets] List unavailable: ${name}`, error);
+                }
+            }
+            addTemplateIds(KNOWN_TEMPLATES);
+        }
+
+        function loadLists() {
+            if (lists && Date.now() < listsExpireAt) return lists;
+            listsExpireAt = Infinity;
+            catalog.isLoading = true;
+            catalog.error = null;
+            lists = Promise.all([
+                readOwned().catch(error => {
+                    logControlError(error);
+                    catalog.error = error;
+                }),
+                readPublic(),
+            ]).then(() => {
+                catalog.isLoading = false;
+                listsExpireAt = Date.now() + (catalog.error ? INVENTORY_RETRY_MS : CACHE_TTL_MS);
+                catalog.onChange?.();
+            });
+            return lists;
+        }
+
+        async function readTemplate(id) {
+            if (!Object.hasOwn(stored.items, id)) {
+                let item = null;
+                try {
+                    item = compactTemplate(id, await requestJson(
+                        `https://vrchat.com/api/1/inventory/template/${id}`));
+                } catch (error) {
+                    if (error?.status !== 404) throw error;
+                }
+                stored.items[id] = item;
+                storeTemplates(stored);
+            }
+            finished.add(id);
+            const item = stored.items[id];
+            if (!item) return false;
+            addTemplateIds(item.metadata.inventoryItemsToInstantiate);
+            addItems([item]);
+            return true;
+        }
+
+        // Runs only as long as the user is searching, and continues next time.
+        async function loadTemplates(isWanted) {
+            if (isReadingTemplates) return;
+            isReadingTemplates = true;
+            try {
+                await loadLists();
+                while (!catalog.error && isWanted()) {
+                    // The set grows whenever a bundle turns out to contain other items.
+                    const waiting = [...templates].filter(id => !finished.has(id));
+                    const id = waiting.find(name => Object.hasOwn(stored.items, name)) || waiting[0];
+                    if (!id) return;
+                    if (!Object.hasOwn(stored.items, id)) {
+                        if (requestCount >= TEMPLATE_LIMIT || failureCount >= TEMPLATE_FAILURE_LIMIT) return;
+                        requestCount++;
+                        catalog.progress = { done: templates.size - waiting.length, total: templates.size };
+                        catalog.onChange?.();
+                        const wait = Math.max(TEMPLATE_INTERVAL_MS, apiPausedUntil - Date.now());
+                        await new Promise(resolve => setTimeout(resolve, wait));
+                    }
+                    try {
+                        await readTemplate(id);
+                    } catch (error) {
+                        // After a rate limit, the same template is read again later.
+                        if (error?.status === 429) continue;
+                        console.debug('[VRChat Assets] Template unavailable:', error);
+                        finished.add(id);
+                        failureCount++;
+                    }
+                }
+            } finally {
+                isReadingTemplates = false;
+                catalog.progress = null;
+                catalog.onChange?.();
+            }
+        }
+
+        // Finds a complete ID that is in none of the lists.
+        async function lookUp(value) {
+            const id = searchableText(value);
+            const asset = assetFromId(id);
+            const isTemplate = TEMPLATE_ID_RE.test(id);
+            if (!asset && !isTemplate) return;
+            await loadLists();
+            if ([...entries.values()].some(entry => matchRank(entry, id) === 0)) return;
+            if (isTemplate) {
+                try {
+                    await readTemplate(id);
+                } catch (error) {
+                    throw mapApiError(error);
+                }
+                return;
+            }
+            const found = await lookUpAsset(asset);
+            if (found.isPhoto || (found.isUnconfirmed && !await loadPicture(found.pictures))) return;
+            addEntry({ ...found, category: asset.kind });
+            catalog.onChange?.();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -2797,9 +3298,9 @@
                     : failure ? UNKNOWN_VALUE : PENDING_VALUE;
                 setTriggerLabel(versionTrigger, [compact ? text.latestShort : text.latest, size], ' ');
             } else {
-                // Tiles and the ID panel are too narrow for the date; the tooltip has it.
+                // Some places are too narrow for the date; the tooltip has it.
                 const values = versionValues(entry);
-                const isNarrow = placement === 'overlay' || placement === 'panel';
+                const isNarrow = ['overlay', 'panel', 'search'].includes(placement);
                 setTriggerLabel(versionTrigger, isNarrow ? values.slice(0, 2) : values);
             }
             versionTrigger.title = description;
@@ -3702,6 +4203,241 @@
     }
 
     // ------------------------------------------------------------------
+    // Search box above the title of the inventory
+    // ------------------------------------------------------------------
+
+    const SEARCH_DELAY_MS = 120;
+    const SEARCH_PAGE_SIZE = 30;
+    const COPIED_MS = 2000;
+    let catalog = null;
+    let searchBox = null;
+    // A hit keeps its element, and with it the state of its download.
+    const hitElements = new WeakMap();
+
+    function addInventorySearch() {
+        if (!INVENTORY_PATH_RE.test(location.pathname)) {
+            searchBox?.remove();
+            searchBox = null;
+            return;
+        }
+        const content = document.querySelector('.home-content');
+        if (!content || searchBox && content.contains(searchBox)) return;
+        let block = content.querySelector('h2');
+        while (block && block.parentElement !== content) block = block.parentElement;
+        if (!block) return;
+        searchBox ||= makeSearchBox();
+        block.before(searchBox);
+    }
+
+    function makeSearchBox() {
+        const make = (tag, className, parent) => {
+            const element = document.createElement(tag);
+            element.className = className;
+            parent?.append(element);
+            return element;
+        };
+        const box = make('div', 'vrcw-search');
+        box.lang = text.languageTag;
+        box.dataset.scriptInstance = INSTANCE_ID;
+        const input = make('input', 'vrcw-search-input', box);
+        input.type = 'search';
+        input.placeholder = text.searchPlaceholder;
+        input.setAttribute('aria-label', text.searchLabel);
+        input.setAttribute('aria-expanded', 'false');
+        input.setAttribute('aria-controls', 'vrcw-search-list');
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        input.setAttribute('autocapitalize', 'off');
+        input.enterKeyHint = 'search';
+        const list = make('div', 'vrcw-search-list', box);
+        list.id = 'vrcw-search-list';
+        list.hidden = true;
+        const hits = make('div', 'vrcw-search-hits', list);
+        const more = make('button', 'vrcw-search-more', list);
+        more.type = 'button';
+        const status = make('div', 'vrcw-search-status', list);
+        status.setAttribute('role', 'status');
+
+        catalog ||= createCatalog();
+        catalog.onChange = render;
+        let limit = SEARCH_PAGE_SIZE;
+        let timer = null;
+        // The complete ID that VRChat is being asked for, and what went wrong.
+        let lookedUp = '';
+        let isLookingUp = false;
+        let lookUpError = null;
+
+        function render() {
+            if (list.hidden) return;
+            const found = searchEntries(catalog.entries.values(), input.value);
+            const elements = found.slice(0, limit).map(({ entry, rank }) => {
+                if (!hitElements.has(entry)) hitElements.set(entry, makeHit(entry));
+                const element = hitElements.get(entry);
+                element.classList.toggle('exact', rank === 0);
+                return element;
+            });
+            if (elements.length !== hits.children.length ||
+                elements.some((element, index) => element !== hits.children[index])) {
+                // Moving an element takes the focus away from it.
+                const { activeElement } = document;
+                hits.replaceChildren(...elements);
+                if (hits.contains(activeElement)) activeElement.focus({ preventScroll: true });
+            }
+            more.hidden = found.length <= limit;
+            more.textContent = text.searchMore(found.length - limit);
+
+            const { error: listError, progress } = catalog;
+            const hasReason = ['auth', 'rate_limit', 'network', 'timeout'].includes(listError?.code);
+            const error = listError
+                ? hasReason ? humanError(listError).full : text.searchFailed
+                : !found.length && lookUpError && humanError(lookUpError).full;
+            const isBusy = catalog.isLoading || isLookingUp;
+            status.classList.toggle('err', Boolean(error));
+            status.textContent = [
+                error,
+                found.length ? text.searchCount(found.length) : !error && !isBusy && text.searchNone,
+                isBusy ? text.loading : progress && text.searchProgress(progress.done, progress.total),
+            ].filter(Boolean).join(VALUE_SEPARATOR);
+        }
+
+        async function lookUp(value) {
+            if (value === lookedUp) return;
+            lookedUp = value;
+            lookUpError = null;
+            isLookingUp = true;
+            render();
+            try {
+                await catalog.lookUp(value);
+            } catch (error) {
+                logControlError(error);
+                if (value === lookedUp) lookUpError = error;
+            }
+            if (value !== lookedUp) return;
+            isLookingUp = false;
+            render();
+        }
+
+        function setOpen(isOpen) {
+            list.hidden = !isOpen;
+            input.setAttribute('aria-expanded', String(isOpen));
+            const method = isOpen ? 'addEventListener' : 'removeEventListener';
+            document[method]('click', closeFromOutside, true);
+            document[method]('focusin', closeFromOutside, true);
+        }
+
+        function closeFromOutside({ target, isTrusted }) {
+            // A download can be saved with a click that the script makes itself.
+            if (!isTrusted) return;
+            // The menus of the hits are outside of the box.
+            const isInside = box.contains(target) || target.closest?.('.vrcw-ver-menu');
+            if (!box.isConnected || !isInside) setOpen(false);
+        }
+
+        function search() {
+            setOpen(Boolean(input.value.trim()));
+            if (list.hidden) return;
+            render();
+            void lookUp(input.value.trim());
+            void catalog.loadTemplates(() => box.isConnected && !disposed && Boolean(input.value.trim()));
+        }
+
+        input.addEventListener('focus', () => {
+            void catalog.loadLists();
+            search();
+        });
+        input.addEventListener('click', search);
+        input.addEventListener('input', () => {
+            limit = SEARCH_PAGE_SIZE;
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                list.scrollTop = 0;
+                search();
+            }, SEARCH_DELAY_MS);
+        });
+        more.addEventListener('click', () => {
+            const next = hits.children.length;
+            limit += SEARCH_PAGE_SIZE;
+            render();
+            hits.children[next]?.querySelector('.vrcw-dl-btn').focus({ preventScroll: true });
+        });
+        // The controls of a hit keep their key events to themselves: listen first.
+        box.addEventListener('keydown', event => {
+            if (event.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Escape' && !list.hidden) {
+                event.preventDefault();
+                input.focus();
+                setOpen(false);
+            } else if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
+                // Between the field and the download buttons.
+                const stops = [input, ...hits.querySelectorAll('.vrcw-dl-btn')];
+                const position = stops.indexOf(event.target);
+                if (position < 0) return;
+                event.preventDefault();
+                if (list.hidden) search();
+                stops[position + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+            }
+        }, true);
+        // Typing here must not trigger the keyboard shortcuts of the page.
+        for (const type of ['keydown', 'keyup', 'keypress']) box.addEventListener(type, stopPropagation);
+        return box;
+
+        function makeHit(entry) {
+            const hit = make('div', 'vrcw-hit');
+            const frame = make('div', 'vrcw-hit-picture', hit);
+            showIcon(frame, entry);
+            const about = make('div', 'vrcw-hit-text', hit);
+            const head = make('div', 'vrcw-hit-head', about);
+            make('span', 'vrcw-hit-title', head).textContent = entry.name;
+            make('span', 'vrcw-hit-tag', head).textContent = text.categories[entry.category];
+            make('span', 'vrcw-hit-tag vrcw-hit-exact', head).textContent = text.exactMatch;
+            const line = make('div', 'vrcw-hit-id', about);
+            const id = make('span', 'vrcw-item-id', line);
+            id.textContent = entry.id;
+            line.append(makeCopyButton(id));
+            hit.append(makeControls(entry.asset, { compact: true, placement: 'search' }));
+            return hit;
+        }
+
+        function showIcon(frame, { pictures, columns }) {
+            const [first, ...others] = pictures;
+            if (!first) {
+                frame.textContent = text.noImage;
+                return;
+            }
+            const picture = document.createElement('img');
+            picture.alt = '';
+            picture.loading = 'lazy';
+            // Shows only the first picture of an animation.
+            picture.style.width = picture.style.height = `${columns * 100}%`;
+            picture.addEventListener('error', () => {
+                frame.replaceChildren();
+                showIcon(frame, { pictures: others, columns });
+            });
+            picture.src = first;
+            frame.append(picture);
+        }
+
+        function makeCopyButton(id) {
+            const button = make('button', 'vrcw-hit-copy');
+            button.type = 'button';
+            button.textContent = text.copyId;
+            button.setAttribute('aria-live', 'polite');
+            button.addEventListener('click', async () => {
+                try {
+                    await navigator.clipboard.writeText(id.textContent);
+                    button.textContent = text.copied;
+                    setTimeout(() => { button.textContent = text.copyId; }, COPIED_MS);
+                } catch (error) {
+                    // Without permission: select the ID, so that Ctrl+C copies it.
+                    console.debug('[VRChat Assets] Clipboard unavailable:', error);
+                    getSelection().selectAllChildren(id);
+                }
+            });
+            return button;
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Menu on the left: a link to VRChat's page for redeeming codes
     // ------------------------------------------------------------------
 
@@ -4128,6 +4864,7 @@
             addToCards(document);
             addToDetailPage();
             addToInventory();
+            addInventorySearch();
             addRedeemLink();
             updateIdPanel();
         } finally {
@@ -4147,7 +4884,7 @@
     observer = new MutationObserver(mutations => {
         const relevant = mutations.some(mutation => {
             const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
-            return !target?.closest('.vrcw-row, .vrcw-ver-menu, .vrcw-dock');
+            return !target?.closest('.vrcw-row, .vrcw-ver-menu, .vrcw-dock, .vrcw-search');
         });
         if (relevant) scheduleRefresh();
     });
@@ -4194,7 +4931,8 @@
         window.removeEventListener('hashchange', detectLocationChange);
         if (history.pushState === pushStateWrapper) history.pushState = originalPushState;
         if (history.replaceState === replaceStateWrapper) history.replaceState = originalReplaceState;
-        document.querySelectorAll('.vrcw-row, .vrcw-caption, .vrcw-redeem, .vrcw-dock').forEach(row => {
+        const added = '.vrcw-row, .vrcw-caption, .vrcw-search, .vrcw-redeem, .vrcw-dock';
+        document.querySelectorAll(added).forEach(row => {
             if (row.dataset.scriptInstance === INSTANCE_ID) row.remove();
         });
     }

@@ -72,7 +72,8 @@ const API_PATH_RE = new RegExp(`^/api/1/(?:${[
     `adminassetbundles/aab_${UUID_PATTERN}`,
     'file/file_[0-9a-zA-Z-]+',
     'analysis/file_[0-9a-zA-Z-]+/\\d+/(?:standard|security)',
-    `inventory(?:/global|/inv_${UUID_PATTERN})?`,
+    `inventory(?:/global|/drops|/inv_${UUID_PATTERN}|/template/invt_${UUID_PATTERN})?`,
+    'cosmetics/index/[a-z]+',
 ].join('|')})$`);
 
 function isAllowedApiRequest(value) {

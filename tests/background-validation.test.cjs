@@ -123,6 +123,7 @@ test('repeats only the read-only API requests that the controls need', async () 
         'auth/user', `worlds/wrld_${uuid}`, `worlds/wrld_${uuid}/files`, `avatars/avtr_${uuid}`,
         `props/prop_${uuid}`, `avatarparts/avp_${uuid}`, `adminassetbundles/aab_${uuid}`, `file/file_${uuid}`, `analysis/file_${uuid}/12/security`,
         'inventory?n=100&offset=0&types=prop&archived=false', 'inventory/global', `inventory/inv_${uuid}`,
+        'inventory/drops', `inventory/template/invt_${uuid}`, 'cosmetics/index/portalskin',
     ];
     for (const path of allowed) {
         const response = await get(base + path);
@@ -133,6 +134,7 @@ test('repeats only the read-only API requests that the controls need', async () 
     assert.ok(requested.every(([, credentials, method]) => credentials === 'include' && !method));
 
     for (const url of [
+        `${base}inventory/template`, `${base}cosmetics/index/portalskin/x`,
         `${base}auth/user/friends`, `${base}auth`, `${base}users/usr_${uuid}`, `${base}file/file_${uuid}/7/file`,
         'https://example.com/api/1/auth/user', 'http://vrchat.com/api/1/auth/user', 'not a url', undefined,
     ]) assert.equal((await get(url)).ok, false, String(url));

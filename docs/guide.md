@@ -8,6 +8,7 @@ A Manifest V3 browser extension for Chrome, Edge, Firefox, and Opera / Opera GX,
 - `.vrca` avatar packages, your own or other people's, when VRChat gives the signed-in account a download URL for them;
 - `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
 - the emojis, stickers, cosmetics (drones, portals, warp effects, and loading screens), and accessories in that inventory, including archived ones;
+- a [search box](#search-the-inventory) on the inventory pages that finds items by title or ID, whether you own them or not;
 - a field in the bottom right corner that [downloads an item by its ID](#download-by-id);
 - a **Redeem** link in the menu on the left, below **Help Desk**, that opens VRChat's page for [redeeming codes](https://vrchat.com/home/redeem);
 - PC, Android, and iOS platform selection;
@@ -50,7 +51,7 @@ The script runs only on `vrchat.com`. It detects world and avatar pages or cards
 
 For worlds and avatars, VRChat decides whether the signed-in account receives a download URL. The script adds no check of its own.
 
-Before downloading anything from an inventory card, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Items are not limited to those you uploaded, so make sure you have permission to use the file. An item that you [enter by its ID](#download-by-id) is not looked up in your inventory; as with worlds and avatars, VRChat decides.
+Before downloading anything from an inventory card, it checks when the download button is clicked that the item is still held by the signed-in account, or is an item VRChat grants to everyone. Items are not limited to those you uploaded, so make sure you have permission to use the file. An item that you [enter by its ID](#download-by-id) or find with the [search box](#search-the-inventory) does not have to be in your inventory; as with worlds and avatars, VRChat decides.
 
 Sizes and dates come from VRChat's file metadata; a size is the size of the download, and a date is the local date on which that version was created. While the newest version is selected, the control shows its size, for example **Latest 76.3MB**; an older version is shown with its version number, size, and date. `—` means that VRChat does not expose the value to your account, as can happen for assets uploaded by someone else.
 
@@ -81,6 +82,27 @@ VRChat gives no file type for cosmetics, and none is documented for accessories.
 The ID of the download (`prop_…`, `file_…`, `aab_…`, or `avp_…`) is shown above the image of each item. One click selects all of it, so that you can copy it. The title at the bottom of the image is VRChat's own. Emojis and stickers have none there, so the title from your inventory is shown below their image. The Photo Gallery is left as it is.
 
 Emoji and sticker cards are drawn without a name or an image address, so a card is matched with the item ID that VRChat's own page code keeps for it. That ID is only used to find the item in the signed-in account's inventory.
+
+### Search the inventory
+
+<img src="images/inventory-search.png" alt="Search box above the inventory with four hits, each with an image, title, category, ID, and the download, platform, and version controls" width="640">
+
+The search box is above the title of every inventory page. Hits appear while you type:
+
+- A search matches any part of a title. From three characters on, it also matches any part of an ID. Hits whose whole title or ID matches come first and are marked **Exact match**. Upper case, full-width letters, and extra spaces make no difference.
+- Each hit shows its image, title, category, and ID, with a button that copies the ID, followed by the download button and the platform and version menus.
+- Items (props and companions), cosmetics, accessories, emojis, and stickers are searched, including archived ones. The Photo Gallery is not.
+- **↓** and **↑** move between the box and the download buttons of the hits. **Escape** or a click elsewhere closes the list.
+
+Items that you do not own are found as well, as far as VRChat lists them:
+
+| Not in your inventory | Found by |
+| --- | --- |
+| Drones, portals, warp effects, and loading screens | Title or ID, from VRChat's lists of published cosmetics. VRChat may not offer such a list for every kind. |
+| Items that VRChat has handed out in its drops, and the contents of their bundles | Title or ID. VRChat only lists the IDs of these items, so their details are loaded one per second while you search. The browser keeps them for 30 days. |
+| Anything else, for example an item that is only sold in the store | Its complete ID (`prop_…`, `file_…`, `aab_…`, `avp_…`, or the template ID `invt_…`) |
+
+Items of drops that have not started yet are left out. VRChat decides whether your account receives a file, and its refusal is final. Being able to download an item grants no right to use it.
 
 ### Download by ID
 
