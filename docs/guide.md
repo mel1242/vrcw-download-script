@@ -90,7 +90,7 @@ Emoji and sticker cards are drawn without a name or an image address, so a card 
 The search box is above the title of every inventory page. Hits appear while you type:
 
 - A search matches any part of a title. From three characters on, it also matches any part of an ID. Hits whose whole title or ID matches come first and are marked **Exact match**. Upper case, full-width letters, and extra spaces make no difference.
-- Each hit shows its image, title, category, and ID, with a button that copies the ID, followed by the download button and the platform and version menus.
+- Each hit shows its image, title, category, and ID, with an icon that copies the ID, followed by the download button and the platform and version menus.
 - Items (props and companions), cosmetics, accessories, emojis, and stickers are searched, including archived ones. The Photo Gallery is not.
 - **↓** and **↑** move between the box and the download buttons of the hits. **Escape** or a click elsewhere closes the list.
 

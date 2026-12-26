@@ -944,7 +944,9 @@
         .vrcw-hit-picture img { display: block; max-width: none; object-fit: contain; }
         .vrcw-hit-text { flex: 1 1 0; min-width: 0; }
         .vrcw-hit-head,
-        .vrcw-hit-id { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+        .vrcw-hit-id { display: flex; align-items: center; gap: 2px 8px; }
+        .vrcw-hit-head { flex-wrap: wrap; }
+        .vrcw-hit-id { gap: 4px; }
         .vrcw-hit-title { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
         .vrcw-hit-title:empty { display: none; }
         .vrcw-hit-tag {
@@ -960,17 +962,18 @@
         .vrcw-hit .vrcw-item-id { margin: 0; font-size: 12px; text-align: left; }
         .vrcw-hit-copy {
             flex: none;
+            display: flex;
             margin: 0;
-            padding: 1px 8px;
-            color: #fff;
-            background: #333;
-            border: 1px solid #464646;
+            padding: 5px;
+            color: #b5b5b5;
+            background: none;
+            border: 0;
             border-radius: 4px;
-            font-family: inherit;
-            font-size: 11px;
+            font-size: 14px;
             cursor: pointer;
         }
-        .vrcw-hit-copy:hover { border-color: #9c9c9c; }
+        .vrcw-hit-copy:hover { color: #fff; background: #333; }
+        .vrcw-hit-copy.ok { color: #7fdca0; }
         .vrcw-hit .vrcw-row { flex: none; flex-wrap: nowrap; margin: 0; }
         .vrcw-hit .vrcw-dl-btn,
         .vrcw-hit .vrcw-ver-trigger { min-height: 34px; padding: 3px 9px; font-size: 14px; }
@@ -982,7 +985,7 @@
             .vrcw-hit .vrcw-dl-btn { flex: 1 1 auto; }
             .vrcw-hit .vrcw-dl-btn,
             .vrcw-hit .vrcw-ver-trigger { min-height: 40px; }
-            .vrcw-hit-copy { padding: 5px 10px; }
+            .vrcw-hit-copy { padding: 9px; font-size: 16px; }
         }
         .vrcw-search-more {
             display: block;
@@ -3160,14 +3163,19 @@
             else preloadQueue.delete(target);
         }
     }, { rootMargin: '200px 0px' });
-    function makeDownloadIcon() {
+    const DOWNLOAD_ICON = 'M7 1h2v7.6l2.8-2.8 1.4 1.4L8 12.4 2.8 7.2l1.4-1.4L7 8.6V1zM2 13h12v2H2v-2z';
+    // Two sheets of paper, the usual sign for copying.
+    const COPY_ICON = 'M5 5h9v10H5zM6.5 6.5v7h6v-7zM2 1h9v2.5H9.5v-1h-6V11H2z';
+    const CHECK_ICON = 'M6.2 12.6 1.8 8.2l1.4-1.4 3 3 6.6-6.6 1.4 1.4z';
+
+    function makeIcon(path) {
         const namespace = 'http://www.w3.org/2000/svg';
         const icon = document.createElementNS(namespace, 'svg');
         icon.setAttribute('class', 'vrcw-icon');
         icon.setAttribute('viewBox', '0 0 16 16');
         icon.setAttribute('aria-hidden', 'true');
         const shape = document.createElementNS(namespace, 'path');
-        shape.setAttribute('d', 'M7 1h2v7.6l2.8-2.8 1.4 1.4L8 12.4 2.8 7.2l1.4-1.4L7 8.6V1zM2 13h12v2H2v-2z');
+        shape.setAttribute('d', path);
         icon.appendChild(shape);
         return icon;
     }
@@ -3346,7 +3354,7 @@
             button.className = 'vrcw-dl-btn';
             const label = makeLabel();
             label.setAttribute('aria-live', 'polite');
-            button.append(makeDownloadIcon(), label);
+            button.append(makeIcon(DOWNLOAD_ICON), label);
             let statusTimer = null;
             showIdle();
 
@@ -4420,13 +4428,20 @@
         function makeCopyButton(id) {
             const button = make('button', 'vrcw-hit-copy');
             button.type = 'button';
-            button.textContent = text.copyId;
-            button.setAttribute('aria-live', 'polite');
+            let timer = null;
+            const show = isCopied => {
+                button.replaceChildren(makeIcon(isCopied ? CHECK_ICON : COPY_ICON));
+                button.classList.toggle('ok', isCopied);
+                button.title = isCopied ? text.copied : text.copyId;
+                button.setAttribute('aria-label', button.title);
+            };
+            show(false);
             button.addEventListener('click', async () => {
                 try {
                     await navigator.clipboard.writeText(id.textContent);
-                    button.textContent = text.copied;
-                    setTimeout(() => { button.textContent = text.copyId; }, COPIED_MS);
+                    show(true);
+                    clearTimeout(timer);
+                    timer = setTimeout(show, COPIED_MS, false);
                 } catch (error) {
                     // Without permission: select the ID, so that Ctrl+C copies it.
                     console.debug('[VRChat Assets] Clipboard unavailable:', error);
@@ -4591,7 +4606,7 @@
         toggle.setAttribute('aria-expanded', 'false');
         const toggleLabel = makeLabel();
         toggleLabel.textContent = 'ID';
-        toggle.append(makeDownloadIcon(), toggleLabel);
+        toggle.append(makeIcon(DOWNLOAD_ICON), toggleLabel);
         toggle.addEventListener('click', () => {
             const isOpen = panel.classList.toggle('open');
             toggle.setAttribute('aria-expanded', String(isOpen));
