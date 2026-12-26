@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      6.0.0
+// @version      6.1.0
 // @description  Adds VRCW world, VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、VRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
@@ -34,7 +34,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '6.0.0';
+    const SCRIPT_VERSION = '6.1.0';
     const makeUniqueId = () => globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const INSTANCE_ID = makeUniqueId();
@@ -150,7 +150,8 @@
     const CACHE_TTL_MS = 5 * 60 * 1000;
     const CACHE_LIMIT = 120;
     const API_PAUSE_MS = 60 * 1000;
-    const PRELOAD_CONCURRENCY = 2;
+    const PRELOADS_AT_ONCE = 2;
+    const PRELOADS_AT_ONCE_MULTIPLEXED = 4;
     const HEADER_BYTES = 16;
     const PLATFORM_STORAGE_KEY = 'vrcwDownloader.preferredPlatform';
 
@@ -1544,6 +1545,18 @@
     let preloadsRunning = 0;
     let preloadTimer = null;
     let apiPausedUntil = 0;
+    let preloadLimit = PRELOADS_AT_ONCE;
+
+    // HTTP/2 and HTTP/3 (QUIC) carry many requests over one connection, so more of them
+    // at once do not hold up those of the page. A rate limit ends that until a reload.
+    function findPreloadLimit() {
+        if (apiPausedUntil) return PRELOADS_AT_ONCE;
+        if (preloadLimit === PRELOADS_AT_ONCE && performance.getEntriesByType('resource')
+            .some(({ name, nextHopProtocol }) => name.startsWith(API_URL) && /^h[23]/.test(nextHopProtocol))) {
+            preloadLimit = PRELOADS_AT_ONCE_MULTIPLEXED;
+        }
+        return preloadLimit;
+    }
 
     function queuePreload(key, load, queue = preloadQueue) {
         queue.set(key, load);
@@ -1557,7 +1570,8 @@
             if (menuQueue.size || preloadQueue.size) preloadTimer = setTimeout(runPreloads, pause);
             return;
         }
-        while (preloadsRunning < PRELOAD_CONCURRENCY && (menuQueue.size || preloadQueue.size)) {
+        const limit = findPreloadLimit();
+        while (preloadsRunning < limit && (menuQueue.size || preloadQueue.size)) {
             const queue = menuQueue.size ? menuQueue : preloadQueue;
             const [key, load] = queue.entries().next().value;
             queue.delete(key);
@@ -1583,6 +1597,21 @@
     const UPDATE_URL = 'https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js';
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
+        {
+            version: '6.1.0',
+            en: ['The inventory search answers faster while you type, above all in large inventories. Its core is now written in Rust.',
+                'In Tampermonkey, large files are loaded in several parts at the same time. The extensions for Chrome and Opera do so if “Parallel downloading” is enabled in the browser’s flags. In the Firefox extension, switch it on in the popup.',
+                'The sizes on the cards appear sooner.'],
+            ja: ['インベントリの検索が、入力中により速く反応するようになりました。アイテムが多いほど効果があります。中心部分はRustで書き直しました。',
+                'Tampermonkeyでは、大きいファイルを分割して同時に読み込むようになりました。ChromeとOperaの拡張機能では、ブラウザのflagsで「Parallel downloading」を有効にすると分割されます。Firefoxの拡張機能では、ポップアップでオンにできます。',
+                'カードの容量が、より早く表示されるようになりました。'],
+            zh: ['库存搜索在输入时响应更快，物品越多越明显。其核心部分已用 Rust 重写。',
+                '在 Tampermonkey 中，大文件会分成多个部分同时下载。Chrome 和 Opera 扩展在浏览器 flags 中启用“Parallel downloading”后也会如此。Firefox 扩展可在弹出窗口中开启。',
+                '卡片上的文件大小显示得更快。'],
+            ru: ['Поиск в инвентаре быстрее отвечает во время ввода, особенно если предметов много. Его основа теперь написана на Rust.',
+                'В Tampermonkey большие файлы загружаются несколькими частями одновременно. Расширения для Chrome и Opera делают это, если во флагах браузера включена «Parallel downloading». В расширении для Firefox это включается во всплывающем окне.',
+                'Размеры на карточках появляются быстрее.'],
+        },
         {
             version: '6.0.0',
             en: ['New search boxes above Inventory, Current Avatar, Marketplace, and Discover Worlds. Hits appear while you type, each with its image, its ID or URL with a copy icon, and the download controls. They can be sorted, and in the inventory and the marketplace also filtered.',
@@ -2076,7 +2105,15 @@
         return /^(?:(?:www\.)?vrchat\.com|(?:[^.]+\.)+vrchat\.cloud)$/.test(hostname) || hostname === COSMETIC_HOST;
     }
 
+    // The path of an address that needs no closer look, which almost all of them are.
+    // Parsing each one in full would take most of the time that a long list needs.
+    function plainPath(value) {
+        return /^https:\/\/(?:api\.vrchat\.cloud|vrchat\.com)(\/[\w/-]+)$/.exec(value)?.[1];
+    }
+
     function normalizeAssetUrl(value) {
+        const path = plainPath(value);
+        if (path) return `https://vrchat.com${path}`;
         let url;
         try {
             url = new URL(value, location.origin);
@@ -2466,7 +2503,8 @@
     }
 
     function makeImageAsset(value) {
-        const match = parseAssetUrl(value || null)?.pathname.match(IMAGE_PATH_RE);
+        const path = value && (plainPath(value) || parseAssetUrl(value)?.pathname);
+        const match = path && path.match(IMAGE_PATH_RE);
         const asset = match && makeAsset(ASSET_TYPES.image, match[1]);
         if (!asset) return null;
         asset.url = `https://vrchat.com/api/1/file/${asset.id}/${match[2]}/file`;
@@ -2674,17 +2712,29 @@
             .flatMap(name => [text.categories[name], MESSAGES.en.categories[name]]);
     }
 
+    function readQuery(value) {
+        const query = searchableText(value);
+        const tag = searchableTag(query.replace(/^#/, ''));
+        return {
+            query,
+            tag,
+            hasTag: query.startsWith('#') || tag.length >= MIN_TAG_QUERY,
+            hasId: query.length >= MIN_ID_QUERY,
+        };
+    }
+
     // 0: the whole title or ID, 1: start of the title, 2: part of the title,
     // 3: part of a tag, 4: part of the ID, -1: no match. #… does not search the IDs.
     // 5: VRChat's own search lists it, for example because of its description.
-    function matchRank(entry, query) {
+    // wasm/src/lib.rs does the same for many entries at once.
+    function matchRank(entry, { query, tag, hasTag, hasId }) {
+        // Without a text, everything.
+        if (!query) return 1;
         if (entry.title === query || entry.id === query || entry.aliases.includes(query)) return 0;
         if (entry.title.startsWith(query)) return 1;
         if (entry.title.includes(query)) return 2;
-        const tag = searchableTag(query.replace(/^#/, ''));
-        const isTagQuery = query.startsWith('#') || tag.length >= MIN_TAG_QUERY;
-        if (isTagQuery && entry.tagTexts.some(value => value.includes(tag))) return 3;
-        return query.length >= MIN_ID_QUERY && entry.id.includes(query) ? 4 : -1;
+        if (hasTag && entry.tagTexts.some(value => value.includes(tag))) return 3;
+        return hasId && entry.id.includes(query) ? 4 : -1;
     }
 
     const { compare: compareText } = new Intl.Collator(undefined, { numeric: true });
@@ -2692,27 +2742,148 @@
     const byTitle = (a, b, direction = 1) => !a.title - !b.title ||
         direction * compareText(a.title, b.title) || compareText(a.id, b.id);
     const SEARCH_ORDERS = Object.freeze({
-        match: (a, b) => a.rank - b.rank || byTitle(a.entry, b.entry),
-        newest: ({ entry: a }, { entry: b }) => b.createdAt - a.createdAt || byTitle(a, b),
-        oldest: ({ entry: a }, { entry: b }) => !a.createdAt - !b.createdAt ||
-            a.createdAt - b.createdAt || byTitle(a, b),
-        ascending: ({ entry: a }, { entry: b }) => byTitle(a, b),
-        descending: ({ entry: a }, { entry: b }) => byTitle(a, b, -1),
+        newest: (a, b) => b.createdAt - a.createdAt || byTitle(a, b),
+        oldest: (a, b) => !a.createdAt - !b.createdAt || a.createdAt - b.createdAt || byTitle(a, b),
+        ascending: (a, b) => byTitle(a, b),
+        descending: (a, b) => byTitle(a, b, -1),
     });
 
-    // Without a value, everything in the category.
-    function searchEntries(entries, value, { category = '', order = 'match', listed = null } = {}) {
-        const query = searchableText(value);
-        const categories = CATEGORY_GROUPS[category] || [category];
-        const rankOf = entry => {
-            const rank = query ? matchRank(entry, query) : 1;
-            return rank < 0 && listed?.has(entry) ? 5 : rank;
-        };
-        return [...entries]
-            .filter(entry => !category || categories.includes(entry.category))
-            .map(entry => ({ entry, rank: rankOf(entry) }))
-            .filter(({ rank }) => rank >= 0)
-            .sort(SEARCH_ORDERS[order]);
+    // Returns the hits as { entry, rank }. sorted: the entries in the order that is asked
+    // for, or by title for the best match, which only has to be grouped by rank.
+    function collectHits(sorted, rankOf, order) {
+        const groups = Array.from({ length: 6 }, () => []);
+        for (const entry of sorted) {
+            const rank = rankOf(entry);
+            if (rank >= 0) groups[order === 'match' ? rank : 0].push({ entry, rank });
+        }
+        return groups.flat();
+    }
+
+    function searchEntries(entries, value, { order = 'match', listed = null } = {}) {
+        const query = readQuery(value);
+        const ranks = new Map();
+        for (const entry of entries) {
+            const rank = matchRank(entry, query);
+            if (rank >= 0 || listed?.has(entry)) ranks.set(entry, rank < 0 ? 5 : rank);
+        }
+        const compare = SEARCH_ORDERS[order === 'match' ? 'ascending' : order];
+        return collectHits([...ranks.keys()].sort(compare), entry => ranks.get(entry), order);
+    }
+
+    // Built from wasm/ by "npm run wasm". The extensions have a file, search.wasm, instead,
+    // because browser stores refuse encoded code.
+    const SEARCH_MODULE = '';
+
+    async function readSearchModule() {
+        if (SEARCH_MODULE) return Uint8Array.from(atob(SEARCH_MODULE), character => character.charCodeAt(0));
+        return Uint8Array.from((await askExtension({ type: 'VRCHAT_ASSET_SEARCH_MODULE' })).bytes);
+    }
+
+    // The search written in Rust, or null where the page's rules forbid WebAssembly,
+    // as they can for scripts in Tampermonkey.
+    async function loadRustSearch(readModule = readSearchModule) {
+        const HEADER_NUMBERS = 3;
+        const FIELDS = 4;
+        const NO_MATCH = 255;
+        const PADDING = 16;
+        let code;
+        let encoder;
+        try {
+            const { instance } = await WebAssembly.instantiate(await readModule());
+            code = instance.exports;
+            encoder = new TextEncoder();
+        } catch (error) {
+            console.debug('[VRChat Assets] Searching without WebAssembly:', error);
+            return null;
+        }
+        const start = code.start();
+        let end = start;
+        return { add, rank };
+
+        // The memory from there on. Growing it replaces the buffer.
+        function reserve(size) {
+            const missing = end + size + PADDING - code.memory.buffer.byteLength;
+            if (missing > 0) code.memory.grow(Math.ceil(Math.max(missing, end) / 65536));
+            return new Uint8Array(code.memory.buffer, end);
+        }
+
+        // Takes entries with the numbers from first on; the latest entry with a number
+        // counts. Returns false if one of the texts contains the separator.
+        function add(entries, first) {
+            const text = entries.map(({ title, tagTexts, id, aliases }) =>
+                `${title}\0${tagTexts.join('\x01')}\0${id}\0${aliases.join('\x01')}\0`).join('');
+            const textAt = 4 * (HEADER_NUMBERS + FIELDS * entries.length);
+            // A character takes up to three bytes.
+            const memory = reserve(textAt + 3 * text.length);
+            const { written } = encoder.encodeInto(text, memory.subarray(textAt));
+            const size = code.add(end, first, entries.length, written);
+            end += size;
+            return size > 0;
+        }
+
+        // The ranks of the entries 0 to count - 1, valid until the next call.
+        function rank(count, { query, tag, hasTag, hasId }) {
+            const memory = reserve(3 * (query.length + tag.length) + 2 * PADDING + count);
+            const queryLength = encoder.encodeInto(query, memory).written;
+            const tagAt = queryLength + PADDING;
+            const tagLength = encoder.encodeInto(tag, memory.subarray(tagAt)).written;
+            const ranksAt = tagAt + tagLength + PADDING;
+            code.rank(start, end, end, queryLength, end + tagAt, tagLength, hasTag | hasId << 1, end + ranksAt);
+            const ranks = memory.subarray(ranksAt, ranksAt + count);
+            return number => ranks[number] === NO_MATCH ? -1 : ranks[number];
+        }
+    }
+
+    // Searches a growing map without sorting it again for each letter typed.
+    // Entries keep their title and tags; changed() reports new aliases. Until the Rust
+    // code is there, and wherever it is not allowed, JavaScript does the work.
+    function createSearchIndex(entries, loading = loadRustSearch()) {
+        let rust = null;
+        let count = 0;
+        const sorted = new Map();
+        const ready = loading.then(loaded => {
+            rust = loaded;
+            if (count) addToRust([...entries.values()].slice(0, count), 0);
+        });
+        return { search, changed, ready };
+
+        function addToRust(added, first) {
+            if (rust && !rust.add(added, first)) rust = null;
+        }
+
+        function changed(entry) {
+            if (entry.number < count) addToRust([entry], entry.number);
+        }
+
+        function takeNewEntries() {
+            if (count === entries.size) return;
+            const added = [...entries.values()].slice(count);
+            added.forEach((entry, index) => { entry.number = count + index; });
+            addToRust(added, count);
+            count = entries.size;
+        }
+
+        // Sorting takes little time when only the new entries are out of order.
+        function inOrder(order) {
+            const known = sorted.get(order) || [];
+            if (known.length === entries.size) return known;
+            const all = [...known, ...[...entries.values()].slice(known.length)].sort(SEARCH_ORDERS[order]);
+            sorted.set(order, all);
+            return all;
+        }
+
+        function search(value, { category = '', order = 'match' } = {}) {
+            takeNewEntries();
+            const query = readQuery(value);
+            const rankOf = query.query && rust?.rank(count, query);
+            const categories = CATEGORY_GROUPS[category] || [category];
+            return collectHits(
+                inOrder(order === 'match' ? 'ascending' : order),
+                entry => category && !categories.includes(entry.category) ? -1
+                    : rankOf ? rankOf(entry.number) : matchRank(entry, query),
+                order,
+            );
+        }
     }
 
     // Columns of the grid in the picture of an animated emoji or sticker.
@@ -2750,9 +2921,10 @@
     // A request holds what the search box asks for: value, category, order, and limit.
     function createCatalog() {
         const entries = new Map();
+        const index = createSearchIndex(entries);
         const catalog = {
             entries, onChange: null, isLoading: false, error: null, progress: null,
-            loadLists, loadTemplates, lookUp, view,
+            loadLists, loadTemplates, lookUp, view, search: index.search,
             work: (readRequest, isWanted) => loadTemplates(isWanted),
         };
         const templates = new Set();
@@ -2767,9 +2939,8 @@
 
         function view(request) {
             const { value, limit } = request;
-            const found = searchEntries(entries.values(), value, request);
-            const elsewhere = !found.length && request.category &&
-                searchEntries(entries.values(), value).length;
+            const found = index.search(value, request);
+            const elsewhere = !found.length && request.category && index.search(value).length;
             return {
                 hits: found.slice(0, limit),
                 more: found.length > limit && text.searchMore(found.length - limit),
@@ -2785,7 +2956,10 @@
             const key = assetKey(asset);
             const known = entries.get(key);
             if (known) {
-                known.aliases = [...new Set([...known.aliases, ...aliases])];
+                const all = [...new Set([...known.aliases, ...aliases])];
+                if (all.length === known.aliases.length) return;
+                known.aliases = all;
+                index.changed(known);
                 return;
             }
             const searched = withoutInventoryCheck(asset);
@@ -2964,7 +3138,7 @@
             const isTemplate = TEMPLATE_ID_RE.test(id);
             if (!asset && !isTemplate) return;
             await loadLists();
-            if ([...entries.values()].some(entry => matchRank(entry, id) === 0)) return;
+            if (index.search(id)[0]?.rank === 0) return;
             if (isTemplate) {
                 try {
                     await readTemplate(id);
@@ -2994,14 +3168,14 @@
     const COMMUNITY_URL = 'https://paw-api.amelia.fun/vrcx_search?n=50&search=';
     const COMMUNITY_KEY = 'vrcwCommunitySearch';
 
-    // Add-ons for Firefox that send a text to a third party need a consent dialog
-    // of the browser, which a page cannot open. There, the search does without it.
-    function isCommunityAllowed() {
-        return !globalThis.chrome?.runtime?.getURL?.('').startsWith('moz-extension:');
+    function isFirefoxExtension() {
+        return Boolean(globalThis.chrome?.runtime?.getURL?.('').startsWith('moz-extension:'));
     }
 
+    // Add-ons for Firefox that send a text to a third party need a consent dialog
+    // of the browser, which a page cannot open. There, the search does without it.
     function isCommunityWanted() {
-        return isCommunityAllowed() && readStorage(COMMUNITY_KEY) === 'on';
+        return !isFirefoxExtension() && readStorage(COMMUNITY_KEY) === 'on';
     }
 
     const listOf = (path, maxPages, size = LIST_SIZE) => onPage => readPages(path, size, maxPages, onPage);
@@ -3414,19 +3588,142 @@
         });
     }
 
+    // Chromium can load a file in parts ("Parallel downloading" in its flags), but only
+    // in a download of its own, as the extensions start it. Firefox cannot, however many
+    // connections it may open. So Tampermonkey, and the extension for Firefox if the user
+    // wants it, ask for the parts here. The browser decides how many connections they take.
+    const FIRST_PART_BYTES = 1024 * 1024;
+    const PART_COUNT = 16;
+    const PARTS_AT_ONCE = 8;
+    const PART_ATTEMPTS = 3;
+
+    function readHeaderLine(headers, name) {
+        return new RegExp(`^${name}:\\s*(.+?)\\s*$`, 'im').exec(headers || '')?.[1] || '';
+    }
+
+    // Reads a part: { status, blob, total, etag }. The first one follows VRChat to the
+    // place of the file; the others go there directly.
+    function createPartReader(url) {
+        if (!gmRequestFunction()) {
+            return (from, to) => askExtension({ type: 'VRCHAT_ASSET_PART', url, from, to });
+        }
+        let source = url;
+        return async (from, to, onLoaded) => {
+            const { response, responseHeaders, status, finalUrl } = await requestWithGM(source, {
+                headers: { Range: `bytes=${from}-${to}` },
+                responseType: 'blob',
+                // Requests for the same address would wait for each other in the cache.
+                nocache: true,
+                timeout: 0,
+                onProgress: onLoaded,
+            });
+            if (finalUrl && isAllowedVrchatHost(new URL(finalUrl).hostname)) source = finalUrl;
+            const total = Number(readHeaderLine(responseHeaders, 'content-range').split('/')[1]);
+            return { status: Number(status), blob: response, total, etag: readHeaderLine(responseHeaders, 'etag') };
+        };
+    }
+
+    // In Firefox, a blob from the extension can lose its data after a while and still
+    // tell its old size, so the page needs a copy at once.
+    async function keepPart(part) {
+        const { size, type } = part.blob;
+        const blob = new Blob([await part.blob.arrayBuffer()], { type });
+        if (blob.size !== size) throw new Error('The data of a part is gone');
+        return { ...part, blob };
+    }
+
+    // Returns the file, or null if its parts do not fit together.
+    async function loadInParts(readPart, onProgress) {
+        const first = await keepPart(await readPart(0, FIRST_PART_BYTES - 1, event => {
+            if (event.total > FIRST_PART_BYTES) reportProgress(event, onProgress);
+        }));
+        const { status, total, etag } = first;
+        // The server has sent the whole file.
+        if (status !== 206) return first.blob;
+        if (first.blob.size === total) return first.blob;
+        if (!(total > FIRST_PART_BYTES) || first.blob.size !== FIRST_PART_BYTES) return null;
+
+        const size = Math.max(FIRST_PART_BYTES, Math.ceil((total - FIRST_PART_BYTES) / PART_COUNT));
+        const starts = [];
+        for (let from = FIRST_PART_BYTES; from < total; from += size) starts.push(from);
+        const blobs = [];
+        const loaded = starts.map(() => 0);
+        let next = 0;
+        let isBroken = false;
+
+        function report(index, bytes) {
+            loaded[index] = bytes;
+            const sum = loaded.reduce((left, right) => left + right, FIRST_PART_BYTES);
+            reportProgress({ loaded: sum, total }, onProgress);
+        }
+
+        async function readNextParts() {
+            while (next < starts.length && !isBroken) {
+                const index = next++;
+                const from = starts[index];
+                const to = Math.min(from + size, total) - 1;
+                for (let attempt = 1; !blobs[index]; attempt++) {
+                    try {
+                        const part = await keepPart(
+                            await readPart(from, to, ({ loaded: bytes }) => report(index, bytes)),
+                        );
+                        if (part.status !== 206 || part.etag !== etag || part.blob.size !== to - from + 1) {
+                            isBroken = true;
+                            return;
+                        }
+                        blobs[index] = part.blob;
+                        report(index, part.blob.size);
+                    } catch (error) {
+                        // An answer from the server would be the same again.
+                        if (!error?.status && attempt < PART_ATTEMPTS) continue;
+                        console.debug('[VRChat Assets] Part not loaded:', error);
+                        isBroken = true;
+                        return;
+                    }
+                }
+            }
+        }
+
+        await Promise.all(Array.from({ length: PARTS_AT_ONCE }, readNextParts));
+        return isBroken ? null : new Blob([first.blob, ...blobs], { type: first.blob.type });
+    }
+
     // GM_download refuses file extensions that are not in Tampermonkey's own
     // list, which has none of VRChat's. Load the file and save it from the page.
     async function downloadWithRequest(url, filename, onProgress, asset) {
         try {
-            const { response } = await requestWithGM(url, {
-                responseType: 'blob',
-                timeout: 0,
-                onProgress: event => reportProgress(event, onProgress),
-            });
-            saveBlob(response, filename);
+            const blob = await loadInParts(createPartReader(url), onProgress) ||
+                (await requestWithGM(url, {
+                    responseType: 'blob',
+                    timeout: 0,
+                    onProgress: event => reportProgress(event, onProgress),
+                })).response;
+            saveBlob(blob, filename);
             return { state: 'complete' };
         } catch (error) {
             throw mapDownloadError(error, asset);
+        }
+    }
+
+    // Switched on in the popup of the extension for Firefox. Such a download does
+    // not appear in the browser's list until it is complete.
+    async function isParallelWanted() {
+        if (!isFirefoxExtension()) return false;
+        const { parallelDownloads } = await chrome.storage.local.get('parallelDownloads');
+        return parallelDownloads === true;
+    }
+
+    // Returns null if the browser has to do it.
+    async function downloadInPartsWithExtension(url, filename, onProgress) {
+        try {
+            if (!await isParallelWanted()) return null;
+            const blob = await loadInParts(createPartReader(url), onProgress);
+            if (!blob) return null;
+            saveBlob(blob, filename);
+            return { state: 'complete' };
+        } catch (error) {
+            console.debug('[VRChat Assets] Not loaded in parts:', error);
+            return null;
         }
     }
 
@@ -3535,7 +3832,8 @@
         const url = validateDownloadUrl(entry.url);
         const filename = makeFilename(asset, platform, entry);
         if (!gmRequestFunction() && !gmDownloadFunction()) {
-            return downloadWithExtension(url, filename, asset) || downloadNatively(url, filename);
+            return await downloadInPartsWithExtension(url, filename, onProgress) ||
+                downloadWithExtension(url, filename, asset) || downloadNatively(url, filename);
         }
 
         let setupError = null;
@@ -4708,7 +5006,7 @@
         const foot = make('div', 'vrcw-search-foot', list);
         const status = make('div', 'vrcw-search-status', foot);
         status.setAttribute('role', 'status');
-        if (search.hasCommunity && isCommunityAllowed()) foot.append(makeCommunitySwitch());
+        if (search.hasCommunity && !isFirefoxExtension()) foot.append(makeCommunitySwitch());
 
         if (!catalogs.has(search)) catalogs.set(search, search.createCatalog());
         const catalog = catalogs.get(search);

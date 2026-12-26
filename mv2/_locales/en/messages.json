@@ -17,6 +17,12 @@
   "openInventory": {
     "message": "Open inventory items"
   },
+  "parallel": {
+    "message": "Download in parallel parts"
+  },
+  "parallelHint": {
+    "message": "Loads large files over several connections. Keep the page open until the download is complete; only then does the browser list it. It cannot be paused."
+  },
   "version": {
     "message": "Version"
   },

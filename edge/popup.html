@@ -16,6 +16,10 @@
             <button id="openAvatars" type="button" data-i18n="openAvatars">Open favorite avatars</button>
             <button id="openInventory" type="button" data-i18n="openInventory">Open inventory items</button>
         </div>
+        <div id="parallel" hidden>
+            <label><input id="parallelDownloads" type="checkbox"> <span data-i18n="parallel">Download in parallel parts</span></label>
+            <p data-i18n="parallelHint">Loads large files over several connections. Keep the page open until the download is complete; only then does the browser list it. It cannot be paused.</p>
+        </div>
         <small><span data-i18n="version">Version</span> <span id="version"></span></small>
     </main>
     <script src="i18n.js"></script>

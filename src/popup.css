@@ -64,6 +64,35 @@ button:focus-visible { outline: 2px solid #6ae3f9; outline-offset: 2px; }
     gap: 8px;
 }
 
+#parallel {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid #333b42;
+}
+
+#parallel[hidden] { display: none; }
+
+#parallel label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#parallel input {
+    flex: none;
+    margin: 0;
+    accent-color: #6ae3f9;
+}
+
+#parallel p {
+    margin: 6px 0 0;
+    color: #9fb1ba;
+    font-size: 12px;
+}
+
 small {
     display: block;
     margin-top: 11px;

@@ -254,6 +254,24 @@ Most of these browsers show a note that Manifest V2 is deprecated. If a browser 
 
 **Updating from 5.3.0 or older:** the repository's root folder can no longer be loaded as an extension. Remove the old entry from the extensions page and load the folder for your browser.
 
+### Faster downloads
+
+A server often limits the speed of each request. Loading a large file in several parts at the same time then takes less time. If your own connection is the limit, it changes nothing.
+
+| You use | What to do |
+| --- | --- |
+| Extension in Chrome, Opera, Opera GX, or Thorium | Open `chrome://flags/#enable-parallel-downloading` (in Opera, `opera://flags/#enable-parallel-downloading`), select **Enabled**, and restart the browser. It then loads the file in three parts. |
+| Extension in Edge | Nothing helps at the moment: in our test, Edge 159 for Linux did not split any download, even with that flag enabled. |
+| Extension in Firefox | Open the popup of the extension and switch on **Download in parallel parts**. Firefox has no such function of its own. |
+| Tampermonkey, in any browser | Nothing: the script itself loads eight parts at a time. If you have added the file extensions to Tampermonkey's **Whitelisted File Extensions**, the browser does the download, and its flag counts. |
+
+If the parts do not fit together or the server does not offer them, the file is loaded as a whole. Files up to 1 MB always take one request. In Firefox and with Tampermonkey, the page holds the file in memory until it is complete, so keep the page open.
+
+Two other settings that are often recommended:
+
+- **`network.http.max-persistent-connections-per-server`** (Firefox, `about:config`) limits the connections to a server that uses HTTP/1.1, for example behind some proxies and virus scanners. The extension uses up to eight of them. VRChat's servers use HTTP/2, where all requests share one connection, so the setting makes no difference there.
+- **QUIC** (HTTP/3): VRChat's servers did not offer it in December 2026. Nothing in the extension stands in the way; the browser uses it as soon as they do.
+
 ## Install with Tampermonkey
 
 The userscript is in the root of the repository and has the same features as the extensions. Use one or the other, not both.
@@ -339,11 +357,11 @@ The photo gallery and prints have no controls.
 
 The extension does not request or store passwords, authentication tokens, two-factor authentication codes, or cookie values. It uses the active browser session without exporting it. It also contains no analytics, telemetry, native host, or cache conversion component, and runs only code from its own files. To find new versions, it reads files of this repository from `raw.githubusercontent.com` and, during an update, `api.github.com`; these requests contain no information about you or your VRChat session.
 
-What you type into the search boxes for avatars and worlds is sent to VRChat, like a search on its website. The search of the inventory runs in your browser. Only if you switch on the [community database](#search-public-avatars), the text that you search for in public avatars is also sent to `paw-api.amelia.fun`, without cookies or information about your VRChat account. The switch is off by default, is remembered in your browser, and can be switched off at any time.
+What you type into the search boxes for avatars and worlds is sent to VRChat, like a search on its website. The search of the inventory runs in your browser; its core is a small WebAssembly module, `search.wasm`, whose source code is in `wasm/`. Only if you switch on the [community database](#search-public-avatars), the text that you search for in public avatars is also sent to `paw-api.amelia.fun`, without cookies or information about your VRChat account. The switch is off by default, is remembered in your browser, and can be switched off at any time.
 
 | Permission | Purpose |
 | --- | --- |
 | `downloads` | Save an authorized package or image. |
 | `scripting` | Bring VRChat pages that are already open to a new version of the extension. |
-| `storage` | Temporarily track download status and progress, and remember the last update. |
+| `storage` | Temporarily track download status, and remember the last update and, in Firefox, the switch for parallel downloads. |
 | VRChat domain access | Read package metadata and file headers, and download only from allowed official hosts. |

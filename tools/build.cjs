@@ -61,6 +61,9 @@ const FOLDER_ONLY = ['update.html', 'update.js'];
 // earlier versions refuses files of an extension with another name.
 const STORE_NAME = 'PROPS&VRCW DL';
 
+// Written there by tools/wasm.cjs.
+const SEARCH_MODULE_RE = /const SEARCH_MODULE = '([^']+)';/;
+
 // Browsers and file managers may leave these in a loaded folder.
 const IGNORED = new Set(['_metadata', '.DS_Store', 'Thumbs.db']);
 
@@ -117,7 +120,12 @@ function buildFiles(browser) {
     for (const name of listFiles(icons)) {
         files.set(`icons/${name}`, fs.readFileSync(path.join(icons, name)));
     }
-    files.set('content.js', fs.readFileSync(path.join(root, 'vrcwDownloader.user.js')));
+    const script = fs.readFileSync(path.join(root, 'vrcwDownloader.user.js'), 'utf8');
+    // The userscript has to be one file. In the extensions, compiled code is a file of its
+    // own: browser stores refuse encoded code as an attempt to hide something.
+    const [, encoded] = script.match(SEARCH_MODULE_RE);
+    files.set('content.js', Buffer.from(script.replace(SEARCH_MODULE_RE, "const SEARCH_MODULE = '';")));
+    files.set('search.wasm', Buffer.from(encoded, 'base64'));
     files.set('LICENSE', fs.readFileSync(path.join(root, 'LICENSE')));
 
     const isV2 = browser === 'mv2';

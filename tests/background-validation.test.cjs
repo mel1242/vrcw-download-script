@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'background.js'), 'utf8');
 
-function harness({ fetch, origin = 'chrome-extension://test/' } = {}) {
+function harness({ fetch, origin = 'chrome-extension://test/', ...globals } = {}) {
     let messageListener;
     let downloadListener;
     const downloads = [];
@@ -22,6 +22,7 @@ function harness({ fetch, origin = 'chrome-extension://test/' } = {}) {
         fetch,
         navigator: { userAgent: '' },
         setTimeout,
+        ...globals,
         chrome: {
             downloads: {
                 download(options, callback) {
@@ -271,4 +272,57 @@ test('accepts the other inventory kinds only with their own host, ID, and name',
         { ...image, url: fileUrl.replace('vrchat.com', 'assets.vrchat.com') },
     ]) assert.equal((await ask(message)).ok, false, JSON.stringify(message));
     assert.equal(downloads.length, 3);
+});
+
+test('reads parts of a file for Firefox alone, and later ones from where VRChat led to', async () => {
+    const url = 'https://vrchat.com/api/1/file/file_11111111-2222-3333-4444-555555555555/7/file';
+    const asked = [];
+    const fetch = async (address, { headers, credentials, cache }) => {
+        asked.push([address, headers.Range, credentials, cache]);
+        assert.equal(timers.size, 1);
+        return {
+            ok: !headers.Range.startsWith('bytes=9-'), status: headers.Range.startsWith('bytes=9-') ? 403 : 206,
+            url: 'https://files.vrchat.cloud/place', async blob() { return 'blob'; },
+            headers: new Map([['content-range', 'bytes 0-3/20'], ['etag', '"one"']]),
+        };
+    };
+    const timers = new Set();
+    const { messageListener } = harness({
+        fetch,
+        origin: 'moz-extension://test/',
+        // Firefox would stop the script during a request that takes long.
+        setInterval(callback, delay) { assert.ok(delay < 30000); timers.add(callback); return callback; },
+        clearInterval(callback) { timers.delete(callback); },
+    });
+    const read = async (from, to, target = url) =>
+        JSON.parse(JSON.stringify(await request(messageListener, { type: 'VRCHAT_ASSET_PART', url: target, from, to })));
+    const part = { ok: true, status: 206, blob: 'blob', total: 20, etag: '"one"' };
+    assert.deepEqual(await read(4, 7), part);
+    assert.deepEqual(await read(0, 3), part);
+    assert.deepEqual(await read(4, 7), part);
+    assert.deepEqual(await read(9, 12), { ok: false, error: 'HTTP 403', status: 403 });
+    assert.equal(timers.size, 0);
+    // A new download asks VRChat again.
+    await read(0, 3);
+    const place = 'https://files.vrchat.cloud/place';
+    assert.deepEqual(asked.map(([address]) => address), [url, url, place, place, url]);
+    assert.deepEqual(asked[0].slice(1), ['bytes=4-7', 'include', 'no-store']);
+
+    const { length } = asked;
+    for (const [from, to, target] of [[-1, 3], [5, 4], ['0', 3], [0, 1.5], [0, 3, 'https://example.com/x'], [0, 3, place]]) {
+        assert.equal((await read(from, to, target)).ok, false);
+    }
+    const chromium = harness({ fetch, setInterval, clearInterval });
+    assert.equal((await request(chromium.messageListener, { type: 'VRCHAT_ASSET_PART', url, from: 0, to: 3 })).ok, false);
+    assert.equal(asked.length, length);
+});
+
+test('hands the compiled search to the page as numbers', async () => {
+    const fetch = async url => {
+        assert.equal(url, 'chrome-extension://test/search.wasm');
+        return { async arrayBuffer() { return new Uint8Array([0, 97, 115, 109]).buffer; } };
+    };
+    const { messageListener } = harness({ fetch });
+    const answer = await request(messageListener, { type: 'VRCHAT_ASSET_SEARCH_MODULE' });
+    assert.deepEqual(JSON.parse(JSON.stringify(answer)), { ok: true, bytes: [0, 97, 115, 109] });
 });

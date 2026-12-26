@@ -20,7 +20,7 @@ test('public versions stay synchronized', () => {
     const metadataVersion = userscript.match(/^\/\/ @version\s+(\S+)/m)?.[1];
     const runtimeVersion = userscript.match(/const SCRIPT_VERSION = '([^']+)'/)?.[1];
 
-    assert.equal(manifest.version, '6.0.0');
+    assert.equal(manifest.version, '6.1.0');
     assert.equal(packageJson.version, manifest.version);
     assert.equal(metadataVersion, manifest.version);
     assert.equal(runtimeVersion, manifest.version);
@@ -54,7 +54,7 @@ test('English is the default language of the interface and documentation', () =>
 });
 
 test('links between the documents lead to existing files', () => {
-    for (const file of ['README.md', 'item.md', 'docs/guide.md', 'docs/development.md']) {
+    for (const file of ['README.md', 'HANDOFF.md', 'item.md', 'docs/guide.md', 'docs/development.md']) {
         for (const [, target] of read(file).matchAll(/(?:\]\(|src=")([^)"#]+)/g)) {
             if (/^https?:/.test(target)) continue;
             assert.ok(fs.existsSync(path.join(root, path.dirname(file), target)), `${file}: ${target}`);

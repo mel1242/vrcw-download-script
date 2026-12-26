@@ -17,6 +17,12 @@
   "openInventory": {
     "message": "打开库存物品"
   },
+  "parallel": {
+    "message": "并行下载"
+  },
+  "parallelHint": {
+    "message": "将大文件分成多个部分，通过多个连接同时下载。下载完成前请保持页面打开，完成后才会出现在浏览器的下载列表中。无法暂停。"
+  },
   "version": {
     "message": "版本"
   },

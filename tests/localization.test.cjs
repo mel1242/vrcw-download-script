@@ -17,6 +17,7 @@ const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_
         humanError,
         messages: MESSAGES,
         makeAsset,
+        findPreloadLimit,
         queuePreload,
         requestJson,
         specs: ASSET_TYPES,
@@ -116,7 +117,7 @@ test('extension popup and description are translated consistently', () => {
     const english = JSON.parse(read('src/_locales/en/messages.json'));
     const popupHtml = read('src/popup.html');
     const popupKeys = [...popupHtml.matchAll(/data-i18n="([^"]+)">([^<]+)</g)];
-    assert.equal(popupKeys.length, 6);
+    assert.equal(popupKeys.length, 8);
     for (const [, key, content] of popupKeys) assert.equal(content, english[key].message);
     const updateScript = read('src/update.js');
     for (const [, key] of updateScript.matchAll(/'(update[A-Z]\w+)'/g)) assert.ok(english[key], key);
@@ -142,6 +143,7 @@ test('loads card sizes two at a time and pauses after a rate limit', async () =>
         clearTimeout() {},
         setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; },
         async fetch() { return { ok: status === 200, status, async json() { return {}; } }; },
+        performance: { getEntriesByType: () => [{ name: 'https://vrchat.com/api/1/auth', nextHopProtocol: 'http/1.1' }] },
     });
     const settle = () => new Promise(resolve => setImmediate(resolve));
 
@@ -167,4 +169,33 @@ test('loads card sizes two at a time and pauses after a rate limit', async () =>
     assert.deepEqual(started, ['a', 'b', 'c']);
     assert.equal(timers.length, 1);
     assert.ok(timers[0].delay > 50_000 && timers[0].delay <= 60_000);
+});
+
+test('loads more card sizes at once over HTTP/2 and HTTP/3, until a rate limit', async () => {
+    for (const nextHopProtocol of ['h2', 'h3']) {
+        const api = load(['en'], {
+            clearTimeout() {},
+            setTimeout() { return 1; },
+            async fetch() { return { ok: false, status: 429 }; },
+            // Other hosts say nothing about VRChat.
+            performance: { getEntriesByType: () => [
+                { name: 'https://example.com/', nextHopProtocol: 'http/1.1' },
+                { name: 'https://vrchat.com/api/1/auth/user', nextHopProtocol },
+            ] },
+        });
+        const settle = () => new Promise(resolve => setImmediate(resolve));
+        const started = [];
+        const wait = name => () => new Promise(() => { started.push(name); });
+        for (const name of 'abcdef') api.queuePreload(name, wait(name));
+        await settle();
+        assert.deepEqual(started, ['a', 'b', 'c', 'd']);
+        assert.equal(api.findPreloadLimit(), 4);
+        await assert.rejects(api.requestJson('https://vrchat.com/api/1/test'));
+        assert.equal(api.findPreloadLimit(), 2);
+    }
+    const other = load(['en'], { performance: { getEntriesByType: () => [
+        { name: 'https://example.com/', nextHopProtocol: 'h2' },
+        { name: 'https://vrchat.com/api/1/auth/user', nextHopProtocol: 'http/1.1' },
+    ] } });
+    assert.equal(other.findPreloadLimit(), 2);
 });
