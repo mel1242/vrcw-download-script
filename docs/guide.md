@@ -9,6 +9,7 @@ A Manifest V3 browser extension for Chrome, Edge, Firefox, and Opera / Opera GX,
 - `.vrcp` item packages (props and companions) held in the signed-in account's own VRChat inventory;
 - the emojis, stickers, cosmetics (drones, portals, warp effects, and loading screens), and accessories in that inventory, including archived ones;
 - a [search box](#search-the-inventory) on the inventory pages that finds items by title, ID, or tag, whether you own them or not;
+- a [search box](#search-public-avatars) on the Avatars page that finds public avatars by name, author, tag, or URL;
 - a field in the bottom right corner that [downloads an item by its ID](#download-by-id);
 - a **Redeem** link in the menu on the left, below **Help Desk**, that opens VRChat's page for [redeeming codes](https://vrchat.com/home/redeem);
 - PC, Android, and iOS platform selection;
@@ -133,6 +134,31 @@ The item does not have to be in your inventory. VRChat decides whether your acco
 ### Avatars
 
 The controls work on every avatar page and card, not only on your own avatars. The script asks VRChat for the avatar's packages and downloads them only if the answer contains a download URL. If VRChat lists a package without a URL, the control reports that the URL is hidden; the script does not try to obtain it in another way. VRChat does not document when it gives out the URLs of other people's avatars, public or private. Being able to download an avatar grants no right to use it, so make sure you have the creator's permission.
+
+### Search public avatars
+
+<img src="images/avatar-search.png" alt="Search box for public avatars with a menu for the order, and four hits, each with an image, name, author, URL, tags, and the download, platform, and version controls" width="640">
+
+The search box is above **Current Avatar** on the [Avatars page](https://vrchat.com/home/avatars). It works like the [search box of the inventory](#search-the-inventory), with these differences:
+
+- It matches the name, the author, and the tags. Start with **#** to search the tags and authors only.
+- Each hit shows its image, name, author, URL, and tags. The icon next to the URL copies it, and the URL itself opens the avatar in a new tab. The download button and the platform and version menus follow.
+- VRChat is asked for each search. So the hits appear a moment after you stop typing, ten at a time.
+
+| Avatar | Found by |
+| --- | --- |
+| Avatars that VRChat's own search lists as free, featured avatars, your favorites, and your own public avatars | Name, author, or tag. VRChat also finds some of them by other text, such as the description. |
+| Any other public avatar | Its URL (`https://vrchat.com/home/avatar/avtr_…`) or its complete ID (`avtr_…`) |
+
+VRChat does not offer a search of all public avatars and does not document which ones its search lists. This search uses no other database.
+
+Before an avatar is shown, the script reads its current data from VRChat. It leaves out:
+
+- avatars that VRChat reports as deleted or does not find, whether the author, VRChat, or a copyright (DMCA) notice was the reason;
+- avatars that are not public, including those that were public before;
+- avatars with incomplete data: no name, no image, an unfinished upload, no package for PC, Android, or iOS, or a file that VRChat no longer has.
+
+An avatar whose package exists but whose URL VRChat withholds is shown, and its download button reports that the URL is hidden. See [Avatars](#avatars).
 
 ### Content blockers
 
@@ -284,6 +310,8 @@ The photo gallery and prints have no controls.
 ## Privacy and permissions
 
 The extension does not request or store passwords, authentication tokens, two-factor authentication codes, or cookie values. It uses the active browser session without exporting it. It also contains no analytics, telemetry, native host, or cache conversion component, and runs only code from its own files. To find new versions, it reads files of this repository from `raw.githubusercontent.com` and, during an update, `api.github.com`; these requests contain no information about you or your VRChat session.
+
+What you type into the search box for avatars is sent to VRChat, like a search on its website, and to no one else. The search of the inventory runs in your browser.
 
 | Permission | Purpose |
 | --- | --- |

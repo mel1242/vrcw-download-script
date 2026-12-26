@@ -112,7 +112,8 @@
     // The item types that can be downloaded by entering an ID.
     const ID_SPECS = Object.freeze(ASSET_SPECS.filter(spec => spec.requiresInventory));
     const LINKED_SPECS = Object.freeze(ASSET_SPECS.filter(spec => spec.linkSelector));
-    const ASSET_LINK = LINKED_SPECS.map(spec => spec.linkSelector).join(', ');
+    // The links in the search box belong to this script.
+    const ASSET_LINK = LINKED_SPECS.map(spec => `${spec.linkSelector}:not(.vrcw-search a)`).join(', ');
     // The item types on each inventory page.
     const INVENTORY_TYPES = Object.freeze({
         items: 'prop',
@@ -128,8 +129,9 @@
     const INVENTORY_PAGE_SIZE = 100;
     const INVENTORY_MAX_PAGES = 10;
     const INVENTORY_RETRY_MS = 60 * 1000;
-    // The search box is on every inventory page.
+    // The search box is on every inventory page and on the page with the user's avatars.
     const INVENTORY_PATH_RE = /^\/home\/inventory(?:\/|$)/;
+    const AVATARS_PATH_RE = /^\/home\/avatars\/?$/;
     const VALUE_SEPARATOR = ' · ';
     // Shows a single world, to launch it or to join an instance from a link.
     const LAUNCH_ROUTE_RE = /^\/home\/launch(?:\/|$)/;
@@ -237,16 +239,29 @@
             idNotImage: 'This file is not an image. Only images can be downloaded with a file_ ID.',
             noImage: 'No image',
             downloadComplete: 'Download complete ✓',
-            searchLabel: 'Search the inventory',
-            searchPlaceholder: 'Search title, ID, or tag',
+            inventorySearch: {
+                label: 'Search the inventory',
+                placeholder: 'Search title, ID, or tag',
+                none: 'No item has this title, ID, or tag. The Photo Gallery is not searched.',
+                failed: 'VRChat did not send the list of your inventory. Try again in a minute.',
+            },
+            avatarSearch: {
+                label: 'Search public avatars',
+                placeholder: 'Public avatars: name, author, URL',
+                none: 'No public avatar found. The search covers the avatars that VRChat lists as free or featured, your favorites, and your own public avatars. Any other public avatar can be found by its URL or its avtr_ ID.',
+                failed: 'VRChat did not answer the search for avatars. Try again in a minute.',
+                unavailable: 'This avatar is not shown: it was deleted, is not public, or its data is incomplete.',
+            },
             searchCount: count => `Found: ${count}`,
-            searchNone: 'No item has this title, ID, or tag. The Photo Gallery is not searched.',
             searchElsewhere: count => `Nothing in this category. Found in other categories: ${count}`,
-            searchFailed: 'VRChat did not send the list of your inventory. Try again in a minute.',
             searchProgress: (done, total) => `Loading items that you do not own… ${done}/${total}`,
             searchMore: count => `Show ${count} more`,
+            searchShown: count => `Shown: ${count}`,
+            searchNext: 'Show more',
+            author: name => `by ${name}`,
             exactMatch: 'Exact match',
             copyId: 'Copy ID',
+            copyUrl: 'Copy URL',
             copied: 'Copied ✓',
             categories: {
                 item: 'Item', companion: 'Companion', prop: 'Prop', accessory: 'Accessory',
@@ -337,16 +352,29 @@
             idNotImage: 'このファイルは画像ではありません。file_のIDでダウンロードできるのは画像だけです。',
             noImage: '画像なし',
             downloadComplete: 'ダウンロードが完了しました ✓',
-            searchLabel: 'インベントリを検索',
-            searchPlaceholder: 'タイトル・ID・タグ検索',
+            inventorySearch: {
+                label: 'インベントリを検索',
+                placeholder: 'タイトル・ID・タグ検索',
+                none: 'タイトル、ID、タグが一致するアイテムはありません。フォトギャラリーは検索の対象外です。',
+                failed: 'インベントリの一覧を読み込めませんでした。1分ほど待ってから、もう一度お試しください。',
+            },
+            avatarSearch: {
+                label: '公開アバターを検索',
+                placeholder: '公開アバターの名前・作者・URL',
+                none: '公開アバターが見つかりませんでした。検索できるのは、VRChatが無料または特集として載せているアバターと、お気に入り、自分の公開アバターです。ほかの公開アバターは、URLかavtr_のIDを入力すると表示できます。',
+                failed: 'VRChatでアバターを検索できませんでした。1分ほど待ってから、もう一度お試しください。',
+                unavailable: 'このアバターは、削除されたか、公開されていないか、データが欠けているため、表示しません。',
+            },
             searchCount: count => `${count}件`,
-            searchNone: 'タイトル、ID、タグが一致するアイテムはありません。フォトギャラリーは検索の対象外です。',
             searchElsewhere: count => `このカテゴリにはありません。ほかのカテゴリに${count}件あります。`,
-            searchFailed: 'インベントリの一覧を読み込めませんでした。1分ほど待ってから、もう一度お試しください。',
             searchProgress: (done, total) => `所持していないアイテムも読み込んでいます… ${done}/${total}`,
             searchMore: count => `あと${count}件を表示`,
+            searchShown: count => `${count}件を表示中`,
+            searchNext: 'さらに表示',
+            author: name => `作者: ${name}`,
             exactMatch: '全体一致',
             copyId: 'IDをコピー',
+            copyUrl: 'URLをコピー',
             copied: 'コピーしました ✓',
             categories: {
                 item: 'アイテム', companion: 'コンパニオン', prop: 'プロップ', accessory: 'アクセサリー',
@@ -437,16 +465,29 @@
             idNotImage: '此文件不是图片。使用 file_ ID 只能下载图片。',
             noImage: '无图片',
             downloadComplete: '下载完成 ✓',
-            searchLabel: '搜索库存',
-            searchPlaceholder: '按名称、ID 或标签搜索',
+            inventorySearch: {
+                label: '搜索库存',
+                placeholder: '按名称、ID 或标签搜索',
+                none: '没有名称、ID 或标签匹配的物品。照片库不在搜索范围内。',
+                failed: '无法加载库存列表。请等待约一分钟后重试。',
+            },
+            avatarSearch: {
+                label: '搜索公开虚拟形象',
+                placeholder: '公开虚拟形象：名称、作者或网址',
+                none: '未找到公开虚拟形象。可搜索的范围是 VRChat 列为免费或精选的虚拟形象、你的收藏以及你自己的公开虚拟形象。其他公开虚拟形象可通过网址或 avtr_ ID 查找。',
+                failed: 'VRChat 未响应虚拟形象搜索。请等待约一分钟后重试。',
+                unavailable: '不显示此虚拟形象：它已被删除、未公开或数据不完整。',
+            },
             searchCount: count => `共 ${count} 项`,
-            searchNone: '没有名称、ID 或标签匹配的物品。照片库不在搜索范围内。',
             searchElsewhere: count => `此类别中没有结果。其他类别中有 ${count} 项。`,
-            searchFailed: '无法加载库存列表。请等待约一分钟后重试。',
             searchProgress: (done, total) => `正在加载你未拥有的物品… ${done}/${total}`,
             searchMore: count => `再显示 ${count} 项`,
+            searchShown: count => `已显示 ${count} 项`,
+            searchNext: '显示更多',
+            author: name => `作者：${name}`,
             exactMatch: '完全匹配',
             copyId: '复制 ID',
+            copyUrl: '复制网址',
             copied: '已复制 ✓',
             categories: {
                 item: '物品', companion: '伙伴', prop: '道具', accessory: '配饰',
@@ -538,16 +579,29 @@
             idNotImage: 'Этот файл — не изображение. По ID file_ можно скачать только изображения.',
             noImage: 'Нет картинки',
             downloadComplete: 'Скачивание завершено ✓',
-            searchLabel: 'Поиск в инвентаре',
-            searchPlaceholder: 'Название, ID или тег',
+            inventorySearch: {
+                label: 'Поиск в инвентаре',
+                placeholder: 'Название, ID или тег',
+                none: 'Нет предметов с таким названием, ID или тегом. Фотогалерея в поиск не входит.',
+                failed: 'Не удалось загрузить список инвентаря. Повторите попытку через минуту.',
+            },
+            avatarSearch: {
+                label: 'Поиск публичных аватаров',
+                placeholder: 'Публичные аватары: имя, URL',
+                none: 'Публичный аватар не найден. Поиск охватывает аватары, которые VRChat показывает как бесплатные или рекомендуемые, ваше избранное и ваши публичные аватары. Любой другой публичный аватар можно найти по URL или ID avtr_.',
+                failed: 'VRChat не ответил на поиск аватаров. Повторите попытку через минуту.',
+                unavailable: 'Этот аватар не показан: он удалён, не публичный или его данные неполны.',
+            },
             searchCount: count => `Найдено: ${count}`,
-            searchNone: 'Нет предметов с таким названием, ID или тегом. Фотогалерея в поиск не входит.',
             searchElsewhere: count => `В этой категории ничего нет. Найдено в других: ${count}`,
-            searchFailed: 'Не удалось загрузить список инвентаря. Повторите попытку через минуту.',
             searchProgress: (done, total) => `Загружаются предметы, которых у вас нет… ${done}/${total}`,
             searchMore: count => `Показать ещё ${count}`,
+            searchShown: count => `Показано: ${count}`,
+            searchNext: 'Показать ещё',
+            author: name => `Автор: ${name}`,
             exactMatch: 'Точное совпадение',
             copyId: 'Скопировать ID',
+            copyUrl: 'Скопировать URL',
             copied: 'Скопировано ✓',
             categories: {
                 item: 'Предмет', companion: 'Компаньон', prop: 'Проп', accessory: 'Аксессуар',
@@ -1054,6 +1108,7 @@
         .vrcw-hit-exact { color: #7fdca0; border-color: #1c6b3c; }
         .vrcw-hit:not(.exact) .vrcw-hit-exact { display: none; }
         .vrcw-hit .vrcw-item-id { margin: 0; font-size: 12px; text-align: left; }
+        .vrcw-hit a.vrcw-item-id:hover { color: #6ae3f9; text-decoration: underline; }
         .vrcw-hit-tags {
             overflow: hidden;
             color: #9c9c9c;
@@ -1385,19 +1440,23 @@
             en: ['New field in the bottom right corner of VRChat: enter a prop_, file_, aab_, or avp_ ID and press Enter to see its image and download it. The item does not have to be in your inventory; VRChat decides whether your account may download it. On narrow screens such as phones, the ID button on the right edge opens the field.',
                 'Inventory: the ID of each item is above its image. Emojis and stickers also have their title below the image.',
                 'The menu on the left has a link to the page for redeeming codes: Redeem, below Help Desk.',
-                'Inventory: new search box above the title. It finds emojis, stickers, items, cosmetics, and accessories by title, ID, or tag while you type, including items that you do not own, and each hit can be downloaded right there. Hits can be limited to a category and sorted.'],
+                'Inventory: new search box above the title. It finds emojis, stickers, items, cosmetics, and accessories by title, ID, or tag while you type, including items that you do not own, and each hit can be downloaded right there. Hits can be limited to a category and sorted.',
+                'Avatars page: new search box above Current Avatar for public avatars. Each hit shows its URL with a copy icon and the download controls. Avatars that were deleted, are not public, or have incomplete data are left out.'],
             ja: ['VRChatの画面右下に入力欄を追加しました。prop_、file_、aab_、avp_のIDを入力してEnterを押すと、画像を確認してダウンロードできます。所持していないアイテムのIDも入力できます。ダウンロードできるかどうかはVRChatが判断します。スマートフォンなどの狭い画面では、右端の「ID」ボタンを押すと入力欄が開きます。',
                 'インベントリで、画像の上に各アイテムのIDを表示するようにしました。絵文字とステッカーは、画像の下にタイトルも表示します。',
                 '左側のメニューの「Help Desk」の下に、コードを引き換えるページへのリンク「Redeem」を追加しました。',
-                'インベントリの見出しの上に検索欄を追加しました。入力すると、タイトル、ID、タグが一致する絵文字、ステッカー、アイテム、コスメ、アクセサリーの候補をすぐに表示し、その場でダウンロードできます。カテゴリでの絞り込みと並べ替えもでき、所持していないアイテムも検索できます。'],
+                'インベントリの見出しの上に検索欄を追加しました。入力すると、タイトル、ID、タグが一致する絵文字、ステッカー、アイテム、コスメ、アクセサリーの候補をすぐに表示し、その場でダウンロードできます。カテゴリでの絞り込みと並べ替えもでき、所持していないアイテムも検索できます。',
+                'アバターページの「Current Avatar」の上に、公開アバターの検索欄を追加しました。候補にはURL（アイコンでコピー可）とダウンロードの操作が並びます。削除されたもの、公開されていないもの、データが欠けているものは表示しません。'],
             zh: ['在 VRChat 页面右下角新增输入框：输入 prop_、file_、aab_ 或 avp_ ID 并按 Enter，即可查看图片并下载。物品无需在你的库存中，能否下载由 VRChat 决定。在手机等窄屏上，点击右侧边缘的“ID”按钮即可展开输入框。',
                 '库存：每个物品的图片上方会显示其 ID；表情和贴纸的图片下方还会显示名称。',
                 '左侧菜单的“Help Desk”下方新增“Redeem”链接，可直接打开兑换码页面。',
-                '库存：标题上方新增搜索框。输入时即可按名称、ID 或标签查找表情、贴纸、物品、装饰和配饰（包括你未拥有的物品），并可直接下载。结果可按类别筛选和排序。'],
+                '库存：标题上方新增搜索框。输入时即可按名称、ID 或标签查找表情、贴纸、物品、装饰和配饰（包括你未拥有的物品），并可直接下载。结果可按类别筛选和排序。',
+                '虚拟形象页面：“Current Avatar”上方新增公开虚拟形象搜索框。每个结果都显示网址（可点击图标复制）和下载控件。已删除、未公开或数据不完整的虚拟形象不会显示。'],
             ru: ['Новое поле в правом нижнем углу VRChat: введите ID prop_, file_, aab_ или avp_ и нажмите Enter, чтобы увидеть картинку и скачать файл. Предмету не обязательно быть в вашем инвентаре: разрешить ли скачивание, решает VRChat. На узких экранах, например на телефоне, поле открывает кнопка «ID» у правого края.',
                 'Инвентарь: над картинкой каждого предмета показан его ID, а у эмодзи и стикеров под картинкой есть и название.',
                 'В меню слева под «Help Desk» появилась ссылка «Redeem» на страницу активации кодов.',
-                'Инвентарь: над заголовком появилось поле поиска. Прямо во время ввода оно находит по названию, ID или тегу эмодзи, стикеры, предметы, косметику и аксессуары, в том числе те, которых у вас нет, и их можно сразу скачать. Результаты можно отобрать по категории и отсортировать.'],
+                'Инвентарь: над заголовком появилось поле поиска. Прямо во время ввода оно находит по названию, ID или тегу эмодзи, стикеры, предметы, косметику и аксессуары, в том числе те, которых у вас нет, и их можно сразу скачать. Результаты можно отобрать по категории и отсортировать.',
+                'Страница аватаров: над «Current Avatar» появилось поле поиска публичных аватаров. У каждого результата есть URL со значком копирования и кнопки скачивания. Удалённые, непубличные и неполные аватары не показываются.'],
         },
         {
             version: '5.7.1',
@@ -2604,7 +2663,7 @@
     }
 
     // ------------------------------------------------------------------
-    // Inventory search: the items that VRChat lists by title, owned or not
+    // Search: the inventory items that VRChat lists by title, owned or not
     // ------------------------------------------------------------------
 
     const SEARCH_TYPES = Object.freeze(Object.values(INVENTORY_TYPES).join(',').split(','));
@@ -2668,6 +2727,7 @@
 
     // 0: the whole title or ID, 1: start of the title, 2: part of the title,
     // 3: part of a tag, 4: part of the ID, -1: no match. #… does not search the IDs.
+    // 5: VRChat's own search lists it, for example because of its description.
     function matchRank(entry, query) {
         if (entry.title === query || entry.id === query || entry.aliases.includes(query)) return 0;
         if (entry.title.startsWith(query)) return 1;
@@ -2692,12 +2752,16 @@
     });
 
     // Without a value, everything in the category.
-    function searchEntries(entries, value, { category = '', order = 'match' } = {}) {
+    function searchEntries(entries, value, { category = '', order = 'match', listed = null } = {}) {
         const query = searchableText(value);
         const categories = CATEGORY_GROUPS[category] || [category];
+        const rankOf = entry => {
+            const rank = query ? matchRank(entry, query) : 1;
+            return rank < 0 && listed?.has(entry) ? 5 : rank;
+        };
         return [...entries]
             .filter(entry => !category || categories.includes(entry.category))
-            .map(entry => ({ entry, rank: query ? matchRank(entry, query) : 1 }))
+            .map(entry => ({ entry, rank: rankOf(entry) }))
             .filter(({ rank }) => rank >= 0)
             .sort(SEARCH_ORDERS[order]);
     }
@@ -2742,11 +2806,13 @@
     }
 
     // Collects the items while the user searches, and calls onChange after each step.
+    // A request holds what the search box asks for: value, category, order, and limit.
     function createCatalog() {
         const entries = new Map();
         const catalog = {
             entries, onChange: null, isLoading: false, error: null, progress: null,
-            loadLists, loadTemplates, lookUp,
+            loadLists, loadTemplates, lookUp, view,
+            work: (readRequest, isWanted) => loadTemplates(isWanted),
         };
         const templates = new Set();
         const finished = new Set();
@@ -2758,6 +2824,19 @@
         let failureCount = 0;
         return catalog;
 
+        function view(request) {
+            const { value, limit } = request;
+            const found = searchEntries(entries.values(), value, request);
+            const elsewhere = !found.length && request.category &&
+                searchEntries(entries.values(), value).length;
+            return {
+                hits: found.slice(0, limit),
+                more: found.length > limit && text.searchMore(found.length - limit),
+                count: text.searchCount(found.length),
+                nothing: elsewhere ? text.searchElsewhere(elsewhere) : text.inventorySearch.none,
+            };
+        }
+
         function addEntry({
             asset, effect, name, category, pictures, columns = 1, aliases = [],
             tags = [], typeLabel = '', createdAt,
@@ -2768,7 +2847,7 @@
             if (effect) searched.effect = withoutInventoryCheck(effect);
             entries.set(key, {
                 id: asset.id, asset: searched, name, title: searchableText(name),
-                category, pictures, columns, aliases, tags,
+                category, label: text.categories[category], pictures, columns, aliases, tags,
                 tagTexts: [...tags, typeLabel, ...categoryNames(category)].map(searchableTag),
                 createdAt: Date.parse(createdAt) || 0,
             });
@@ -2949,6 +3028,267 @@
             const category = asset.kind === 'prop' ? 'item' : asset.kind === 'image' && pictureType || asset.kind;
             addEntry({ ...found, category, tags });
             catalog.onChange?.();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Search: public avatars, as far as VRChat lists them
+    // ------------------------------------------------------------------
+
+    const AVATAR_LISTS = Object.freeze([
+        ['featured', 'avatars?featured=true&releaseStatus=public&sort=updated&order=descending', 100, 3],
+        ['own', 'avatars?user=me&releaseStatus=public&sort=updated&order=descending', 100, 3],
+        ['favorites', 'avatars/favorites?sort=updated', 50, 10],
+    ]);
+    const AVATAR_SEARCH = 'avatars?marketplace=free&releaseStatus=public&metadata=true&sort=relevance';
+    const AVATAR_SEARCH_SIZE = 50;
+    const AVATAR_SEARCH_PAGES = 4;
+    const AVATAR_CHECKS = 3;
+    const CONNECTION_ERRORS = Object.freeze(['auth', 'rate_limit', 'network', 'timeout']);
+    const PLATFORM_IDS = PLATFORMS.map(platform => platform.id);
+
+    // A pasted URL or ID, in upper or lower case.
+    function avatarIdIn(value) {
+        return String(value || '').toLowerCase().match(ASSET_TYPES.avatar.idPattern)?.[1] || '';
+    }
+
+    // VRChat keeps an avatar that its author or the moderation deleted as "hidden".
+    function isPublicAvatar(avatar) {
+        return avatar?.releaseStatus === 'public' && !avatar.pendingUpload &&
+            Boolean(String(avatar.name || '').trim());
+    }
+
+    // An impostor is a substitute that VRChat makes, not the avatar.
+    function avatarPackages(avatar) {
+        return readPackages(avatar).filter(pkg => !/impostor/i.test(pkg.variant || '') &&
+            PLATFORM_IDS.includes(normalizePlatformId(pkg.platform)));
+    }
+
+    // Whether VRChat says that the file is gone. A file that it does not talk
+    // about, or whose URL it withholds, is no reason to hide the avatar.
+    async function isBundleMissing(packages) {
+        const bundles = PLATFORM_IDS.map(id => selectCanonicalPackage(packages, id))
+            .filter(bundle => bundle?.hasFileRecord);
+        for (const { fileId } of bundles) {
+            try {
+                const metadata = await getFileMetadata(fileId);
+                if (!Array.isArray(metadata?.versions) || readFileVersions(metadata, fileId).length) return false;
+            } catch (error) {
+                if ([401, 429].includes(error?.status)) throw error;
+                if (error?.status !== 404) return false;
+            }
+        }
+        return bundles.length > 0;
+    }
+
+    // The lists of VRChat can be out of date. So each avatar is read once more before
+    // it is shown. entry.state is empty until then, and "shown" or "dropped" after it,
+    // or "failed" if VRChat did not answer: such an avatar is asked for again later.
+    function createAvatarCatalog() {
+        const entries = new Map();
+        const catalog = {
+            entries, onChange: null, isLoading: false, error: null, progress: null,
+            loadLists, lookUp, view, work,
+        };
+        // What VRChat's search has answered so far, for each query.
+        const searches = new Map();
+        let lists = null;
+        let listsExpireAt = 0;
+        let lastWork = null;
+        let isWorking = false;
+        return catalog;
+
+        function describe(avatar) {
+            const name = String(avatar.name || '').trim();
+            const author = String(avatar.authorName || '').trim();
+            const tags = readTags(avatar).filter(tag => !/^(?:system|admin)_/.test(tag));
+            return {
+                name, title: searchableText(name), tags,
+                label: author && text.author(author),
+                tagTexts: [...tags, author].map(searchableTag),
+                pictures: pictureUrls(avatar.thumbnailImageUrl, avatar.imageUrl),
+                createdAt: Date.parse(avatar.created_at) || 0,
+            };
+        }
+
+        function addAvatar(avatar) {
+            const asset = makeAsset(ASSET_TYPES.avatar, String(avatar?.id || '').toLowerCase());
+            if (!asset) return null;
+            if (!entries.has(asset.id)) {
+                entries.set(asset.id, {
+                    id: asset.id, asset, url: `https://vrchat.com/home/avatar/${asset.id}`,
+                    category: 'avatar', columns: 1, aliases: [], state: '', ...describe(avatar),
+                });
+            }
+            return entries.get(asset.id);
+        }
+
+        async function readAvatars(path, size, page) {
+            const data = await requestJson(`https://vrchat.com/api/1/${path}&n=${size}&offset=${page * size}`);
+            const list = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : [];
+            const added = list.filter(isPublicAvatar).map(addAvatar).filter(Boolean);
+            catalog.onChange?.();
+            return { added, hasNext: data?.hasNext ?? list.length >= size };
+        }
+
+        function loadLists() {
+            if (lists && Date.now() < listsExpireAt) return lists;
+            listsExpireAt = Infinity;
+            catalog.isLoading = true;
+            catalog.error = null;
+            const errors = [];
+            lists = Promise.all(AVATAR_LISTS.map(async ([name, path, size, pages]) => {
+                try {
+                    for (let page = 0, hasNext = true; hasNext && page < pages; page++) {
+                        ({ hasNext } = await readAvatars(path, size, page));
+                    }
+                } catch (error) {
+                    console.debug(`[VRChat Assets] List unavailable: ${name}`, error);
+                    errors.push(error);
+                }
+            })).then(() => {
+                // The search works with some of the lists as well.
+                if (errors.length === AVATAR_LISTS.length) catalog.error = mapApiError(errors[0]);
+                catalog.isLoading = false;
+                listsExpireAt = Date.now() + (errors.length ? INVENTORY_RETRY_MS : CACHE_TTL_MS);
+                catalog.onChange?.();
+                resume();
+            });
+            return lists;
+        }
+
+        function searchOf(value) {
+            return searches.get(searchableText(value).replace(/^#/, ''));
+        }
+
+        function hasNextPage(value) {
+            const search = searchOf(value);
+            return Boolean(search?.hasNext && search.page < AVATAR_SEARCH_PAGES);
+        }
+
+        async function searchNextPage(value) {
+            const query = searchableText(value).replace(/^#/, '');
+            // One Latin letter would match almost everything, and an address nothing.
+            if (!query || /^[\x20-\x7e]$|avtr_|vrchat\.com|^https?:/.test(query)) return;
+            if (!searches.has(query)) {
+                searches.set(query, { listed: new Set(), page: 0, hasNext: true, reading: null });
+            }
+            const search = searches.get(query);
+            search.reading ||= readSearchPage(query, search).finally(() => { search.reading = null; });
+            await search.reading;
+        }
+
+        async function readSearchPage(query, search) {
+            try {
+                const { added, hasNext } = await readAvatars(
+                    `${AVATAR_SEARCH}&search=${encodeURIComponent(query)}`, AVATAR_SEARCH_SIZE, search.page);
+                for (const entry of added) search.listed.add(entry);
+                search.hasNext = hasNext;
+                search.page++;
+            } catch (error) {
+                // Typing the same text later asks again.
+                if (search.page) search.hasNext = false;
+                else searches.delete(query);
+                const mapped = mapApiError(error);
+                throw CONNECTION_ERRORS.includes(mapped?.code) ? mapped
+                    : new VrcwError('search_failed', 'VRChat did not search', { details: { error } });
+            }
+        }
+
+        async function lookUp(value) {
+            for (const entry of entries.values()) {
+                if (entry.state === 'failed') entry.state = '';
+            }
+            const id = avatarIdIn(value);
+            if (id) addAvatar({ id });
+            else if (!searchOf(value)) await searchNextPage(value);
+            catalog.onChange?.();
+            resume();
+        }
+
+        function select(request) {
+            const id = avatarIdIn(request.value);
+            // A tag is looked for in the tags alone.
+            const listed = /^\s*[#＃]/.test(request.value) ? null : searchOf(request.value)?.listed;
+            return searchEntries(entries.values(), id || request.value, { ...request, listed });
+        }
+
+        function view(request) {
+            const all = select(request);
+            const found = all.filter(({ entry }) => !entry.state || entry.state === 'shown');
+            const first = found.slice(0, request.limit);
+            const hits = first.filter(({ entry }) => entry.state === 'shown');
+            const hasMore = found.length > request.limit || hasNextPage(request.value);
+            return {
+                hits,
+                isBusy: hits.length < first.length || Boolean(searchOf(request.value)?.reading),
+                error: all.find(({ entry }) => entry.state === 'failed')?.entry.error,
+                more: hasMore && hits.length >= request.limit && text.searchNext,
+                count: hasMore ? text.searchShown(hits.length) : text.searchCount(hits.length),
+                nothing: avatarIdIn(request.value) ? text.avatarSearch.unavailable : text.avatarSearch.none,
+            };
+        }
+
+        async function check(entry) {
+            let avatar;
+            let isMissing;
+            try {
+                avatar = await requestJson(assetApiUrl(entry.asset));
+                const packages = avatarPackages(avatar);
+                isMissing = !isPublicAvatar(avatar) || !describe(avatar).pictures.length ||
+                    !packages.length || await isBundleMissing(packages);
+            } catch (error) {
+                if (![403, 404].includes(error?.status)) throw mapApiError(error, entry.asset);
+                isMissing = true;
+            }
+            if (isMissing) {
+                entry.state = 'dropped';
+                return;
+            }
+            Object.assign(entry, describe(avatar), { state: 'shown' });
+            // The controls need the same answer; do not ask for it twice.
+            const packages = readAssetPackages(entry.asset, avatar);
+            memoized(packageCache, assetKey(entry.asset), () => packages);
+        }
+
+        // Checks the avatars that the user is about to see, the best hits first.
+        async function work(readRequest, isWanted) {
+            lastWork = [readRequest, isWanted];
+            if (isWorking) return;
+            isWorking = true;
+            try {
+                while (isWanted()) {
+                    const pause = apiPausedUntil - Date.now();
+                    if (pause > 0) await new Promise(resolve => setTimeout(resolve, pause));
+                    const request = readRequest();
+                    const first = select(request)
+                        .filter(({ entry }) => !entry.state || entry.state === 'shown')
+                        .slice(0, request.limit);
+                    const waiting = first.filter(({ entry }) => !entry.state).slice(0, AVATAR_CHECKS);
+                    if (waiting.length) {
+                        await Promise.all(waiting.map(({ entry }) => check(entry).catch(error => {
+                            if (error?.code === 'rate_limit') return;
+                            if (error?.code === 'auth') catalog.error = error;
+                            console.debug('[VRChat Assets] Avatar not checked:', error);
+                            Object.assign(entry, { state: 'failed', error });
+                        })));
+                    } else if (first.length < request.limit && hasNextPage(request.value)) {
+                        await searchNextPage(request.value).catch(error => {
+                            console.debug('[VRChat Assets] Search stopped:', error);
+                        });
+                    } else {
+                        return;
+                    }
+                    catalog.onChange?.();
+                }
+            } finally {
+                isWorking = false;
+            }
+        }
+
+        // A list or a search has brought new avatars.
+        function resume() {
+            if (lastWork) void work(...lastWork);
         }
     }
 
@@ -3300,7 +3640,7 @@
 
     function logControlError(error) {
         const expected = [
-            'auth', 'forbidden', 'not_in_inventory', 'not_found', 'not_image',
+            'auth', 'forbidden', 'not_in_inventory', 'not_found', 'not_image', 'search_failed',
             'client_verification_required',
             'rate_limit', 'no_packages', 'bundle_url_unavailable',
             'no_platform', 'wrong_file_type', 'download_not_enabled',
@@ -4379,33 +4719,59 @@
     }
 
     // ------------------------------------------------------------------
-    // Search box above the title of the inventory
+    // Search box above the first heading of the inventory and of the avatars
     // ------------------------------------------------------------------
 
-    const SEARCH_DELAY_MS = 120;
-    const SEARCH_PAGE_SIZE = 30;
     const COPIED_MS = 2000;
-    let catalog = null;
+    const SEARCHES = Object.freeze([
+        {
+            path: INVENTORY_PATH_RE,
+            messages: text.inventorySearch,
+            createCatalog,
+            categories: [
+                ['', text.allCategories.all], 'emoji', 'sticker',
+                [text.categories.item, [['item', text.allCategories.item], 'companion', 'prop']],
+                [text.categories.cosmetic, [['cosmetic', text.allCategories.cosmetic], ...PUBLISHED_TYPES]],
+                'accessory',
+            ],
+            delay: 120,
+            pageSize: 30,
+        },
+        {
+            path: AVATARS_PATH_RE,
+            messages: text.avatarSearch,
+            createCatalog: createAvatarCatalog,
+            // VRChat is asked for each text and each hit: wait until the user pauses.
+            asksForEachText: true,
+            delay: 450,
+            pageSize: 10,
+        },
+    ]);
+    const catalogs = new Map();
     let searchBox = null;
+    let shownSearch = null;
     // A hit keeps its element, and with it the state of its download.
     const hitElements = new WeakMap();
 
-    function addInventorySearch() {
-        if (!INVENTORY_PATH_RE.test(location.pathname)) {
+    function addSearch() {
+        const search = SEARCHES.find(({ path }) => path.test(location.pathname)) || null;
+        if (search !== shownSearch) {
             searchBox?.remove();
             searchBox = null;
-            return;
+            shownSearch = search;
         }
+        if (!search) return;
         const content = document.querySelector('.home-content');
         if (!content || searchBox && content.contains(searchBox)) return;
         let block = content.querySelector('h2');
         while (block && block.parentElement !== content) block = block.parentElement;
         if (!block) return;
-        searchBox ||= makeSearchBox();
+        searchBox ||= makeSearchBox(search);
         block.before(searchBox);
     }
 
-    function makeSearchBox() {
+    function makeSearchBox(search) {
+        const { messages } = search;
         const make = (tag, className, parent) => {
             const element = document.createElement(tag);
             element.className = className;
@@ -4416,19 +4782,14 @@
         box.lang = text.languageTag;
         box.dataset.scriptInstance = INSTANCE_ID;
         const bar = make('div', 'vrcw-search-bar', box);
-        const category = makeSelect(text.categoryLabel, [
-            ['', text.allCategories.all], 'emoji', 'sticker',
-            [text.categories.item, [['item', text.allCategories.item], 'companion', 'prop']],
-            [text.categories.cosmetic, [['cosmetic', text.allCategories.cosmetic], ...PUBLISHED_TYPES]],
-            'accessory',
-        ]);
+        const category = search.categories && makeSelect(text.categoryLabel, search.categories);
         const order = makeSelect(text.orderLabel, Object.entries(text.orders));
         order.parentElement.classList.add('vrcw-search-order');
         order.before(makeIcon(SORT_ICON));
         const input = make('input', 'vrcw-search-input', bar);
         input.type = 'search';
-        input.placeholder = text.searchPlaceholder;
-        input.setAttribute('aria-label', text.searchLabel);
+        input.placeholder = messages.placeholder;
+        input.setAttribute('aria-label', messages.label);
         input.setAttribute('aria-expanded', 'false');
         input.setAttribute('aria-controls', 'vrcw-search-list');
         input.autocomplete = 'off';
@@ -4444,9 +4805,10 @@
         const status = make('div', 'vrcw-search-status', list);
         status.setAttribute('role', 'status');
 
-        catalog ||= createCatalog();
+        if (!catalogs.has(search)) catalogs.set(search, search.createCatalog());
+        const catalog = catalogs.get(search);
         catalog.onChange = render;
-        let limit = SEARCH_PAGE_SIZE;
+        let limit = search.pageSize;
         let timer = null;
         // The complete ID that VRChat is being asked for, and what went wrong.
         let lookedUp = '';
@@ -4455,11 +4817,8 @@
 
         function render() {
             if (list.hidden) return;
-            const found = searchEntries(catalog.entries.values(), input.value, {
-                category: category.value,
-                order: order.value,
-            });
-            const elements = found.slice(0, limit).map(({ entry, rank }) => {
+            const view = catalog.view(readRequest());
+            const elements = view.hits.map(({ entry, rank }) => {
                 if (!hitElements.has(entry)) hitElements.set(entry, makeHit(entry));
                 const element = hitElements.get(entry);
                 element.classList.toggle('exact', rank === 0);
@@ -4472,22 +4831,21 @@
                 hits.replaceChildren(...elements);
                 if (hits.contains(activeElement)) activeElement.focus({ preventScroll: true });
             }
-            more.hidden = found.length <= limit;
-            more.textContent = text.searchMore(found.length - limit);
+            more.hidden = !view.more;
+            more.textContent = view.more || '';
 
             const { error: listError, progress } = catalog;
-            const hasReason = ['auth', 'rate_limit', 'network', 'timeout'].includes(listError?.code);
-            const error = listError
-                ? hasReason ? humanError(listError).full : text.searchFailed
-                : !found.length && lookUpError && humanError(lookUpError).full;
-            const isBusy = catalog.isLoading || isLookingUp;
-            const elsewhere = !found.length && category.value &&
-                searchEntries(catalog.entries.values(), input.value).length;
-            const nothing = elsewhere ? text.searchElsewhere(elsewhere) : text.searchNone;
+            const hitError = !elements.length && (lookUpError || view.error);
+            // Only a problem with the connection says more than that the list is missing.
+            const isUnnamed = listError ? !CONNECTION_ERRORS.includes(listError.code)
+                : hitError?.code === 'search_failed';
+            const error = isUnnamed ? messages.failed
+                : (listError || hitError) && humanError(listError || hitError).full;
+            const isBusy = catalog.isLoading || isLookingUp || view.isBusy;
             status.classList.toggle('err', Boolean(error));
             status.textContent = [
                 error,
-                found.length ? text.searchCount(found.length) : !error && !isBusy && nothing,
+                elements.length ? view.count : !error && !isBusy && view.nothing,
                 isBusy ? text.loading : progress && text.searchProgress(progress.done, progress.total),
             ].filter(Boolean).join(VALUE_SEPARATOR);
         }
@@ -4527,33 +4885,46 @@
 
         // A category or an order is enough to look through the items.
         function isSearching() {
-            return Boolean(input.value.trim() || category.value) || order.value !== 'match';
+            return Boolean(input.value.trim() || category?.value) || order.value !== 'match';
         }
 
-        function search() {
+        function readRequest() {
+            return { value: input.value, category: category?.value, order: order.value, limit };
+        }
+
+        function work() {
+            void catalog.work(readRequest, () => box.isConnected && !disposed && isSearching());
+        }
+
+        function startSearch() {
             setOpen(isSearching());
             if (list.hidden) return;
             render();
             void lookUp(input.value.trim());
-            void catalog.loadTemplates(() => box.isConnected && !disposed && isSearching());
+            work();
         }
 
         function searchAnew() {
-            limit = SEARCH_PAGE_SIZE;
+            limit = search.pageSize;
             list.scrollTop = 0;
-            search();
+            startSearch();
         }
 
         input.addEventListener('focus', () => {
             void catalog.loadLists();
-            search();
+            startSearch();
         });
-        input.addEventListener('click', search);
-        input.addEventListener('input', () => {
+        input.addEventListener('click', startSearch);
+        function searchSoon({ isComposing = false } = {}) {
             clearTimeout(timer);
-            timer = setTimeout(searchAnew, SEARCH_DELAY_MS);
-        });
-        for (const select of [category, order]) {
+            // Text that an input method still converts is no search for VRChat.
+            if (isComposing && search.asksForEachText) return;
+            timer = setTimeout(searchAnew, search.delay);
+        }
+
+        input.addEventListener('input', searchSoon);
+        input.addEventListener('compositionend', () => searchSoon());
+        for (const select of [category, order].filter(Boolean)) {
             select.addEventListener('change', () => {
                 select.parentElement.classList.toggle('chosen', select.selectedIndex > 0);
                 searchAnew();
@@ -4561,14 +4932,17 @@
         }
         more.addEventListener('click', () => {
             const next = hits.children.length;
-            limit += SEARCH_PAGE_SIZE;
+            limit += search.pageSize;
             render();
-            hits.children[next]?.querySelector('.vrcw-dl-btn').focus({ preventScroll: true });
+            work();
+            const hit = hits.children[next] || hits.lastElementChild;
+            hit?.querySelector('.vrcw-dl-btn').focus({ preventScroll: true });
         });
         // The controls of a hit keep their key events to themselves: listen first.
         box.addEventListener('keydown', event => {
             if (event.isComposing || event.keyCode === 229) return;
-            if (event.key === 'Escape' && !list.hidden) {
+            // An open menu of a hit closes first.
+            if (event.key === 'Escape' && !list.hidden && !activeMenuCloser) {
                 event.preventDefault();
                 input.focus();
                 setOpen(false);
@@ -4578,7 +4952,7 @@
                 const position = stops.indexOf(event.target);
                 if (position < 0) return;
                 event.preventDefault();
-                if (list.hidden) search();
+                if (list.hidden) startSearch();
                 stops[position + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
             }
         }, true);
@@ -4616,12 +4990,17 @@
             const about = make('div', 'vrcw-hit-text', hit);
             const head = make('div', 'vrcw-hit-head', about);
             make('span', 'vrcw-hit-title', head).textContent = entry.name;
-            make('span', 'vrcw-hit-tag', head).textContent = text.categories[entry.category];
+            if (entry.label) make('span', 'vrcw-hit-tag', head).textContent = entry.label;
             make('span', 'vrcw-hit-tag vrcw-hit-exact', head).textContent = text.exactMatch;
             const line = make('div', 'vrcw-hit-id', about);
-            const id = make('span', 'vrcw-item-id', line);
-            id.textContent = entry.id;
-            line.append(makeCopyButton(id));
+            const address = make(entry.url ? 'a' : 'span', 'vrcw-item-id', line);
+            address.textContent = entry.url || entry.id;
+            if (entry.url) {
+                address.href = entry.url;
+                address.target = '_blank';
+                address.rel = 'noopener';
+            }
+            line.append(makeCopyButton(address, entry.url ? text.copyUrl : text.copyId));
             if (entry.tags.length) {
                 const tags = make('div', 'vrcw-hit-tags', about);
                 tags.textContent = `${text.tags}: ${entry.tags.join(', ')}`;
@@ -4650,27 +5029,27 @@
             frame.append(picture);
         }
 
-        function makeCopyButton(id) {
+        function makeCopyButton(source, label) {
             const button = make('button', 'vrcw-hit-copy');
             button.type = 'button';
             let timer = null;
             const show = isCopied => {
                 button.replaceChildren(makeIcon(isCopied ? CHECK_ICON : COPY_ICON));
                 button.classList.toggle('ok', isCopied);
-                button.title = isCopied ? text.copied : text.copyId;
+                button.title = isCopied ? text.copied : label;
                 button.setAttribute('aria-label', button.title);
             };
             show(false);
             button.addEventListener('click', async () => {
                 try {
-                    await navigator.clipboard.writeText(id.textContent);
+                    await navigator.clipboard.writeText(source.textContent);
                     show(true);
                     clearTimeout(timer);
                     timer = setTimeout(show, COPIED_MS, false);
                 } catch (error) {
-                    // Without permission: select the ID, so that Ctrl+C copies it.
+                    // Without permission: select the text, so that Ctrl+C copies it.
                     console.debug('[VRChat Assets] Clipboard unavailable:', error);
-                    getSelection().selectAllChildren(id);
+                    getSelection().selectAllChildren(source);
                 }
             });
             return button;
@@ -5104,7 +5483,7 @@
             addToCards(document);
             addToDetailPage();
             addToInventory();
-            addInventorySearch();
+            addSearch();
             addRedeemLink();
             updateIdPanel();
         } finally {

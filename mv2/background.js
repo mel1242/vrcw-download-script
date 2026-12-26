@@ -66,7 +66,7 @@ const ASSET_RULES = Object.freeze({
 const API_PATH_RE = new RegExp(`^/api/1/(?:${[
     'auth/user',
     `worlds/wrld_${UUID_PATTERN}(?:/files)?`,
-    `avatars/avtr_${UUID_PATTERN}`,
+    `avatars(?:/favorites|/avtr_${UUID_PATTERN})?`,
     `props/prop_${UUID_PATTERN}`,
     `avatarparts/avp_${UUID_PATTERN}`,
     `adminassetbundles/aab_${UUID_PATTERN}`,

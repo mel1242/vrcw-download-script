@@ -12,6 +12,8 @@ const injectionPoint = '    // Controls';
 assert.ok(source.includes(injectionPoint), 'test injection point missing');
 
 const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_API__ = {
+        AVATARS_PATH_RE,
+        createAvatarCatalog,
         createCatalog,
         INVENTORY_PATH_RE,
         KNOWN_TEMPLATES,
@@ -367,7 +369,7 @@ test('looks up a complete ID that is in none of the lists', async () => {
     assert.equal(requests.length, length);
 });
 
-test('shows one frame of an animation and the search on inventory pages only', () => {
+test('shows one frame of an animation and the search on its own pages only', () => {
     const { api } = createHarness();
     const columns = [undefined, 1, 2, 4, 5, 16, 17, 64].map(frames => api.pictureColumns({ animated: true, frames }));
     assert.deepEqual(columns, [1, 1, 2, 2, 4, 4, 8, 8]);
@@ -380,4 +382,171 @@ test('shows one frame of an animation and the search on inventory pages only', (
     for (const page of ['/home', '/home/worlds', '/home/inventoryx', '/x/home/inventory']) {
         assert.ok(!api.INVENTORY_PATH_RE.test(page), page);
     }
+    for (const page of ['/home/avatars', '/home/avatars/']) assert.ok(api.AVATARS_PATH_RE.test(page), page);
+    for (const page of ['/home/avatar/avtr_1', '/home/avatars/x', '/home/favorites/avatar']) {
+        assert.ok(!api.AVATARS_PATH_RE.test(page), page);
+    }
+});
+
+// What VRChat answers for the avatar with this number.
+const avatarOf = (number, name, extra = {}) => ({
+    id: `avtr_${uuid(number)}`,
+    name,
+    authorName: 'Maker',
+    releaseStatus: 'public',
+    tags: ['author_tag_robot', 'system_approved'],
+    thumbnailImageUrl: `https://api.vrchat.cloud/api/1/image/file_${uuid(number + 500)}/1/256`,
+    created_at: `2025-01-${String(number % 28 + 1).padStart(2, '0')}T00:00:00Z`,
+    unityPackages: [{ platform: 'standalonewindows', variant: 'standard', assetUrl: fileUrl(number + 900) }],
+    ...extra,
+});
+const bundleOf = (number, status = 'complete') => ({
+    id: `file_${uuid(number + 900)}`,
+    extension: '.vrca',
+    versions: [{ version: 1, status, file: { status, url: fileUrl(number + 900), sizeInBytes: 9 } }],
+});
+const avatarRoutes = (avatars, { listed = {}, answers = {} } = {}) => {
+    const routes = { '/avatars/favorites': listed.favorites || [] };
+    routes['/avatars'] = query => {
+        if (query.get('featured')) return listed.featured || [];
+        if (query.get('user')) return listed.own || [];
+        const results = listed.search?.(query.get('search'), Number(query.get('offset'))) || [];
+        return Array.isArray(results) ? { results, hasNext: false, totalCount: results.length } : results;
+    };
+    for (const avatar of avatars) {
+        const number = Number(avatar.id.slice(5, 13));
+        routes[`/avatars/${avatar.id}`] = avatar;
+        routes[`/file/file_${uuid(number + 900)}`] = bundleOf(number);
+    }
+    return { ...routes, ...answers };
+};
+async function searchAvatars({ api }, value, options = {}, catalog = api.createAvatarCatalog()) {
+    const request = { value, order: 'match', limit: 10, ...options };
+    await catalog.loadLists();
+    let error = null;
+    await catalog.lookUp(value).catch(reason => { error = reason; });
+    await catalog.work(() => request, () => true);
+    for (let turn = 0; turn < 200 && catalog.view(request).isBusy; turn++) await new Promise(setImmediate);
+    const view = catalog.view(request);
+    return { catalog, error, view, names: Array.from(view.hits, ({ entry }) => entry.name) };
+}
+
+test('finds public avatars by name, author, tag, URL, and in the search of VRChat', async () => {
+    const [cat, dog, bird, own, other] = [
+        avatarOf(1, 'Robot Cat'), avatarOf(2, 'Dog'), avatarOf(3, 'Bird', { authorName: 'Cat Lover', tags: [] }),
+        avatarOf(4, 'My Catalogue', { tags: [] }), avatarOf(5, 'Elsewhere', { tags: [] }),
+    ];
+    const harness = createHarness(avatarRoutes([cat, dog, bird, own, other], {
+        listed: { featured: [cat], own: [own], favorites: [bird], search: value => value === 'cat' ? [dog] : [] },
+    }));
+    const { view, names: found } = await searchAvatars(harness, 'Cat');
+    // Title, author, and last what only VRChat's own search connects with the text.
+    assert.deepEqual(found, ['My Catalogue', 'Robot Cat', 'Bird', 'Dog']);
+    const [{ entry }] = view.hits;
+    assert.equal(entry.url, `https://vrchat.com/home/avatar/avtr_${uuid(4)}`);
+    assert.equal(entry.label, 'by Maker');
+    assert.equal(entry.asset.kind, 'avatar');
+    assert.ok(harness.requests.some(request => /marketplace=free.*search=cat&/.test(request)));
+
+    assert.deepEqual((await searchAvatars(harness, '#robot')).names, ['Robot Cat']);
+    assert.deepEqual((await searchAvatars(harness, 'approved')).names, []);
+    for (const value of [`avtr_${uuid(5)}`, ` HTTPS://vrchat.com/home/avatar/AVTR_${uuid(5)}?x=1 `]) {
+        assert.deepEqual((await searchAvatars(harness, value)).names, ['Elsewhere'], value);
+    }
+    // One Latin letter and an incomplete address are not worth a search.
+    const { length } = harness.requests.filter(request => request.includes('search='));
+    for (const value of ['c', 'https://vrchat.com/home/avatar/avtr_0000']) await searchAvatars(harness, value);
+    assert.equal(harness.requests.filter(request => request.includes('search=')).length, length);
+    await searchAvatars(harness, '猫');
+    assert.equal(harness.requests.filter(request => request.includes('search=')).length, length + 1);
+});
+
+test('leaves out avatars that are deleted, private, or incomplete', async () => {
+    const bad = {
+        'made private': [{ releaseStatus: 'private' }],
+        'deleted by the author or the moderation': [{ releaseStatus: 'hidden' }],
+        'without a name': [{ name: ' ' }],
+        'without an image': [{ thumbnailImageUrl: '', imageUrl: '' }],
+        'without a package': [{ unityPackages: [] }],
+        'only an impostor': [{ unityPackages: [{ platform: 'android', variant: 'impostor', assetUrl: fileUrl(1) }] }],
+        'not uploaded yet': [{ pendingUpload: true }],
+        gone: [404],
+        refused: [403],
+        'file gone': [{}, 404],
+        'file not complete': [{}, 'deleted'],
+    };
+    for (const [reason, [answer, file]] of Object.entries(bad)) {
+        const listed = avatarOf(1, 'Test avatar');
+        const id = `/avatars/avtr_${uuid(1)}`;
+        const answers = { [id]: typeof answer === 'number' ? answer : { ...listed, ...answer } };
+        if (file) answers[`/file/file_${uuid(901)}`] = file === 404 ? 404 : bundleOf(1, file);
+        const harness = createHarness(avatarRoutes([listed, avatarOf(2, 'Test control')], {
+            listed: { featured: [listed, avatarOf(2, 'Test control')] }, answers,
+        }));
+        // The list still names it, but it never becomes a hit.
+        assert.deepEqual((await searchAvatars(harness, 'test')).names, ['Test control'], reason);
+        const { view } = await searchAvatars(harness, `avtr_${uuid(1)}`);
+        assert.equal(view.hits.length, 0, reason);
+        assert.match(view.nothing, /deleted, is not public, or its data is incomplete/);
+        assert.equal(view.error, undefined, reason);
+    }
+
+    // The lists themselves can say so as well: then VRChat is not even asked.
+    const hidden = avatarOf(3, 'Test hidden', { releaseStatus: 'hidden' });
+    const harness = createHarness(avatarRoutes([hidden], { listed: { favorites: [hidden] } }));
+    assert.deepEqual((await searchAvatars(harness, 'test')).names, []);
+    assert.ok(!harness.requests.some(request => request.includes(hidden.id)));
+
+    // A withheld URL is not a missing file.
+    const withheld = avatarOf(4, 'Test withheld', { unityPackages: [{ platform: 'android', variant: 'standard' }] });
+    const shown = createHarness(avatarRoutes([withheld], { listed: { featured: [withheld] } }));
+    assert.deepEqual((await searchAvatars(shown, 'test')).names, ['Test withheld']);
+});
+
+test('asks VRChat only about the avatars that are about to be shown', async () => {
+    const avatars = Array.from({ length: 120 }, (_, index) => avatarOf(index + 1, `Robot ${index + 1}`));
+    const page = (value, offset) => ({
+        results: avatars.slice(offset, offset + 50), hasNext: offset + 50 < avatars.length, totalCount: 120,
+    });
+    const harness = createHarness(avatarRoutes(avatars, { listed: { search: page } }));
+    const checked = () => harness.requests.filter(request => request.startsWith('/avatars/avtr_')).length;
+    const first = await searchAvatars(harness, 'robot');
+    assert.equal(first.names.length, 10);
+    assert.equal(checked(), 10);
+    assert.equal(first.view.more, 'Show more');
+    assert.equal(first.view.count, 'Shown: 10');
+
+    // The next page of the search is read when the hits run out.
+    const next = await searchAvatars(harness, 'robot', { limit: 60 }, first.catalog);
+    assert.equal(next.names.length, 60);
+    assert.equal(checked(), 60);
+    const all = await searchAvatars(harness, 'robot', { limit: 200, order: 'descending' }, first.catalog);
+    assert.equal(all.names.length, 120);
+    assert.equal(all.names[0], 'Robot 120');
+    assert.equal(all.view.more, false);
+    assert.equal(harness.requests.filter(request => request.includes('search=robot')).length, 3);
+});
+
+test('tells a failed avatar search from a missing avatar', async () => {
+    const avatar = avatarOf(1, 'Robot');
+    const id = `/avatars/avtr_${uuid(1)}`;
+    const noSearch = createHarness(avatarRoutes([avatar], { listed: { featured: [avatar], search: () => { throw new TypeError(); } } }));
+    // The lists are searched all the same.
+    assert.deepEqual((await searchAvatars(noSearch, 'robot')).names, ['Robot']);
+
+    const refused = createHarness({ '/avatars/favorites': [], '/avatars': query => query.get('search') ? 400 : [] });
+    assert.equal((await searchAvatars(refused, 'robot')).error.code, 'search_failed');
+    const signedOut = createHarness({ '/avatars/favorites': 401, '/avatars': 401 });
+    const { catalog, error } = await searchAvatars(signedOut, 'robot');
+    assert.equal(error.code, 'auth');
+    assert.equal(catalog.error.code, 'auth');
+
+    // An error of the server says nothing about the avatar: ask again next time.
+    let status = 500;
+    const flaky = createHarness(avatarRoutes([avatar], { answers: { [id]: () => status || avatar } }));
+    const failed = await searchAvatars(flaky, `avtr_${uuid(1)}`);
+    assert.equal(failed.view.hits.length, 0);
+    assert.equal(failed.view.error.status, 500);
+    status = 0;
+    assert.deepEqual((await searchAvatars(flaky, `avtr_${uuid(1)}`, {}, failed.catalog)).names, ['Robot']);
 });
