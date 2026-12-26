@@ -674,6 +674,18 @@
         .vrcw-overlay .vrcw-dl-btn.err { flex-shrink: 1; }
         .vrcw-overlay .vrcw-dl-btn.err + .vrcw-ver:not(:last-child) { flex-shrink: 99; }
 
+        /* The ID above a picture and the title below it. */
+        .vrcw-caption { color: #fff; text-align: center; overflow-wrap: anywhere; }
+        .vrcw-item-id {
+            margin: 0 0 6px;
+            color: #b5b5b5;
+            font-size: 11px;
+            line-height: 1.3;
+            word-break: break-all;
+            user-select: all;
+        }
+        .vrcw-item-title { margin: 6px 0 0; font-size: 16px; line-height: 1.3; }
+
         .vrcw-row.vrcw-inventory { margin: 8px 0 0; }
         .vrcw-inventory .vrcw-dl-btn,
         .vrcw-inventory .vrcw-ver-trigger { font-size: 13px; }
@@ -877,8 +889,8 @@
         .vrcw-id-picture img { width: 100%; height: 100%; object-fit: contain; }
         .vrcw-id-close {
             position: absolute;
-            top: 14px;
-            right: 14px;
+            top: 4px;
+            right: 8px;
             width: 28px;
             height: 28px;
             padding: 0;
@@ -892,6 +904,8 @@
         }
         .vrcw-id-close:hover { background: #333; }
         .vrcw-id-close[disabled] { display: none; }
+        .vrcw-id .vrcw-item-id { margin: 0 32px 8px 0; font-size: 12px; text-align: left; }
+        .vrcw-id .vrcw-item-title:empty { display: none; }
         .vrcw-id .vrcw-row { margin: 8px 0 0; }
         .vrcw-id .vrcw-dl-btn,
         .vrcw-id .vrcw-ver-trigger { min-height: 34px; padding: 3px 9px; font-size: 14px; }
@@ -1055,10 +1069,14 @@
     const RELEASE_NOTES = Object.freeze([
         {
             version: '5.8.0',
-            en: ['New field in the bottom right corner of VRChat: enter a prop_, file_, aab_, or avp_ ID and press Enter to see its image and download it. The item does not have to be in your inventory; VRChat decides whether your account may download it. On narrow screens such as phones, the ID button on the right edge opens the field.'],
-            ja: ['VRChatの画面右下に入力欄を追加しました。prop_、file_、aab_、avp_のIDを入力してEnterを押すと、画像を確認してダウンロードできます。所持していないアイテムのIDも入力できます。ダウンロードできるかどうかはVRChatが判断します。スマートフォンなどの狭い画面では、右端の「ID」ボタンを押すと入力欄が開きます。'],
-            zh: ['在 VRChat 页面右下角新增输入框：输入 prop_、file_、aab_ 或 avp_ ID 并按 Enter，即可查看图片并下载。物品无需在你的库存中，能否下载由 VRChat 决定。在手机等窄屏上，点击右侧边缘的“ID”按钮即可展开输入框。'],
-            ru: ['Новое поле в правом нижнем углу VRChat: введите ID prop_, file_, aab_ или avp_ и нажмите Enter, чтобы увидеть картинку и скачать файл. Предмету не обязательно быть в вашем инвентаре: разрешить ли скачивание, решает VRChat. На узких экранах, например на телефоне, поле открывает кнопка «ID» у правого края.'],
+            en: ['New field in the bottom right corner of VRChat: enter a prop_, file_, aab_, or avp_ ID and press Enter to see its image and download it. The item does not have to be in your inventory; VRChat decides whether your account may download it. On narrow screens such as phones, the ID button on the right edge opens the field.',
+                'Inventory: the ID of each item is above its image. Emojis and stickers also have their title below the image.'],
+            ja: ['VRChatの画面右下に入力欄を追加しました。prop_、file_、aab_、avp_のIDを入力してEnterを押すと、画像を確認してダウンロードできます。所持していないアイテムのIDも入力できます。ダウンロードできるかどうかはVRChatが判断します。スマートフォンなどの狭い画面では、右端の「ID」ボタンを押すと入力欄が開きます。',
+                'インベントリで、画像の上に各アイテムのIDを表示するようにしました。絵文字とステッカーは、画像の下にタイトルも表示します。'],
+            zh: ['在 VRChat 页面右下角新增输入框：输入 prop_、file_、aab_ 或 avp_ ID 并按 Enter，即可查看图片并下载。物品无需在你的库存中，能否下载由 VRChat 决定。在手机等窄屏上，点击右侧边缘的“ID”按钮即可展开输入框。',
+                '库存：每个物品的图片上方会显示其 ID；表情和贴纸的图片下方还会显示名称。'],
+            ru: ['Новое поле в правом нижнем углу VRChat: введите ID prop_, file_, aab_ или avp_ и нажмите Enter, чтобы увидеть картинку и скачать файл. Предмету не обязательно быть в вашем инвентаре: разрешить ли скачивание, решает VRChat. На узких экранах, например на телефоне, поле открывает кнопка «ID» у правого края.',
+                'Инвентарь: над картинкой каждого предмета показан его ID, а у эмодзи и стикеров под картинкой есть и название.'],
         },
         {
             version: '5.7.1',
@@ -2148,7 +2166,11 @@
             const assets = inventoryItemAssets(item);
             if (!assets.length) continue;
             for (const asset of assets) {
-                asset.inventoryItem = { id: item.id, isGlobal: item.isGlobal === true };
+                asset.inventoryItem = {
+                    id: item.id,
+                    name: String(item.name || '').trim(),
+                    isGlobal: item.isGlobal === true,
+                };
             }
             const [asset, effect] = assets;
             if (effect) asset.effect = effect;
@@ -2176,7 +2198,9 @@
         prop: 'prop',
         accessory: 'accessory',
         cosmetic: 'droneskin,portalskin,warpeffect,loadingscreen,emoji',
+        image: 'emoji,sticker',
     });
+    const itemCache = new Map();
 
     function mapLookupError(error, asset) {
         if (error?.status !== 404) return mapApiError(error, asset);
@@ -2201,7 +2225,7 @@
         if (packages.length) memoized(packageCache, assetKey(asset), () => packages);
         return {
             asset,
-            name: String(data?.name || ''),
+            name: String(data?.name || '').trim(),
             pictures: pictureUrls(data?.thumbnailImageUrl, data?.imageUrl),
         };
     }
@@ -2235,14 +2259,23 @@
         };
     }
 
-    // VRChat names no picture for some items; the account's own item has one.
-    async function findInventoryPicture(asset) {
+    // VRChat gives no picture for some items and no title for emojis and
+    // stickers: the same item in the account's inventory has both.
+    async function findInventoryItem(asset) {
         const type = ITEM_TYPES[asset.kind];
-        if (!type) return [];
-        const items = await fetchInventoryItems({ type, archived: false });
-        const item = items.find(entry =>
-            inventoryItemAssets(entry).some(({ id }) => id === asset.id));
-        return pictureUrls(item?.metadata?.imageUrl, item?.imageUrl);
+        for (const archived of [false, true]) {
+            const items = await memoized(itemCache, `${type}:${archived}`,
+                () => fetchInventoryItems({ type, archived }));
+            const item = items.find(entry =>
+                inventoryItemAssets(entry).some(({ id }) => id === asset.id));
+            if (item) {
+                return {
+                    name: String(item.name || '').trim(),
+                    pictures: pictureUrls(item.metadata?.imageUrl, item.imageUrl),
+                };
+            }
+        }
+        return { name: '', pictures: [] };
     }
 
     // ------------------------------------------------------------------
@@ -3609,6 +3642,25 @@
         return false;
     }
 
+    function makeCaption(className, content) {
+        const caption = document.createElement('div');
+        caption.className = `vrcw-caption ${className}`;
+        caption.textContent = content;
+        caption.dataset.scriptInstance = INSTANCE_ID;
+        return caption;
+    }
+
+    // The ID goes above the picture, the title below it. VRChat writes the title
+    // on most pictures itself; only emojis and stickers have none.
+    function addCaptions(card, button, asset) {
+        card.querySelectorAll(':scope > .vrcw-caption').forEach(caption => caption.remove());
+        button.before(makeCaption('vrcw-item-id', asset.id));
+        const { name } = asset.inventoryItem;
+        if (name && !button.textContent.includes(name)) {
+            button.after(makeCaption('vrcw-item-title', name));
+        }
+    }
+
     function addToInventory() {
         const inventory = currentInventory();
         if (!inventory) return;
@@ -3637,7 +3689,8 @@
             reconcileControls(card, asset, 'inventory', true, () => {
                 const controls = makeControls(asset, { compact: true, placement: 'inventory' });
                 controls.classList.add('vrcw-inventory');
-                button.insertAdjacentElement('afterend', controls);
+                button.after(controls);
+                addCaptions(card, button, asset);
                 return controls;
             });
         });
@@ -3788,8 +3841,8 @@
             result.className = 'vrcw-id-result';
             const frame = document.createElement('div');
             frame.className = 'vrcw-id-picture';
-            frame.title = name;
             frame.textContent = text.loading;
+            const title = makeCaption('vrcw-item-title', name);
             const close = document.createElement('button');
             close.type = 'button';
             close.className = 'vrcw-id-close';
@@ -3797,7 +3850,7 @@
             close.title = text.close;
             close.setAttribute('aria-label', text.close);
             close.addEventListener('click', startAgain);
-            result.append(frame, close, makeControls(asset, {
+            result.append(makeCaption('vrcw-item-id', asset.id), close, frame, title, makeControls(asset, {
                 compact: true,
                 placement: 'panel',
                 onStatus(status, detail) {
@@ -3808,7 +3861,7 @@
                     showToast(
                         state === 'complete' ? text.downloadComplete : text.opened(version),
                         [
-                            name || asset.id,
+                            title.textContent || asset.id,
                             platform === IMAGE_PLATFORM.id ? text.image : platformLabel(platform),
                             `v${version}`,
                         ].join(VALUE_SEPARATOR),
@@ -3817,20 +3870,24 @@
                 },
             }));
             box.prepend(result);
-            void showPicture(frame, asset, name, pictures);
+            void showPicture(frame, title, asset, pictures);
         }
 
-        async function showPicture(frame, asset, name, pictures) {
+        async function showPicture(frame, title, asset, pictures) {
+            const lookUp = () => findInventoryItem(asset).catch(error => {
+                console.debug('[VRChat Assets] Item not found in the inventory:', error);
+                return { name: '', pictures: [] };
+            });
+            if (!title.textContent) {
+                void lookUp().then(({ name }) => { title.textContent = name; });
+            }
             let picture = await loadPicture(pictures);
             if (!picture && frame.isConnected) {
-                try {
-                    picture = await loadPicture(await findInventoryPicture(asset));
-                } catch (error) {
-                    console.debug('[VRChat Assets] No picture in the inventory:', error);
-                }
+                picture = await loadPicture((await lookUp()).pictures);
             }
-            if (picture) picture.alt = name;
-            frame.replaceChildren(picture || [name, text.noImage].filter(Boolean).join(VALUE_SEPARATOR));
+            // The title is right below.
+            if (picture) picture.alt = '';
+            frame.replaceChildren(picture || text.noImage);
         }
 
         async function submit() {
@@ -4077,7 +4134,7 @@
         window.removeEventListener('hashchange', detectLocationChange);
         if (history.pushState === pushStateWrapper) history.pushState = originalPushState;
         if (history.replaceState === replaceStateWrapper) history.replaceState = originalReplaceState;
-        document.querySelectorAll('.vrcw-row, .vrcw-dock').forEach(row => {
+        document.querySelectorAll('.vrcw-row, .vrcw-caption, .vrcw-dock').forEach(row => {
             if (row.dataset.scriptInstance === INSTANCE_ID) row.remove();
         });
     }

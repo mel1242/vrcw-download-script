@@ -14,7 +14,7 @@ assert.ok(source.includes(injectionPoint), 'test injection point missing');
 const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_API__ = {
         assetFromId,
         downloadBundle,
-        findInventoryPicture,
+        findInventoryItem,
         halfWidthOnly,
         ID_ROUTE_RE,
         loadVersions,
@@ -170,18 +170,36 @@ test('refuses files that are no pictures or have no usable version', async () =>
     for (const status of [403, 404]) assert.equal((await lookUp(status)).isUnconfirmed, true);
 });
 
-test('takes a missing picture from the same item of the inventory', async () => {
-    const id = `avp_${uuid}`;
-    const item = avatarpartId => ({
-        id: `inv_${uuid}`, itemType: 'accessory', imageUrl: imageUrl(256), metadata: { avatarpartId },
+test('takes a missing picture or title from the same item of the inventory', async () => {
+    const item = (itemType, metadata, name = ' Ice Crown ') => ({
+        id: `inv_${uuid}`, name, itemType, imageUrl: imageUrl(256), metadata,
     });
-    const find = held => {
-        const { api } = createHarness({
-            '/inventory': { data: [item(held)], totalCount: 1 },
+    const find = async (id, held) => {
+        const { api, requests } = createHarness({
+            '/inventory': { data: [held], totalCount: 1 },
             '/inventory/global': [],
         });
-        return api.findInventoryPicture(api.assetFromId(id));
+        const first = await api.findInventoryItem(api.assetFromId(id));
+        const count = requests.length;
+        await api.findInventoryItem(api.assetFromId(id));
+        assert.equal(requests.length, count, 'the answers are kept for the next ID');
+        return { name: first.name, pictures: [...first.pictures], requests };
     };
-    assert.deepEqual([...await find(id)], [imageUrl(256)]);
-    assert.deepEqual([...await find(id.replace('avp_a', 'avp_b'))], []);
+
+    const id = `avp_${uuid}`;
+    const found = await find(id, item('accessory', { avatarpartId: id }));
+    assert.deepEqual([found.name, found.pictures], ['Ice Crown', [imageUrl(256)]]);
+    assert.equal(found.requests.length, 2);
+
+    const emoji = await find(`file_${uuid}`, item('emoji', { imageUrl: fileUrl(`file_${uuid}`, 1) }, 'Wave'));
+    assert.equal(emoji.name, 'Wave');
+    assert.match(emoji.requests[0], /types=emoji%2Csticker/);
+
+    // Not among the current items: look at the archived ones before giving up.
+    const missing = await find(id, item('accessory', { avatarpartId: id.replace('avp_a', 'avp_b') }));
+    assert.deepEqual([missing.name, missing.pictures], ['', []]);
+    assert.deepEqual(
+        missing.requests.map(request => request.match(/archived=(\w+)/)?.[1] || 'global'),
+        ['false', 'global', 'true'],
+    );
 });

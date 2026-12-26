@@ -41,7 +41,7 @@ These screenshots show the v5.4.0 extension running on VRChat's website code wit
 
 | Version menu | Inventory card |
 | --- | --- |
-| <img src="images/version-menu.png" alt="Version menu listing version, size, date, and a mark on unencrypted files" width="370"> | <img src="images/inventory-controls.png" alt="VRCP download, platform, and version controls below an inventory card" width="251"> |
+| <img src="images/version-menu.png" alt="Version menu listing version, size, date, and a mark on unencrypted files" width="370"> | <img src="images/inventory-controls.png" alt="Inventory card with the ID above the image and the VRCP download, platform, and version controls below it" width="215"> |
 
 ## How it works
 
@@ -77,11 +77,13 @@ What can be downloaded depends on the kind of item:
 
 VRChat gives no file type for cosmetics, and none is documented for accessories. Unless VRChat reports one, these bundles are saved as `.assetbundle`. VRChat may refuse some of these files outside its own client; the control then says so.
 
+The ID of the download (`prop_…`, `file_…`, `aab_…`, or `avp_…`) is shown above the image of each item. One click selects all of it, so that you can copy it. The title at the bottom of the image is VRChat's own. Emojis and stickers have none there, so the title from your inventory is shown below their image. The Photo Gallery is left as it is.
+
 Emoji and sticker cards are drawn without a name or an image address, so a card is matched with the item ID that VRChat's own page code keeps for it. That ID is only used to find the item in the signed-in account's inventory.
 
 ### Download by ID
 
-<img src="images/download-by-id.png" alt="The ID field with an image, the download, platform, and version controls, and the ID" width="360">
+<img src="images/download-by-id.png" alt="The ID field with an ID, an image, its title, and the download, platform, and version controls" width="360">
 
 The field in the bottom right corner is on every page of the VRChat website except the sign-in pages. VRChat's cookie notice covers it until you answer the notice.
 
@@ -89,7 +91,7 @@ The field in the bottom right corner is on every page of the VRChat website exce
 - On narrow screens such as phones (up to 768 pixels wide), the field is folded away at the right edge. The **ID** button opens it, and the arrow folds it away again.
 
 1. Enter or paste a complete ID and press **Enter**. The field accepts half-width characters only.
-2. The image of the item appears, with the download button and the platform and version menus below it.
+2. The image of the item appears, with the ID above it and the title below it, followed by the download button and the platform and version menus.
 3. Select the download button. When the file is saved, a message says so and the field is empty again, ready for the next ID.
 
 | ID | Item | Image shown |
@@ -99,7 +101,7 @@ The field in the bottom right corner is on every page of the VRChat website exce
 | `avp_…` | Accessory | The one VRChat gives for the item |
 | `file_…` | Emoji, sticker, or another image on VRChat. There is no platform menu, because an image is the same on every platform. | The image itself |
 
-If VRChat gives no image for an item, the image is taken from the same item in your inventory. If it is not there either, **No image** appears; the download works all the same. A `file_` ID of a world, an avatar, or an item package is refused.
+If VRChat gives no image for an item, the image is taken from the same item in your inventory. If it is not there either, **No image** appears; the download works all the same. VRChat gives no title for a `file_` ID, so an image has one only if it belongs to an emoji or a sticker in your inventory. A `file_` ID of a world, an avatar, or an item package is refused.
 
 The item does not have to be in your inventory. VRChat decides whether your account receives the file, and its refusal is final. Being able to download an item grants no right to use it. **Escape** or **×** clears the field.
 
