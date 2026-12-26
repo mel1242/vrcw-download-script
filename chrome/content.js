@@ -192,7 +192,6 @@
             notInInventory: 'This item is not in the signed-in account\'s inventory. Reload the page and retry.',
             notPurchasedShort: 'Not purchased',
             notPurchased: 'This avatar is sold in the Avatar Marketplace, and your account has not bought it. Only its buyers and its seller can download it.',
-            notPurchasedItem: 'This item is sold in the VRChat shop, and your account does not have it. Only accounts that have it can download it.',
             rateShort: 'Wait and retry',
             rate: 'VRChat temporarily rate-limited requests. Wait a moment and retry.',
             timeoutShort: 'Timed out',
@@ -330,7 +329,6 @@
             notInInventory: 'このアイテムは、ログイン中のアカウントのインベントリにありません。ページを再読み込みして、もう一度お試しください。',
             notPurchasedShort: '未購入',
             notPurchased: 'このアバターはAvatar Marketplaceの販売品で、ログイン中のアカウントでは購入していません。ダウンロードできるのは購入者と販売者だけです。',
-            notPurchasedItem: 'この商品はVRChatのショップの販売品で、ログイン中のアカウントでは持っていません。ダウンロードできるのは、持っている人だけです。',
             rateShort: '少し待って再試行',
             rate: 'VRChatがリクエストを一時的に制限しています。少し待ってから、もう一度お試しください。',
             timeoutShort: 'タイムアウト',
@@ -468,7 +466,6 @@
             notInInventory: '当前登录账号的库存中没有此物品。请刷新页面后重试。',
             notPurchasedShort: '未购买',
             notPurchased: '此虚拟形象在 Avatar Marketplace 出售，当前账号尚未购买。只有购买者和卖家可以下载。',
-            notPurchasedItem: '此商品在 VRChat 商店出售，当前账号尚未拥有。只有拥有者可以下载。',
             rateShort: '请稍后重试',
             rate: 'VRChat 暂时限制了请求频率，请稍后重试。',
             timeoutShort: '请求超时',
@@ -606,7 +603,6 @@
             notInInventory: 'Этого предмета нет в инвентаре текущей учётной записи. Перезагрузите страницу и повторите попытку.',
             notPurchasedShort: 'Не куплен',
             notPurchased: 'Этот аватар продаётся в Avatar Marketplace, и ваш аккаунт его не покупал. Скачать его могут только покупатели и продавец.',
-            notPurchasedItem: 'Этот предмет продаётся в магазине VRChat, и у вашего аккаунта его нет. Скачать его могут только те, у кого он есть.',
             rateShort: 'Подождите и повторите',
             rate: 'VRChat временно ограничил число запросов. Немного подождите и повторите попытку.',
             timeoutShort: 'Время истекло',
@@ -1605,19 +1601,15 @@
             version: '6.1.0',
             en: ['The inventory search answers faster while you type, above all in large inventories. Its core is now written in Rust.',
                 'In Tampermonkey, large files are loaded in several parts at the same time. The extensions for Chrome and Opera do so if “Parallel downloading” is enabled in the browser’s flags. In the Firefox extension, switch it on in the popup.',
-                'The inventory search also finds what the VRChat shop sells, such as accessories by creators. Search by title, or by the name of the creator. Paid items can be downloaded by those who have them.',
                 'The sizes on the cards appear sooner.'],
             ja: ['インベントリの検索が、入力中により速く反応するようになりました。アイテムが多いほど効果があります。中心部分はRustで書き直しました。',
                 'Tampermonkeyでは、大きいファイルを分割して同時に読み込むようになりました。ChromeとOperaの拡張機能では、ブラウザのflagsで「Parallel downloading」を有効にすると分割されます。Firefoxの拡張機能では、ポップアップでオンにできます。',
-                'インベントリの検索で、クリエイター作のアクセサリーなど、VRChatのショップの商品も見つかるようになりました。商品名と作者名で探せます。有料の商品は、持っている人だけがダウンロードできます。',
                 'カードの容量が、より早く表示されるようになりました。'],
             zh: ['库存搜索在输入时响应更快，物品越多越明显。其核心部分已用 Rust 重写。',
                 '在 Tampermonkey 中，大文件会分成多个部分同时下载。Chrome 和 Opera 扩展在浏览器 flags 中启用“Parallel downloading”后也会如此。Firefox 扩展可在弹出窗口中开启。',
-                '库存搜索现在也能找到 VRChat 商店出售的商品，例如创作者制作的配饰。可按名称或创作者名称搜索。付费商品仅限拥有者下载。',
                 '卡片上的文件大小显示得更快。'],
             ru: ['Поиск в инвентаре быстрее отвечает во время ввода, особенно если предметов много. Его основа теперь написана на Rust.',
                 'В Tampermonkey большие файлы загружаются несколькими частями одновременно. Расширения для Chrome и Opera делают это, если во флагах браузера включена «Parallel downloading». В расширении для Firefox это включается во всплывающем окне.',
-                'Поиск в инвентаре находит и товары магазина VRChat, например аксессуары от авторов. Искать можно по названию или имени автора. Платные предметы могут скачать только те, у кого они есть.',
                 'Размеры на карточках появляются быстрее.'],
         },
         {
@@ -2034,7 +2026,6 @@
     }
 
     async function verifyDownloadPermission(asset) {
-        requireItemPurchase(asset);
         // Worlds, avatars, and items that the user looks for need no check here:
         // VRChat decides whether to return a URL.
         if (asset.spec.requiresInventory && !asset.skipsInventory) await verifyInventoryItem(asset);
@@ -2083,19 +2074,7 @@
         });
     }
 
-    // What VRChat's shop sells and the account does not have, as the search finds out.
-    // Its files are for the people who bought it, like those of the avatars for sale.
-    const unboughtItems = new Set();
-
-    function requireItemPurchase(asset) {
-        if (asset.inventoryItem || !unboughtItems.has(assetKey(asset))) return;
-        throw new VrcwError('not_purchased', 'The account does not have this item from the shop', {
-            details: { asset },
-        });
-    }
-
     async function getPackages(asset) {
-        requireItemPurchase(asset);
         if (asset.kind === 'image') return [{ platform: IMAGE_PLATFORM.id, assetUrl: asset.url }];
 
         const errors = [];
@@ -2679,14 +2658,12 @@
     // so each of them has to be read: slowly, and only once a month.
     const PUBLISHED_TYPES = Object.freeze(INVENTORY_TYPES.cosmetics.split(','));
     const TEMPLATE_ID_RE = new RegExp(`^invt_${UUID_PATTERN}$`);
-    // The shops of VRChat itself. They also sell what it makes with creators and brands.
-    const SHOP_IDS = Object.freeze([0, 1, 2].map(number => `esto_00000000-0000-0000-0000-00000000000${number}`));
     const TEMPLATE_INTERVAL_MS = 1000;
     const TEMPLATE_LIMIT = 200;
     const TEMPLATE_FAILURE_LIMIT = 3;
     const TEMPLATES_KEY = 'vrcwTemplates';
     // Changes whenever compactTemplate() keeps something else.
-    const TEMPLATES_FORMAT = 3;
+    const TEMPLATES_FORMAT = 2;
     const TEMPLATES_TTL_MS = 30 * 24 * 60 * 60 * 1000;
     // Found in public sources (item.md), in case no list has them.
     const KNOWN_TEMPLATES = Object.freeze([
@@ -2713,12 +2690,10 @@
         return searchableText(String(value || '').replace(/_/g, ' '));
     }
 
-    // What VRChat attaches to an item: its tags and collections, VRC+, and who made it.
-    function readTags({ tags, collections, flags, attribution }) {
+    // What VRChat attaches to an item: its tags and collections, and VRC+.
+    function readTags({ tags, collections, flags }) {
         const list = value => Array.isArray(value) ? value : [];
-        const makers = [attribution?.creator, attribution?.publisher].map(maker => String(maker?.customName || ''));
         return [...new Set([
-            ...makers.filter(name => !/^\s*vrchat\s*$/i.test(name)),
             ...list(tags).map(tag => String(tag).replace(/^author_tag_/, '')),
             ...list(collections).map(String),
             ...(list(flags).includes('vrc_plus_exclusive') ? ['VRC+'] : []),
@@ -2929,10 +2904,10 @@
 
     // The parts of a template that the search needs.
     function compactTemplate(id, template) {
-        const { name, itemType, itemTypeLabel, imageUrl, metadata, tags, collections, flags, attribution } = template;
+        const { name, itemType, itemTypeLabel, imageUrl, metadata, tags, collections, flags } = template;
         const { propId, propKind, avatarpartId, assetBundleId, animated, frames } = metadata || {};
         return {
-            id, name, itemType, itemTypeLabel, imageUrl, tags, collections, flags, attribution,
+            id, name, itemType, itemTypeLabel, imageUrl, tags, collections, flags,
             created_at: template.created_at,
             metadata: {
                 propId, propKind, avatarpartId, assetBundleId, animated, frames,
@@ -2953,7 +2928,6 @@
             work: (readRequest, isWanted) => loadTemplates(isWanted),
         };
         const templates = new Set();
-        const paid = new Set();
         const finished = new Set();
         const stored = readStoredTemplates();
         let lists = null;
@@ -2977,15 +2951,10 @@
 
         function addEntry({
             asset, effect, name, category, pictures, columns = 1, aliases = [],
-            tags = [], typeLabel = '', createdAt, isPaid = false,
+            tags = [], typeLabel = '', createdAt,
         }) {
             const key = assetKey(asset);
             const known = entries.get(key);
-            // Found by its price first and in the inventory later: the account has it now.
-            for (const item of [asset, effect].filter(Boolean)) {
-                if (isPaid && !known) unboughtItems.add(assetKey(item));
-                if (!isPaid) unboughtItems.delete(assetKey(item));
-            }
             if (known) {
                 const all = [...new Set([...known.aliases, ...aliases])];
                 if (all.length === known.aliases.length) return;
@@ -3022,7 +2991,6 @@
                     // When the item was created, not when the account received it.
                     // The user's own images share one template.
                     createdAt: !item.flags?.includes('ugc') && item.template_created_at || item.created_at,
-                    isPaid: paid.has(item.id),
                 });
             }
             catalog.onChange?.();
@@ -3070,26 +3038,12 @@
             for (const drop of drops) addTemplateIds(drop.templateIds);
         }
 
-        async function readShop(id) {
-            const shelves = await readList(`economy/store/shelves?storeId=${id}&hydrateListings=true`);
-            for (const listing of shelves.flatMap(shelf => shelf?.listings || [])) {
-                if (!listing || listing.archived || listing.active === false) continue;
-                // Free items, and those that VRChat has handed out, are for everyone.
-                const isPaid = listing.priceTokens > 0 ||
-                    listing.listingVariants?.some(variant => variant?.unitPriceTokens > 0);
-                const ids = (JSON.stringify(listing).match(/invt_[\w-]+/g) || []).filter(name => !templates.has(name));
-                if (isPaid) ids.forEach(name => paid.add(name));
-                addTemplateIds(ids);
-            }
-        }
-
         // These lists are the same for everyone and hardly change. The search
         // also works without them, so a failure is no reason for a message.
         async function readPublic(owned) {
             const steps = [
                 ...PUBLISHED_TYPES.map(type => [type, () => readPublished(type)]),
                 ['drops', readDrops],
-                ...SHOP_IDS.map(id => [id, () => readShop(id)]),
                 // What the inventory says about the same item is more precise.
                 ['props', () => owned.then(readProps)],
             ];
@@ -3136,11 +3090,7 @@
             finished.add(id);
             const item = stored.items[id];
             if (!item) return false;
-            const contents = item.metadata.inventoryItemsToInstantiate;
-            if (paid.has(id) && Array.isArray(contents)) {
-                contents.filter(name => !templates.has(name)).forEach(name => paid.add(name));
-            }
-            addTemplateIds(contents);
+            addTemplateIds(item.metadata.inventoryItemsToInstantiate);
             addItems([item]);
             return true;
         }
@@ -3917,9 +3867,7 @@
         client_verification_required: ({ noun, label }) =>
             [text.clientOnlyShort(label), text.clientOnly(noun)],
         not_in_inventory: () => [text.notInInventoryShort, text.notInInventory],
-        not_purchased: ({ isItem }) => [
-            text.notPurchasedShort, isItem ? text.notPurchasedItem : text.notPurchased,
-        ],
+        not_purchased: () => [text.notPurchasedShort, text.notPurchased],
         not_found: () => [text.idNotFound],
         not_image: () => [text.idNotImage],
         rate_limit: () => [text.rateShort, text.rate],
