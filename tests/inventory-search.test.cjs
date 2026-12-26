@@ -12,11 +12,15 @@ const injectionPoint = '    // Controls';
 assert.ok(source.includes(injectionPoint), 'test injection point missing');
 
 const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_API__ = {
-        AVATARS_PATH_RE,
-        createAvatarCatalog,
+        createListedCatalog,
+        MARKETPLACE,
+        PRIVATE_WORLDS,
+        PUBLIC_AVATARS,
+        SEARCH_PATHS,
         createCatalog,
-        INVENTORY_PATH_RE,
+        getPackages,
         KNOWN_TEMPLATES,
+        makeAvatar: id => makeAsset(ASSET_TYPES.avatar, id),
         pictureColumns,
         searchEntries,
         verifyDownloadPermission,
@@ -61,8 +65,10 @@ function createHarness(routes = {}, storage = new Map()) {
             getElementById() { return null; },
             head: { appendChild() {} },
         },
-        async fetch(url) {
+        async fetch(url, { credentials }) {
             const request = String(url).replace('https://vrchat.com/api/1', '');
+            // Cookies are for VRChat alone.
+            assert.equal(credentials, request.startsWith('/') ? 'include' : 'omit', request);
             requests.push(request);
             const [route, query] = request.split('?');
             const known = routes[route] ?? 404;
@@ -350,7 +356,7 @@ test('looks up a complete ID that is in none of the lists', async () => {
     });
     const catalog = api.createCatalog();
     const search = async value => {
-        await catalog.lookUp(value);
+        await catalog.lookUp({ value });
         return names(api, catalog, value);
     };
     assert.deepEqual(await search(`prop_${uuid(1)}`), ['0 Mug']);
@@ -361,11 +367,13 @@ test('looks up a complete ID that is in none of the lists', async () => {
     assert.deepEqual(titles(api, catalog, '', { category: 'sticker' }), ['']);
     // Photos are not searched, not even by ID.
     assert.deepEqual(await search(`file_${uuid(5)}`), []);
-    await assert.rejects(catalog.lookUp(`avp_${uuid(3)}`), error => error.code === 'forbidden');
-    await assert.rejects(catalog.lookUp(`prop_${uuid(9)}`), error => error.code === 'not_found');
+    await assert.rejects(catalog.lookUp({ value: `avp_${uuid(3)}` }), error => error.code === 'forbidden');
+    await assert.rejects(catalog.lookUp({ value: `prop_${uuid(9)}` }), error => error.code === 'not_found');
 
     const { length } = requests;
-    for (const value of ['', 'mug', 'prop_1234', `wrld_${uuid(1)}`, `avtr_${uuid(1)}`]) await catalog.lookUp(value);
+    for (const value of ['', 'mug', 'prop_1234', `wrld_${uuid(1)}`, `avtr_${uuid(1)}`]) {
+        await catalog.lookUp({ value });
+    }
     assert.equal(requests.length, length);
 });
 
@@ -376,15 +384,19 @@ test('shows one frame of an animation and the search on its own pages only', () 
     assert.equal(api.pictureColumns({ frames: 16 }), 1);
     assert.equal(api.pictureColumns(undefined), 1);
 
-    for (const page of ['/home/inventory', '/home/inventory/', '/home/inventory/photos', '/home/inventory/items/props']) {
-        assert.ok(api.INVENTORY_PATH_RE.test(page), page);
-    }
-    for (const page of ['/home', '/home/worlds', '/home/inventoryx', '/x/home/inventory']) {
-        assert.ok(!api.INVENTORY_PATH_RE.test(page), page);
-    }
-    for (const page of ['/home/avatars', '/home/avatars/']) assert.ok(api.AVATARS_PATH_RE.test(page), page);
-    for (const page of ['/home/avatar/avtr_1', '/home/avatars/x', '/home/favorites/avatar']) {
-        assert.ok(!api.AVATARS_PATH_RE.test(page), page);
+    const pages = {
+        inventory: ['/home/inventory', '/home/inventory/', '/home/inventory/photos', '/home/inventory/items/props'],
+        avatars: ['/home/avatars', '/home/avatars/'],
+        marketplace: ['/home/marketplace', '/home/marketplace/welcome', '/home/marketplace/wallet'],
+        worlds: ['/home/worlds', '/home/worlds/'],
+        none: ['/home', '/home/inventoryx', '/x/home/inventory', '/home/avatar/avtr_1', '/home/avatars/x',
+            '/home/favorites/avatar', '/home/marketplaces', '/home/world/wrld_1', '/home/worlds/x'],
+    };
+    for (const [expected, paths] of Object.entries(pages)) {
+        for (const page of paths) {
+            const found = Object.keys(api.SEARCH_PATHS).filter(name => api.SEARCH_PATHS[name].test(page));
+            assert.deepEqual(found, expected === 'none' ? [] : [expected], page);
+        }
     }
 });
 
@@ -420,11 +432,11 @@ const avatarRoutes = (avatars, { listed = {}, answers = {} } = {}) => {
     }
     return { ...routes, ...answers };
 };
-async function searchAvatars({ api }, value, options = {}, catalog = api.createAvatarCatalog()) {
+async function searchAvatars({ api }, value, options = {}, catalog = api.createListedCatalog(api.PUBLIC_AVATARS)) {
     const request = { value, order: 'match', limit: 10, ...options };
     await catalog.loadLists();
     let error = null;
-    await catalog.lookUp(value).catch(reason => { error = reason; });
+    await catalog.lookUp(request).catch(reason => { error = reason; });
     await catalog.work(() => request, () => true);
     for (let turn = 0; turn < 200 && catalog.view(request).isBusy; turn++) await new Promise(setImmediate);
     const view = catalog.view(request);
@@ -444,7 +456,7 @@ test('finds public avatars by name, author, tag, URL, and in the search of VRCha
     assert.deepEqual(found, ['My Catalogue', 'Robot Cat', 'Bird', 'Dog']);
     const [{ entry }] = view.hits;
     assert.equal(entry.url, `https://vrchat.com/home/avatar/avtr_${uuid(4)}`);
-    assert.equal(entry.label, 'by Maker');
+    assert.deepEqual(Array.from(entry.labels), ['by Maker']);
     assert.equal(entry.asset.kind, 'avatar');
     assert.ok(harness.requests.some(request => /marketplace=free.*search=cat&/.test(request)));
 
@@ -488,7 +500,7 @@ test('leaves out avatars that are deleted, private, or incomplete', async () => 
         const { view } = await searchAvatars(harness, `avtr_${uuid(1)}`);
         assert.equal(view.hits.length, 0, reason);
         assert.match(view.nothing, /deleted, is not public, or its data is incomplete/);
-        assert.equal(view.error, undefined, reason);
+        assert.ok(!view.error, reason);
     }
 
     // The lists themselves can say so as well: then VRChat is not even asked.
@@ -549,4 +561,179 @@ test('tells a failed avatar search from a missing avatar', async () => {
     assert.equal(failed.view.error.status, 500);
     status = 0;
     assert.deepEqual((await searchAvatars(flaky, `avtr_${uuid(1)}`, {}, failed.catalog)).names, ['Robot']);
+});
+
+const forSale = (number, name, extra = {}) => avatarOf(number, name, {
+    releaseStatus: 'private', tags: [], productId: `prod_${uuid(number)}`, authorId: `usr_${uuid(900)}`,
+    listingDate: `2025-03-${String(number).padStart(2, '0')}T00:00:00Z`, ...extra,
+});
+// The marketplace answers a page as VRChat does, sorted by the date of the listing.
+const marketRoutes = (avatars, purchases = [], extra = {}) => ({
+    ...avatarRoutes(avatars),
+    '/avatars/licensed': query => Number(query.get('offset')) ? [] : purchases,
+    '/auth/user': { id: `usr_${uuid(1)}` },
+    '/avatars': query => {
+        assert.equal(query.get('marketplace'), 'paid');
+        // Avatars for sale are private: a filter for public ones would hide them all.
+        assert.equal(query.get('releaseStatus'), null);
+        const offset = Number(query.get('offset'));
+        const found = avatars.filter(({ name }) => name.toLowerCase().includes(query.get('search') || ''));
+        const results = found.slice(offset, offset + Number(query.get('n')));
+        return { results, hasNext: offset + results.length < found.length, totalCount: found.length };
+    },
+    ...extra,
+});
+
+test('searches the marketplace by text, style, and purchase', async () => {
+    const [knight, dragon, robot, bought] = [
+        forSale(1, 'Knight', { styles: { primary: 'Fantasy', secondary: 'Human' } }),
+        forSale(2, 'Dragon', { styles: { primary: 'Fantasy', secondary: null } }),
+        forSale(3, 'Robot', { styles: { primary: 'Sci-Fi', secondary: 'Not Specified' } }),
+        forSale(4, 'Bought knight', { styles: { primary: 'Pop Culture' } }),
+    ];
+    const harness = createHarness(marketRoutes([knight, dragon, robot, bought], [bought]));
+    const catalog = harness.api.createListedCatalog(harness.api.MARKETPLACE);
+    const search = async (value, options) => (await searchAvatars(harness, value, options, catalog)).names;
+
+    assert.deepEqual(await search('knight'), ['Knight', 'Bought knight']);
+    assert.deepEqual(await search('', { category: 'fantasy' }), ['Dragon', 'Knight']);
+    assert.deepEqual(await search('', { category: 'scifi' }), ['Robot']);
+    assert.deepEqual(await search('knight', { category: 'fantasy' }), ['Knight']);
+    assert.deepEqual(await search('fantasy', { order: 'newest' }), ['Dragon', 'Knight']);
+    assert.deepEqual(await search('', { owner: 'owned' }), ['Bought knight']);
+    assert.deepEqual(await search('', { owner: 'sample', order: 'newest' }), ['Robot', 'Dragon', 'Knight']);
+    assert.deepEqual(await search('knight', { owner: 'sample' }), ['Knight']);
+    assert.deepEqual(await search(`avtr_${uuid(3)}`), ['Robot']);
+
+    const { view } = await searchAvatars(harness, 'bought', {}, catalog);
+    const [{ entry }] = view.hits;
+    assert.deepEqual(Array.from(entry.labels), ['by Maker', 'Purchased']);
+    assert.deepEqual(Array.from(entry.tags), ['Pop Culture']);
+    // The hit shows the ID; there is no page for it to link to.
+    assert.ok(!entry.url);
+    const paths = harness.requests.filter(request => request.startsWith('/avatars?'));
+    assert.ok(paths.some(path => path.includes('sort=listingDate&order=descending')));
+    assert.ok(paths.some(path => path.includes('sort=relevance&search=knight')));
+    // The purchases are known as a whole.
+    assert.ok(harness.requests.filter(request => request.startsWith('/avatars/licensed')).length <= 1);
+});
+
+test('leaves out avatars that are gone from the marketplace', async () => {
+    const [sold, deleted, unnamed, gone] = [
+        forSale(1, 'Test sold'), forSale(2, 'Test deleted'), forSale(3, 'Test unnamed'), forSale(4, 'Test gone'),
+    ];
+    const harness = createHarness(marketRoutes([sold, deleted, unnamed, gone], [], {
+        [`/avatars/${deleted.id}`]: { ...deleted, releaseStatus: 'hidden' },
+        [`/avatars/${unnamed.id}`]: { ...unnamed, name: '???' },
+        [`/avatars/${gone.id}`]: 404,
+    }));
+    const catalog = harness.api.createListedCatalog(harness.api.MARKETPLACE);
+    assert.deepEqual((await searchAvatars(harness, 'test', {}, catalog)).names, ['Test sold']);
+});
+
+test('hands out avatars for sale only to their buyers and their seller', async () => {
+    const avatar = forSale(1, 'Knight');
+    const packagesWith = async (purchases, extra = {}) => {
+        const { api } = createHarness(marketRoutes([avatar], purchases, extra));
+        return api.getPackages(api.makeAvatar(avatar.id));
+    };
+    await assert.rejects(packagesWith([]), error => error.code === 'not_purchased');
+    assert.equal((await packagesWith([avatar])).length, 1);
+    assert.equal((await packagesWith([], { '/auth/user': { id: avatar.authorId } })).length, 1);
+    // Without an answer, nobody has bought it.
+    await assert.rejects(packagesWith(500), error => error.status === 500);
+    await assert.rejects(packagesWith(429), error => error.code === 'rate_limit');
+    // Other avatars need no purchase, and no request for the purchases.
+    const free = createHarness(avatarRoutes([avatarOf(2, 'Free')]));
+    assert.equal((await free.api.getPackages(free.api.makeAvatar(`avtr_${uuid(2)}`))).length, 1);
+    assert.equal(free.requests.length, 1);
+});
+
+test('finds private worlds, and any world by its URL', async () => {
+    const worldOf = (number, name, extra = {}) => ({
+        id: `wrld_${uuid(number)}`, name, authorName: 'Builder', releaseStatus: 'private', tags: [],
+        thumbnailImageUrl: 'https://api.vrchat.cloud/api/1/image/x/1/256', created_at: '2025-01-01T00:00:00Z',
+        unityPackages: [{ platform: 'standalonewindows', assetUrl: fileUrl(number + 900) }], ...extra,
+    });
+    const [own, visited, favorite, published, other, deleted] = [
+        worldOf(1, 'Test own'), worldOf(2, 'Test visited'), worldOf(3, 'Test favorite'),
+        worldOf(4, 'Test public', { releaseStatus: 'public' }), worldOf(5, 'Elsewhere'),
+        worldOf(6, 'Test deleted'),
+    ];
+    const routes = {
+        '/worlds': query => query.get('user') === 'me' ? [own, deleted] : 400,
+        '/worlds/recent': [visited, published],
+        '/worlds/favorites': [favorite, published, { id: '???', name: '???', releaseStatus: 'hidden' }],
+    };
+    for (const world of [own, visited, favorite, published, other]) routes[`/worlds/${world.id}`] = world;
+    routes[`/worlds/${deleted.id}`] = { ...deleted, releaseStatus: 'hidden' };
+    const harness = createHarness(routes);
+    const catalog = harness.api.createListedCatalog(harness.api.PRIVATE_WORLDS);
+    const found = await searchAvatars(harness, 'test', {}, catalog);
+    assert.deepEqual(found.names, ['Test favorite', 'Test own', 'Test visited']);
+    assert.equal(found.view.hits[1].entry.url, `https://vrchat.com/home/world/${own.id}`);
+    // VRChat may refuse to search for private worlds. That is no error of the user.
+    assert.equal(found.error, null);
+    const nothing = await searchAvatars(harness, 'nowhere', {}, catalog);
+    assert.ok(!nothing.view.error);
+    assert.match(nothing.view.nothing, /does not list the private worlds of other people/);
+
+    for (const [world, name] of [[published, 'Test public'], [other, 'Elsewhere']]) {
+        const address = `https://vrchat.com/home/world/${world.id}/info`;
+        assert.deepEqual((await searchAvatars(harness, address, {}, catalog)).names, [name]);
+    }
+    assert.deepEqual((await searchAvatars(harness, 'public', {}, catalog)).names, []);
+    const gone = await searchAvatars(harness, deleted.id, {}, catalog);
+    assert.match(gone.view.nothing, /it was deleted/);
+});
+
+test('asks the community database only after the user has agreed', async () => {
+    const community = 'https://paw-api.amelia.fun/vrcx_search';
+    const [listed, removed, unlisted] = [
+        avatarOf(1, 'Community cat'), avatarOf(2, 'Community dog'), avatarOf(3, 'Community bird'),
+    ];
+    const answer = [listed, { ...removed }, { ...unlisted, releaseStatus: 'private' }];
+    const routes = avatarRoutes([listed, unlisted], {
+        answers: { [community]: answer, [`/avatars/${removed.id}`]: 404 },
+    });
+    const isAsked = ({ requests }) => requests.some(request => request.startsWith(community));
+
+    const without = createHarness(routes);
+    assert.deepEqual((await searchAvatars(without, 'community')).names, []);
+    assert.ok(!isAsked(without));
+
+    const agreed = new Map([['vrcwCommunitySearch', 'on']]);
+    const harness = createHarness(routes, agreed);
+    // VRChat confirms every hit.
+    assert.deepEqual((await searchAvatars(harness, 'community')).names, ['Community cat']);
+    assert.ok(harness.requests.includes(`${community}?n=50&search=community`));
+    assert.ok(!harness.requests.some(request => request.includes(unlisted.id)));
+    // An ID or the profile of an author stays between the user and VRChat.
+    const before = harness.requests.length;
+    await searchAvatars(harness, `avtr_${uuid(1)}`);
+    await searchAvatars(harness, `https://vrchat.com/home/user/usr_${uuid(7)}`);
+    assert.ok(!isAsked({ requests: harness.requests.slice(before) }));
+    assert.ok(harness.requests.some(request => request.includes(`marketplace=free&releaseStatus=public&metadata=true&sort=relevance&userId=usr_${uuid(7)}`)));
+
+    const broken = createHarness({ ...routes, [community]: 500 }, agreed);
+    const { view, error } = await searchAvatars(broken, 'community');
+    assert.equal(error, null);
+    assert.equal(view.note, 'PAW, the community database, did not answer.');
+});
+
+test('adds the items that VRChat lists as props', async () => {
+    const listed = (number, name, extra = {}) => ({
+        id: `prop_${uuid(number)}`, name, releaseStatus: 'public', _created_at: '2025-01-01T00:00:00Z', ...extra,
+    });
+    const { api } = createHarness({
+        '/inventory': inventory(item(1, 'Mug', 'prop', { ...prop(1), propKind: 1 })),
+        '/props': query => Number(query.get('offset')) ? [] : [
+            listed(1, 'Mug'), listed(2, 'Lamp'), listed(3, 'Deleted lamp', { releaseStatus: 'hidden' }),
+        ],
+    });
+    const catalog = api.createCatalog();
+    await catalog.loadLists();
+    assert.deepEqual(names(api, catalog, '', { order: 'ascending' }), ['1 Lamp', '1 Mug']);
+    // The inventory knows more about its own items.
+    assert.deepEqual(titles(api, catalog, '', { category: 'companion' }), ['Mug']);
 });

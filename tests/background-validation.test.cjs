@@ -124,6 +124,9 @@ test('repeats only the read-only API requests that the controls need', async () 
         `props/prop_${uuid}`, `avatarparts/avp_${uuid}`, `adminassetbundles/aab_${uuid}`, `file/file_${uuid}`, `analysis/file_${uuid}/12/security`,
         'inventory?n=100&offset=0&types=prop&archived=false', 'inventory/global', `inventory/inv_${uuid}`,
         'avatars?marketplace=free&search=cat&n=50&offset=0', 'avatars/favorites?n=50&offset=0',
+        'avatars/licensed?n=100&offset=0', 'avatars?marketplace=paid&sort=listingDate&n=50&offset=0',
+        'worlds?user=me&releaseStatus=private&n=100&offset=0', 'worlds/recent?n=100&offset=0',
+        'worlds/favorites?n=100&offset=0', 'props?n=100&offset=0',
         'inventory/drops', `inventory/template/invt_${uuid}`, 'cosmetics/index/portalskin',
     ];
     for (const path of allowed) {
@@ -135,12 +138,18 @@ test('repeats only the read-only API requests that the controls need', async () 
     assert.ok(requested.every(([, credentials, method]) => credentials === 'include' && !method));
 
     for (const url of [
-        `${base}avatars/licensed`, `${base}avatars/avtr_${uuid}/select`, `${base}inventory/template`, `${base}cosmetics/index/portalskin/x`,
+        `${base}avatars/avtr_${uuid}/select`, `${base}inventory/template`, `${base}cosmetics/index/portalskin/x`,
         `${base}auth/user/friends`, `${base}auth`, `${base}users/usr_${uuid}`, `${base}file/file_${uuid}/7/file`,
+        `${base}worlds/active`, `${base}props/x`, 'https://paw-api.amelia.fun/', 'https://paw-api.amelia.fun.example.com/vrcx_search?search=cat',
         'https://example.com/api/1/auth/user', 'http://vrchat.com/api/1/auth/user', 'not a url', undefined,
     ]) assert.equal((await get(url)).ok, false, String(url));
     assert.equal((await get(`${base}auth/user`, { url: 'https://example.com/' })).ok, false);
     assert.equal(requested.length, allowed.length);
+
+    // The community database learns nothing about the account.
+    const community = 'https://paw-api.amelia.fun/vrcx_search?n=50&search=cat';
+    assert.equal((await get(community)).ok, true);
+    assert.deepEqual(requested.at(-1).slice(0, 2), [community, 'omit']);
 });
 
 test('reads only the first bytes of a file and then drops the connection', async () => {

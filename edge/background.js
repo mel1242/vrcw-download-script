@@ -65,9 +65,9 @@ const ASSET_RULES = Object.freeze({
 // The only read-only endpoints the website controls need.
 const API_PATH_RE = new RegExp(`^/api/1/(?:${[
     'auth/user',
-    `worlds/wrld_${UUID_PATTERN}(?:/files)?`,
-    `avatars(?:/favorites|/avtr_${UUID_PATTERN})?`,
-    `props/prop_${UUID_PATTERN}`,
+    `worlds(?:/recent|/favorites|/wrld_${UUID_PATTERN}(?:/files)?)?`,
+    `avatars(?:/favorites|/licensed|/avtr_${UUID_PATTERN})?`,
+    `props(?:/prop_${UUID_PATTERN})?`,
     `avatarparts/avp_${UUID_PATTERN}`,
     `adminassetbundles/aab_${UUID_PATTERN}`,
     'file/file_[0-9a-zA-Z-]+',
@@ -75,11 +75,14 @@ const API_PATH_RE = new RegExp(`^/api/1/(?:${[
     `inventory(?:/global|/drops|/inv_${UUID_PATTERN}|/template/invt_${UUID_PATTERN})?`,
     'cosmetics/index/[a-z]+',
 ].join('|')})$`);
+// The database of the community, which the user has to switch on. It gets no cookies.
+const COMMUNITY_URL = 'https://paw-api.amelia.fun/vrcx_search?';
 
 function isAllowedApiRequest(value) {
     try {
         const url = new URL(value);
-        return url.origin === 'https://vrchat.com' && API_PATH_RE.test(url.pathname);
+        return url.href.startsWith(COMMUNITY_URL) ||
+            (url.origin === 'https://vrchat.com' && API_PATH_RE.test(url.pathname));
     } catch {
         return false;
     }
@@ -87,7 +90,7 @@ function isAllowedApiRequest(value) {
 
 async function readApi(url) {
     const response = await fetch(url, {
-        credentials: 'include',
+        credentials: url.startsWith(COMMUNITY_URL) ? 'omit' : 'include',
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
