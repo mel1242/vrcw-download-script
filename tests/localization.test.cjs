@@ -107,6 +107,11 @@ test('shows errors in the browser language with the matching asset name', () => 
     assert.match(hidden(makeAsset(specs.world, `wrld_${id}`)), /^このワールドには.*Android版.*アップロードしたアカウント/);
     // Uploading is unrelated to inventory items, so the hint is left out.
     assert.match(hidden(makeAsset(specs.prop, `prop_${id}`)), /^このアイテムには.*公開していません。$/);
+    // Whatever no other text fits.
+    for (const error of [new VrcwError('download_failed', ''), new VrcwError('http', '', { status: 500 }), new TypeError(), undefined]) {
+        assert.deepEqual({ ...humanError(error) }, { short: 'エラー(114514)', full: 'エラー(114514)' });
+    }
+    assert.notEqual(humanError(new VrcwError('timeout', '')).short, 'エラー(114514)');
 });
 
 test('extension popup and description are translated consistently', () => {
@@ -169,6 +174,45 @@ test('loads card sizes two at a time and pauses after a rate limit', async () =>
     assert.deepEqual(started, ['a', 'b', 'c']);
     assert.equal(timers.length, 1);
     assert.ok(timers[0].delay > 50_000 && timers[0].delay <= 60_000);
+});
+
+test('sends nothing to VRChat until a rate limit has ended', async () => {
+    let now = 1_800_000_000_000;
+    let retryAfter = null;
+    let requests = 0;
+    class Clock extends Date { static now() { return now; } }
+    const api = load(['ja'], {
+        Date: Clock,
+        async fetch() {
+            requests++;
+            return { ok: false, status: 429, headers: { get: name => name === 'Retry-After' ? retryAfter : null } };
+        },
+    });
+    const isRefused = async (path = 'test') => {
+        const before = requests;
+        await assert.rejects(api.requestJson(path), error => error?.status === 429);
+        return requests - before;
+    };
+    assert.equal(await isRefused(), 1);
+    now += 59_999;
+    assert.equal(await isRefused(), 0);
+    // Other hosts have nothing to do with it.
+    assert.equal(await isRefused('https://example.com/'), 1);
+    now += 1;
+    // VRChat may ask for more time, but a shorter one does not count.
+    retryAfter = '90';
+    assert.equal(await isRefused(), 1);
+    now += 89_999;
+    assert.equal(await isRefused(), 0);
+    now += 1;
+    retryAfter = '5';
+    assert.equal(await isRefused(), 1);
+    now += 59_999;
+    assert.equal(await isRefused(), 0);
+
+    assert.equal(api.humanError(new api.VrcwError('rate_limit', '')).full, '過剰アクセスです（429）');
+    assert.equal(api.text.rateLeft(45), '残り時間 45秒');
+    assert.equal(api.text.rateUntil('14:31:10'), 'アクセス可能時間 14:31:10');
 });
 
 test('loads more card sizes at once over HTTP/2 and HTTP/3, until a rate limit', async () => {

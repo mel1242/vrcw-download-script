@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      6.1.0
+// @version      6.1.1
 // @description  Adds VRCW world, VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、VRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
@@ -34,7 +34,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '6.1.0';
+    const SCRIPT_VERSION = '6.1.1';
     const makeUniqueId = () => globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const INSTANCE_ID = makeUniqueId();
@@ -153,7 +153,6 @@
     const PRELOADS_AT_ONCE = 2;
     const PRELOADS_AT_ONCE_MULTIPLEXED = 4;
     const HEADER_BYTES = 16;
-    const PLATFORM_STORAGE_KEY = 'vrcwDownloader.preferredPlatform';
 
     // Stop an older copy if the script/extension is re-injected without a reload.
     document.dispatchEvent(new Event(DISPOSE_EVENT));
@@ -192,8 +191,10 @@
             notInInventory: 'This item is not in the signed-in account\'s inventory. Reload the page and retry.',
             notPurchasedShort: 'Not purchased',
             notPurchased: 'This avatar is sold in the Avatar Marketplace, and your account has not bought it. Only its buyers and its seller can download it.',
-            rateShort: 'Wait and retry',
-            rate: 'VRChat temporarily rate-limited requests. Wait a moment and retry.',
+            inPreparation: 'In preparation',
+            rate: 'Too many requests (429)',
+            rateLeft: seconds => `Time left: ${seconds} s`,
+            rateUntil: time => `Access possible at ${time}`,
             timeoutShort: 'Timed out',
             timeout: 'VRChat took too long to respond. Please retry.',
             noPackagesShort: 'No bundles',
@@ -216,8 +217,7 @@
             whitelist: extension => `Add ${extension} to Whitelisted File Extensions in Tampermonkey > Settings > Downloads.`,
             permissionShort: 'Allow downloads',
             permission: 'Grant Tampermonkey the browser downloads permission.',
-            genericShort: 'Error — retry',
-            generic: 'The download could not be completed. Open the console for details.',
+            generic: 'Error (114514)',
             latest: 'Latest',
             versionColumns: ['Version', 'Size', 'Date'],
             versionCount: count => `Versions: ${count}`,
@@ -278,7 +278,7 @@
             searchElsewhere: count => `Nothing in this category. Found in other categories: ${count}`,
             searchProgress: (done, total) => `Loading items that you do not own… ${done}/${total}`,
             searchMore: count => `Show ${count} more`,
-            searchShown: count => `Shown: ${count}`,
+            searchShown: (shown, total) => `Found: ${total}, shown: ${shown}`,
             searchNext: 'Show more',
             author: name => `by ${name}`,
             exactMatch: 'Exact match',
@@ -329,8 +329,10 @@
             notInInventory: 'このアイテムは、ログイン中のアカウントのインベントリにありません。ページを再読み込みして、もう一度お試しください。',
             notPurchasedShort: '未購入',
             notPurchased: 'このアバターはAvatar Marketplaceの販売品で、ログイン中のアカウントでは購入していません。ダウンロードできるのは購入者と販売者だけです。',
-            rateShort: '少し待って再試行',
-            rate: 'VRChatがリクエストを一時的に制限しています。少し待ってから、もう一度お試しください。',
+            inPreparation: '準備中',
+            rate: '過剰アクセスです（429）',
+            rateLeft: seconds => `残り時間 ${seconds}秒`,
+            rateUntil: time => `アクセス可能時間 ${time}`,
             timeoutShort: 'タイムアウト',
             timeout: 'VRChatからの応答に時間がかかりすぎました。もう一度お試しください。',
             noPackagesShort: 'バンドルなし',
@@ -353,8 +355,7 @@
             whitelist: extension => `TampermonkeyのSettings > DownloadsにあるWhitelisted File Extensionsに、${extension}を追加してください。`,
             permissionShort: 'ダウンロードを許可',
             permission: 'Tampermonkeyに、ブラウザーのダウンロード権限を許可してください。',
-            genericShort: 'エラー・再試行',
-            generic: 'ダウンロードを完了できませんでした。詳しくはコンソールを確認してください。',
+            generic: 'エラー(114514)',
             latest: '最新',
             versionColumns: ['バージョン', 'サイズ', '日付'],
             versionCount: count => `${count}件のバージョン`,
@@ -415,7 +416,7 @@
             searchElsewhere: count => `このカテゴリにはありません。ほかのカテゴリに${count}件あります。`,
             searchProgress: (done, total) => `所持していないアイテムも読み込んでいます… ${done}/${total}`,
             searchMore: count => `あと${count}件を表示`,
-            searchShown: count => `${count}件を表示中`,
+            searchShown: (shown, total) => `${total}件中${shown}件を表示中`,
             searchNext: 'さらに表示',
             author: name => `作者: ${name}`,
             exactMatch: '全体一致',
@@ -466,8 +467,10 @@
             notInInventory: '当前登录账号的库存中没有此物品。请刷新页面后重试。',
             notPurchasedShort: '未购买',
             notPurchased: '此虚拟形象在 Avatar Marketplace 出售，当前账号尚未购买。只有购买者和卖家可以下载。',
-            rateShort: '请稍后重试',
-            rate: 'VRChat 暂时限制了请求频率，请稍后重试。',
+            inPreparation: '准备中',
+            rate: '访问过于频繁（429）',
+            rateLeft: seconds => `剩余时间 ${seconds} 秒`,
+            rateUntil: time => `可访问时间 ${time}`,
             timeoutShort: '请求超时',
             timeout: 'VRChat 响应时间过长，请重试。',
             noPackagesShort: '没有资源包',
@@ -490,8 +493,7 @@
             whitelist: extension => `请在 Tampermonkey 的 Settings > Downloads 中，将 ${extension} 添加到 Whitelisted File Extensions。`,
             permissionShort: '请允许下载',
             permission: '请授予 Tampermonkey 浏览器下载权限。',
-            genericShort: '出错，请重试',
-            generic: '下载未能完成，详情请查看控制台。',
+            generic: '错误(114514)',
             latest: '最新',
             versionColumns: ['版本', '大小', '日期'],
             versionCount: count => `共 ${count} 个版本`,
@@ -552,7 +554,7 @@
             searchElsewhere: count => `此类别中没有结果。其他类别中有 ${count} 项。`,
             searchProgress: (done, total) => `正在加载你未拥有的物品… ${done}/${total}`,
             searchMore: count => `再显示 ${count} 项`,
-            searchShown: count => `已显示 ${count} 项`,
+            searchShown: (shown, total) => `共 ${total} 项，已显示 ${shown} 项`,
             searchNext: '显示更多',
             author: name => `作者：${name}`,
             exactMatch: '完全匹配',
@@ -603,8 +605,10 @@
             notInInventory: 'Этого предмета нет в инвентаре текущей учётной записи. Перезагрузите страницу и повторите попытку.',
             notPurchasedShort: 'Не куплен',
             notPurchased: 'Этот аватар продаётся в Avatar Marketplace, и ваш аккаунт его не покупал. Скачать его могут только покупатели и продавец.',
-            rateShort: 'Подождите и повторите',
-            rate: 'VRChat временно ограничил число запросов. Немного подождите и повторите попытку.',
+            inPreparation: 'Готовится',
+            rate: 'Слишком много запросов (429)',
+            rateLeft: seconds => `Осталось: ${seconds} с`,
+            rateUntil: time => `Доступ откроется в ${time}`,
             timeoutShort: 'Время истекло',
             timeout: 'VRChat слишком долго не отвечает. Повторите попытку.',
             noPackagesShort: 'Нет пакетов',
@@ -627,8 +631,7 @@
             whitelist: extension => `Добавьте ${extension} в список Whitelisted File Extensions в Tampermonkey: Settings > Downloads.`,
             permissionShort: 'Разрешите скачивание',
             permission: 'Предоставьте Tampermonkey разрешение браузера на скачивание файлов.',
-            genericShort: 'Ошибка, повторите',
-            generic: 'Не удалось завершить скачивание. Подробности см. в консоли.',
+            generic: 'Ошибка (114514)',
             latest: 'Последняя',
             versionColumns: ['Версия', 'Размер', 'Дата'],
             versionCount: count => `Версий: ${count}`,
@@ -689,7 +692,7 @@
             searchElsewhere: count => `В этой категории ничего нет. Найдено в других: ${count}`,
             searchProgress: (done, total) => `Загружаются предметы, которых у вас нет… ${done}/${total}`,
             searchMore: count => `Показать ещё ${count}`,
-            searchShown: count => `Показано: ${count}`,
+            searchShown: (shown, total) => `Найдено: ${total}, показано: ${shown}`,
             searchNext: 'Показать ещё',
             author: name => `Автор: ${name}`,
             exactMatch: 'Точное совпадение',
@@ -885,6 +888,17 @@
             text-overflow: ellipsis;
         }
 
+        /* The rate limit: a line, or two where it is narrow, and the time centered below. */
+        .vrcw-wait {
+            display: inline-block;
+            max-width: 100%;
+            line-height: 1.4;
+            white-space: normal;
+            font-variant-numeric: tabular-nums;
+        }
+        .vrcw-wait > span { display: inline-block; white-space: nowrap; }
+        .vrcw-wait > .vrcw-wait-until { display: block; text-align: center; }
+
         .vrcw-ver-trigger .vrcw-lbl > span { white-space: nowrap; }
 
         .vrcw-ver { position: relative; display: flex; flex: 0 1 auto; min-width: 0; }
@@ -969,6 +983,8 @@
         .vrcw-overlay .vrcw-dl-btn:is([data-busy], .ok) ~ .vrcw-ver,
         .vrcw-overlay .vrcw-dl-btn.err ~ .vrcw-ver:last-child { display: none; }
         .vrcw-overlay .vrcw-dl-btn.err { flex-shrink: 1; }
+        .vrcw-overlay .vrcw-dl-btn:has(.vrcw-wait) ~ .vrcw-ver { display: none; }
+        .vrcw-overlay .vrcw-lbl:has(.vrcw-wait) { text-box: normal; padding-block: 2px; line-height: 1.4; }
         .vrcw-overlay .vrcw-dl-btn.err + .vrcw-ver:not(:last-child) { flex-shrink: 99; }
 
         /* The ID above a picture and the title below it. */
@@ -1028,6 +1044,7 @@
         .vrcw-ver-item:hover { background: #064b5c; }
         .vrcw-ver-item.active { color: #6ae3f9; background: rgba(6, 75, 92, .55); }
         .vrcw-ver-msg { max-width: 310px; }
+        .vrcw-ver-msg:has(.vrcw-wait) { width: max-content; max-width: calc(100vw - 20px); }
         .vrcw-ver-msg.err { color: #ff9a9a; }
         button.vrcw-ver-msg { cursor: pointer; }
         button.vrcw-ver-msg:hover { background: #333; }
@@ -1195,6 +1212,8 @@
             max-height: min(640px, calc(100vh - 210px));
             overflow-y: auto;
             overscroll-behavior: contain;
+            /* render() keeps the place. */
+            overflow-anchor: none;
             color: #fff;
             background: #181b1f;
             border: 2px solid #064b5c;
@@ -1301,6 +1320,7 @@
         .vrcw-search-status { padding: 7px 12px; color: #9c9c9c; }
         .vrcw-search-status:empty { display: none; }
         .vrcw-search-status.err { color: #ff9a9a; }
+        .vrcw-search-status .vrcw-wait { display: block; width: fit-content; color: #ff9a9a; }
         .vrcw-search-community {
             display: flex;
             align-items: center;
@@ -1547,6 +1567,15 @@
     let apiPausedUntil = 0;
     let preloadLimit = PRELOADS_AT_ONCE;
 
+    // seconds: what VRChat asks for, if it says so.
+    function pauseApi(seconds = 0) {
+        apiPausedUntil = Date.now() + Math.max(API_PAUSE_MS, seconds * 1000);
+    }
+
+    function isApiPaused() {
+        return apiPausedUntil > Date.now();
+    }
+
     // HTTP/2 and HTTP/3 (QUIC) carry many requests over one connection, so more of them
     // at once do not hold up those of the page. A rate limit ends that until a reload.
     function findPreloadLimit() {
@@ -1597,6 +1626,33 @@
     const UPDATE_URL = 'https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js';
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
+        {
+            version: '6.1.1',
+            en: ['In the searches for public avatars and in the marketplace, the download button and the version menu now say “In preparation” if you have not bought the avatar or VRChat does not give your account its download URL.',
+                'The searches for public avatars and in the marketplace now find a name by any part of it, even a single letter. For that, they also look through VRChat’s list, up to 10,000 avatars, while the search is open. Tags and authors are found by a single letter as well, also in the inventory.',
+                'The searches show all their hits: scroll down to see the next ones.',
+                'The platform menu always starts with PC. Another platform that you choose applies to that one item only, and no longer to all others after a reload or on the next page.',
+                'If VRChat reports too many requests (429), a message counts down the seconds and shows the time from which access is possible again. Until then, no requests are sent to VRChat’s API.',
+                'Errors with an unknown cause are now shown as “Error (114514)”.'],
+            ja: ['公開アバターとMarketplaceの検索で、購入していないアバターや、VRChatがダウンロードURLを公開していないアバターの、ダウンロードボタンとバージョンのメニューの表示を「準備中」に変更しました。',
+                '公開アバターとMarketplaceの検索で、名前の一部だけでも、1文字だけでも見つかるようになりました。そのために、検索欄を開いている間、VRChatの一覧も最大10,000体まで読み込んで探します。タグと作者名も1文字で見つかります（インベントリも同じです）。',
+                '検索で見つかったものをすべて表示するようになりました。下にスクロールすると続きが出ます。',
+                'プラットフォームの選択は、常にPCから始まるようになりました。ほかのプラットフォームを選んでも、そのアイテムだけに適用されます。ページの更新や移動の後に、ほかのアイテムまで変わることはありません。',
+                'VRChatから「アクセスが多すぎる」（429）と返されたときに、残り時間のカウントダウンと、アクセス可能になる時刻を表示するようになりました。それまでは、VRChatのAPIに問い合わせません。',
+                '原因が分からないエラーは「エラー(114514)」と表示するようになりました。'],
+            zh: ['在公开虚拟形象和市场的搜索中，如果虚拟形象未购买，或 VRChat 未向当前账号提供下载链接，下载按钮和版本菜单现在显示“准备中”。',
+                '在公开虚拟形象和市场的搜索中，现在只需输入名称的任意部分，甚至一个字符即可找到。为此，在搜索框打开期间，还会查找 VRChat 列表中的最多 10,000 个虚拟形象。标签和作者也可以用一个字符找到，库存搜索同样如此。',
+                '搜索现在会显示全部结果：向下滚动即可查看后续结果。',
+                '平台菜单现在始终从 PC 开始。选择其他平台只对该物品有效，刷新或切换页面后不会再影响其他物品。',
+                '当 VRChat 返回访问过于频繁（429）时，会显示剩余时间的倒计时和可再次访问的时间。在此之前不会向 VRChat 的 API 发送请求。',
+                '原因不明的错误现在显示为“错误(114514)”。'],
+            ru: ['В поиске публичных аватаров и в маркетплейсе кнопка скачивания и меню версий теперь показывают «Готовится», если аватар не куплен или VRChat не даёт вашему аккаунту ссылку на скачивание.',
+                'Поиск публичных аватаров и поиск в маркетплейсе теперь находят название по любой его части, даже по одной букве. Для этого, пока поиск открыт, просматривается и список VRChat, до 10 000 аватаров. Теги и авторы тоже находятся по одной букве, в том числе в инвентаре.',
+                'Поиск показывает все результаты: прокрутите список вниз, чтобы увидеть следующие.',
+                'В меню платформ сначала всегда выбран PC. Другая выбранная платформа действует только для этого предмета и больше не переносится на остальные после обновления или перехода на другую страницу.',
+                'Если VRChat сообщает о слишком большом числе запросов (429), показываются обратный отсчёт и время, когда доступ снова откроется. До этого запросы к API VRChat не отправляются.',
+                'Ошибки с неизвестной причиной теперь показываются как «Ошибка (114514)».'],
+        },
         {
             version: '6.1.0',
             en: ['The inventory search answers faster while you type, above all in large inventories. Its core is now written in Rust.',
@@ -1764,8 +1820,10 @@
                 signal: AbortSignal.timeout(API_TIMEOUT_MS),
             });
             if (!response.ok) {
-                const { status } = response;
-                throw new VrcwError('http', `VRChat API returned HTTP ${status}`, { status });
+                const { status, headers } = response;
+                throw new VrcwError('http', `VRChat API returned HTTP ${status}`, {
+                    status, details: { retryAfter: Number(headers?.get('Retry-After')) || 0 },
+                });
             }
             return await response.json();
         } catch (error) {
@@ -1853,6 +1911,10 @@
     async function requestJson(path) {
         const url = new URL(path, API_URL).href;
         const isAnonymous = !url.startsWith(API_URL);
+        // Another refusal would only make the wait longer than what the user was told.
+        if (!isAnonymous && isApiPaused()) {
+            throw new VrcwError('http', 'Waiting for the rate limit to end', { status: 429 });
+        }
         try {
             try {
                 return await requestJsonNative(url, isAnonymous);
@@ -1863,7 +1925,7 @@
                 throw error;
             }
         } catch (error) {
-            if (error?.status === 429 && !isAnonymous) apiPausedUntil = Date.now() + API_PAUSE_MS;
+            if (error?.status === 429 && !isAnonymous) pauseApi(error.details?.retryAfter);
             throw error;
         }
     }
@@ -2078,7 +2140,8 @@
         if (asset.kind === 'image') return [{ platform: IMAGE_PLATFORM.id, assetUrl: asset.url }];
 
         const errors = [];
-        for (const suffix of asset.kind === 'world' ? ['', '/files'] : ['']) {
+        const suffixes = asset.kind === 'world' ? ['', '/files'] : [''];
+        for (const suffix of suffixes) {
             const data = await getAssetData(asset, suffix).catch(error => { errors.push(error); });
             const packages = readAssetPackages(asset, data);
             if (!packages.length) continue;
@@ -2091,6 +2154,9 @@
         if (apiError) throw mapApiError(apiError, asset);
         const transportError = errors.find(error => ['timeout', 'network'].includes(error?.code));
         if (transportError) throw transportError;
+        // Without any answer about the asset, nobody knows whether it has bundles.
+        const unknownError = errors.length === suffixes.length && errors.find(error => error?.status !== 404);
+        if (unknownError) throw unknownError;
         throw new VrcwError('no_packages', 'No downloadable bundles were returned', {
             details: { asset },
         });
@@ -2434,7 +2500,7 @@
             return info;
         } catch (error) {
             console.debug('[VRChat Assets] File check skipped:', error);
-            if (error?.status === 429) apiPausedUntil = Date.now() + API_PAUSE_MS;
+            if (error?.status === 429) pauseApi();
             return null;
         }
     }
@@ -2652,7 +2718,6 @@
     const SEARCH_MAX_PAGES = 50;
     // Shorter parts would match almost every ID.
     const MIN_ID_QUERY = 3;
-    const MIN_TAG_QUERY = 2;
     // VRChat lists all its cosmetics. Of the other items that the account does not
     // own, it only lists the IDs of the templates that it has handed out ("drops"),
     // so each of them has to be read: slowly, and only once a month.
@@ -2718,7 +2783,7 @@
         return {
             query,
             tag,
-            hasTag: query.startsWith('#') || tag.length >= MIN_TAG_QUERY,
+            hasTag: query.startsWith('#') || Boolean(tag),
             hasId: query.length >= MIN_ID_QUERY,
         };
     }
@@ -3070,7 +3135,8 @@
             });
             lists = Promise.all([owned, readPublic(owned)]).then(() => {
                 catalog.isLoading = false;
-                listsExpireAt = Date.now() + (catalog.error ? INVENTORY_RETRY_MS : CACHE_TTL_MS);
+                listsExpireAt = catalog.error?.code === 'rate_limit' ? apiPausedUntil
+                    : Date.now() + (catalog.error ? INVENTORY_RETRY_MS : CACHE_TTL_MS);
                 catalog.onChange?.();
             });
             return lists;
@@ -3189,10 +3255,16 @@
     const isPublic = data => isIntact(data) && data.releaseStatus === 'public';
     const isPrivate = data => isIntact(data) && data.releaseStatus === 'private';
 
+    // VRChat's search can miss parts of words. So its list is read as well, a page at a
+    // time, to find every name that contains the text.
+    const BROWSE_MAX_PAGES = 200;
+    const PAGE_INTERVAL_MS = 500;
+
     // What the search boxes look through:
     //   lists         read as a whole, as soon as the user opens the search
     //   searchPath    VRChat's own search for a text, or '' if it is of no use;
     //                 isSearchOptional: a refusal is not worth a message
+    //   browsePath    the list to read for hits that VRChat's own search does not have
     //   isListed      whether something belongs to the hits of a text
     //   isAvailable   whether it may be shown to those who enter its ID or URL
     const PUBLIC_AVATARS = Object.freeze({
@@ -3205,7 +3277,8 @@
         ],
         searchPath: query => query &&
             `avatars?marketplace=free&releaseStatus=public&metadata=true&sort=relevance&${query}`,
-        maxPages: 4,
+        browsePath: 'avatars?marketplace=free&releaseStatus=public&metadata=true&sort=listingDate&order=descending',
+        maxPages: 40,
         isListed: isPublic,
         isAvailable: isPublic,
         hasUrl: true,
@@ -3224,7 +3297,8 @@
         searchPath: (query, { order, owner }) => owner === 'owned' ? ''
             : `avatars?marketplace=paid&metadata=true&sort=${
                 MARKETPLACE_ORDERS[query || order !== 'match' ? order : 'ascending']}${query && `&${query}`}`,
-        maxPages: 10,
+        browsePath: `avatars?marketplace=paid&metadata=true&sort=${MARKETPLACE_ORDERS.ascending}`,
+        maxPages: 40,
         isListed: data => isPrivate(data) || isIntact(data) && isForSale(data),
         isAvailable: isIntact,
         getOwned: getPurchases,
@@ -3293,6 +3367,7 @@
         let listError = null;
         let lastWork = null;
         let isWorking = false;
+        let wake = null;
         return catalog;
 
         function describe(data) {
@@ -3350,7 +3425,8 @@
                 listError = errors.length === source.lists.length ? mapApiError(errors[0]) : null;
                 catalog.error = listError?.code === 'auth' ? listError : null;
                 catalog.isLoading = false;
-                listsExpireAt = Date.now() + (errors.length ? INVENTORY_RETRY_MS : CACHE_TTL_MS);
+                listsExpireAt = errors.some(({ status }) => status === 429) ? apiPausedUntil
+                    : Date.now() + (errors.length ? INVENTORY_RETRY_MS : CACHE_TTL_MS);
                 catalog.onChange?.();
                 resume();
             });
@@ -3371,32 +3447,65 @@
             // The profile of an author: what this person has made.
             const author = query.match(USER_ID_RE);
             if (author) return source.searchPath(`userId=${author[0]}`, request);
-            // One Latin letter would match almost everything, and an address nothing.
-            if (/^[\x20-\x7e]$|(?:avtr|wrld)_|vrchat\.com|^https?:/.test(query)) return '';
+            // An address would match nothing.
+            if (/(?:avtr|wrld)_|vrchat\.com|^https?:/.test(query)) return '';
             return source.searchPath(query && `search=${encodeURIComponent(query)}`, request);
         }
 
-        function hasNextPage(request) {
-            const search = searches.get(searchPath(request));
-            return Boolean(search?.hasNext && search.pages < source.maxPages);
+        // First what VRChat finds for the text, then the list in which to look for it.
+        function nextPage(request) {
+            const path = searchPath(request);
+            const search = searches.get(path);
+            if (!search) return null;
+            const query = queryOf(request);
+            const maxPages = query ? source.maxPages : BROWSE_MAX_PAGES;
+            if (search.hasNext && search.pages < maxPages) return { path, needsPause: search.pages > 0 };
+            if (!source.browsePath || !query || USER_ID_RE.test(query)) return null;
+            const browsed = searches.get(source.browsePath);
+            return !browsed || browsed.hasNext && browsed.pages < BROWSE_MAX_PAGES
+                ? { path: source.browsePath, isBrowsing: true, needsPause: browsed?.pages > 0 } : null;
+        }
+
+        // A text needs all its hits, to have the best ones first. Without a text, VRChat
+        // sends the avatars in order: as many as the user wants to see are enough.
+        function missingPage(request, found) {
+            return queryOf(request) || found.length < request.limit ? nextPage(request) : null;
         }
 
         async function searchNextPage(request) {
-            const path = searchPath(request);
+            const { path, isBrowsing } = nextPage(request) || { path: searchPath(request) };
             if (!path) return;
+            const query = queryOf(request);
+            // One Latin letter is no text to search for everywhere: VRChat may refuse it.
+            const isLetter = /^[\x20-\x7e]$/.test(query);
             if (!searches.has(path)) {
                 searches.set(path, { listed: new Set(), pages: 0, offset: 0, hasNext: true, reading: null });
-                const query = queryOf(request);
-                if (source.hasCommunity && isCommunityWanted() && !USER_ID_RE.test(query)) {
+                if (source.hasCommunity && isCommunityWanted() && !isBrowsing && !isLetter &&
+                    !USER_ID_RE.test(query)) {
                     void searchCommunity(query, searches.get(path));
                 }
             }
             const search = searches.get(path);
-            search.reading ||= readSearchPage(path, search).finally(() => { search.reading = null; });
+            search.reading ||= (isBrowsing ? browse(path, search)
+                : readSearchPage(path, search, source.isSearchOptional || isLetter))
+                .finally(() => { search.reading = null; });
             await search.reading;
         }
 
-        async function readSearchPage(path, search) {
+        // An addition to the search, so that a failure is not worth a message.
+        async function browse(path, search) {
+            try {
+                await readSearchPage(path, search);
+            } catch (error) {
+                console.debug('[VRChat Assets] List not read further:', error);
+                // work() waits until VRChat accepts requests again; lookUp() tries the rest.
+                searches.set(path, search);
+                search.hasNext = error?.code === 'rate_limit';
+                search.isInterrupted = !search.hasNext;
+            }
+        }
+
+        async function readSearchPage(path, search, isOptional) {
             try {
                 const { items, hasNext } = await readPage(path, LIST_SIZE / 2, search.offset);
                 for (const entry of addEntries(items)) search.listed.add(entry);
@@ -3407,7 +3516,7 @@
                 search.hasNext = false;
                 const mapped = mapApiError(error);
                 const isRefused = !CONNECTION_ERRORS.includes(mapped?.code);
-                if (isRefused && source.isSearchOptional) return;
+                if (isRefused && isOptional) return;
                 // Typing the same text later asks again.
                 if (!search.pages && !search.community) searches.delete(path);
                 throw isRefused ? new VrcwError('search_failed', 'VRChat did not search', { details: { error } })
@@ -3434,6 +3543,8 @@
             for (const entry of entries.values()) {
                 if (entry.state === 'failed') entry.state = '';
             }
+            const browsed = searches.get(source.browsePath);
+            if (browsed?.isInterrupted) Object.assign(browsed, { hasNext: true, isInterrupted: false });
             const id = idIn(request.value);
             if (id) addEntry({ id });
             else if (!searches.has(searchPath(request))) await searchNextPage(request);
@@ -3459,16 +3570,19 @@
         function view(request) {
             const all = select(request);
             const found = all.filter(isCandidate);
-            const first = found.slice(0, request.limit);
-            const hits = first.filter(({ entry }) => entry.state === 'shown');
-            const hasMore = found.length > request.limit || hasNextPage(request);
+            const isWaiting = found.slice(0, request.limit).some(({ entry }) => !entry.state);
+            const hits = found.filter(({ entry }) => entry.state === 'shown').slice(0, request.limit);
+            const hasNext = Boolean(nextPage(request));
+            const hasMore = found.length > hits.length || hasNext;
             const search = searches.get(searchPath(request));
             return {
                 hits,
-                isBusy: hits.length < first.length || Boolean(search?.reading) || search?.community === 'busy',
+                isBusy: isWaiting || Boolean(missingPage(request, found)) ||
+                    Boolean(search?.reading) || search?.community === 'busy',
                 error: all.find(({ entry }) => entry.state === 'failed')?.entry.error || listError,
                 more: hasMore && hits.length >= request.limit && text.searchNext,
-                count: hasMore ? text.searchShown(hits.length) : text.searchCount(hits.length),
+                count: hasMore ? text.searchShown(hits.length, `${found.length}${hasNext ? '+' : ''}`)
+                    : text.searchCount(hits.length),
                 nothing: idIn(request.value) ? messages.unavailable : messages.none,
                 note: search?.community === 'failed' && text.communityFailed,
             };
@@ -3489,18 +3603,35 @@
             Object.assign(entry, shown, { state: shown ? 'shown' : 'dropped' });
         }
 
+        // Resolves to false if something else has to be done first.
+        function rest() {
+            return new Promise(resolve => {
+                wake = () => resolve(false);
+                setTimeout(() => resolve(true), PAGE_INTERVAL_MS);
+            }).finally(() => { wake = null; });
+        }
+
         // Checks the entries that the user is about to see, the best hits first.
         async function work(readRequest, isWanted) {
             lastWork = [readRequest, isWanted];
-            if (isWorking) return;
+            if (isWorking) {
+                wake?.();
+                return;
+            }
             isWorking = true;
+            let isRested = false;
             try {
                 while (isWanted()) {
                     const pause = apiPausedUntil - Date.now();
-                    if (pause > 0) await new Promise(resolve => setTimeout(resolve, pause));
+                    if (pause > 0) {
+                        catalog.onChange?.();
+                        await new Promise(resolve => setTimeout(resolve, pause));
+                    }
                     const request = readRequest();
-                    const first = select(request).filter(isCandidate).slice(0, request.limit);
-                    const waiting = first.filter(({ entry }) => !entry.state).slice(0, CHECKS_AT_ONCE);
+                    const found = select(request).filter(isCandidate);
+                    const page = missingPage(request, found);
+                    const waiting = found.slice(0, request.limit)
+                        .filter(({ entry }) => !entry.state).slice(0, CHECKS_AT_ONCE);
                     if (waiting.length) {
                         await Promise.all(waiting.map(({ entry }) => check(entry).catch(error => {
                             if (error?.code === 'rate_limit') return;
@@ -3508,7 +3639,12 @@
                             console.debug('[VRChat Assets] Not checked:', error);
                             Object.assign(entry, { state: 'failed', error });
                         })));
-                    } else if (first.length < request.limit && hasNextPage(request)) {
+                    } else if (page) {
+                        if (page.needsPause && !isRested) {
+                            isRested = await rest();
+                            continue;
+                        }
+                        isRested = false;
                         await searchNextPage(request).catch(error => {
                             console.debug('[VRChat Assets] Search stopped:', error);
                         });
@@ -3557,6 +3693,10 @@
     function mapDownloadError(reason, asset) {
         const raw = String(reason?.error || reason?.code || reason?.name || reason?.message || '').toLowerCase();
         const status = Number(reason?.status || reason?.statusCode) || 0;
+        if (status === 429) {
+            pauseApi();
+            return mapApiError({ status, details: { reason } }, asset);
+        }
         const isRefused = status === 403 || /403|forbidden/.test(raw);
         const [, code] = isRefused && ['avatar', 'prop', 'accessory', 'cosmetic'].includes(asset.kind)
             ? [null, 'client_verification_required']
@@ -3870,7 +4010,7 @@
         not_purchased: () => [text.notPurchasedShort, text.notPurchased],
         not_found: () => [text.idNotFound],
         not_image: () => [text.idNotImage],
-        rate_limit: () => [text.rateShort, text.rate],
+        rate_limit: () => [text.rate],
         no_packages: ({ noun }) => [text.noPackagesShort, text.noPackages(noun)],
         bundle_url_unavailable: ({ noun, platform, isItem }) => [
             text.bundleUrlHiddenShort(platform),
@@ -3886,7 +4026,7 @@
         timeout: () => [text.timeoutShort, text.timeout],
         network: () => [text.networkShort, text.network],
         unsafe_url: () => [text.unsafeShort, text.unsafe],
-        generic: () => [text.genericShort, text.generic],
+        generic: () => [text.generic],
     });
 
     function humanError(error) {
@@ -3951,9 +4091,33 @@
         return make('span', 'vrcw-lbl');
     }
 
-    function readPreferredPlatform() {
-        const stored = readStorage(PLATFORM_STORAGE_KEY);
-        return PLATFORM_IDS.includes(stored) ? stored : PLATFORM_IDS[0];
+    // Counts down to the end of the rate limit, and shows the time on the clock of the
+    // user. onEnd is only called if the message is still in its place by then.
+    function makeWait(onEnd) {
+        const wait = make('span', 'vrcw-wait');
+        make('span', '', wait, text.rate);
+        wait.append(' ');
+        const left = make('span', '', wait);
+        // Nobody wants to hear every second.
+        left.setAttribute('aria-live', 'off');
+        const until = make('span', 'vrcw-wait-until', wait);
+        show();
+        return wait;
+
+        function show() {
+            const rest = Math.max(0, apiPausedUntil - Date.now());
+            left.textContent = text.rateLeft(Math.ceil(rest / 1000));
+            until.textContent = text.rateUntil(new Date(apiPausedUntil).toLocaleTimeString());
+            setTimeout(() => {
+                if (!wait.parentNode) return;
+                if (isApiPaused()) show();
+                else onEnd();
+            }, rest % 1000 || 1000);
+        }
+    }
+
+    function mustWait(error) {
+        return error?.code === 'rate_limit' && isApiPaused();
     }
 
     function swallow(event) {
@@ -4000,7 +4164,8 @@
         const platforms = asset.kind !== 'image'
             ? PLATFORMS
             : [IMAGE_PLATFORM, ...(asset.effect ? PLATFORMS : [])];
-        let platform = asset.kind === 'image' ? IMAGE_PLATFORM.id : readPreferredPlatform();
+        // The choice of another platform is for this asset alone.
+        let platform = platforms[0].id;
         const versionsByPlatform = new Map();
         const pickerTriggers = [];
         let loadGeneration = 0;
@@ -4036,6 +4201,15 @@
         }
         return row;
 
+        // The searches for public avatars and in the marketplace give no reason
+        // for a file that VRChat keeps from this account.
+        function explainError(error) {
+            return placement === 'search' && asset.kind === 'avatar' &&
+                ['not_purchased', 'bundle_url_unavailable'].includes(error?.code)
+                ? { short: text.inPreparation, full: text.inPreparation }
+                : humanError(error);
+        }
+
         // An emoji can have an effect: its picture and that bundle are two assets.
         function chosenAsset() {
             return asset.effect && platform !== IMAGE_PLATFORM.id ? asset.effect : asset;
@@ -4063,7 +4237,8 @@
             const list = readLocalVersions(platform);
             const entry = selected || list?.[0] || null;
             const failure = entry ? null : recentPreloadFailure();
-            const description = entry ? describeVersion(entry) : failure?.message || text.loading;
+            const description = entry ? describeVersion(entry)
+                : failure ? explainError(failure.error).full : text.loading;
 
             if (!selected) {
                 const size = entry
@@ -4092,7 +4267,7 @@
             const key = preloadKey();
             try {
                 const list = await getVersions(chosenAsset(), requestedPlatform);
-                if (!list[0].sizeBytes && apiPausedUntil > Date.now()) {
+                if (!list[0].sizeBytes && isApiPaused()) {
                     // Only the size request was rate-limited; load it again later.
                     versionCache.delete(key);
                     throw new VrcwError('rate_limit', 'Size request was rate-limited');
@@ -4105,7 +4280,7 @@
                     return;
                 }
                 preloadFailures.set(key, {
-                    message: humanError(error).full,
+                    error,
                     expiresAt: Date.now() + CACHE_TTL_MS,
                 });
             }
@@ -4168,11 +4343,17 @@
                 setBusy(false);
                 button.classList.remove('ok');
                 button.classList.add('err');
-                const message = humanError(error);
+                const message = explainError(error);
+                row.dataset.error = error?.code || 'unknown';
+                if (mustWait(error)) {
+                    label.replaceChildren(makeWait(reset));
+                    button.removeAttribute('aria-label');
+                    button.title = message.full;
+                    return;
+                }
                 label.textContent = compact ? message.short : `${message.short} — ${text.menuErrorRetry}`;
                 button.title = message.full;
                 button.setAttribute('aria-label', `${message.full} ${text.menuErrorRetry}`);
-                row.dataset.error = error?.code || 'unknown';
                 // On a tile the message takes the place of the version picker.
                 if (placement !== 'flow') statusTimer = setTimeout(reset, 8000);
             }
@@ -4180,7 +4361,7 @@
             button.addEventListener('mousedown', stopPropagation);
             button.addEventListener('click', async event => {
                 swallow(event);
-                if (button.dataset.busy) return;
+                if (button.dataset.busy || label.querySelector('.vrcw-wait')) return;
 
                 clearStatusTimer();
                 button.classList.remove('err', 'ok');
@@ -4331,7 +4512,8 @@
                 if (!menu) return;
                 menu.textContent = '';
                 const className = 'vrcw-ver-msg' + (isError ? ' err' : '');
-                const status = retry ? makeButton(className, menu, message) : make('div', className, menu, message);
+                const status = retry ? makeButton(className, menu) : make('div', className, menu);
+                status.append(message);
                 status.setAttribute('role', isError ? 'alert' : 'status');
                 if (retry) {
                     status.addEventListener('click', event => {
@@ -4400,7 +4582,6 @@
                                 platform = option.id;
                                 selected = null;
                                 loadGeneration++;
-                                if (option !== IMAGE_PLATFORM) writeStorage(PLATFORM_STORAGE_KEY, platform);
                                 setTriggerLabel(trigger, [platformText(platform)]);
                                 refreshVersionTrigger();
                                 onPlatformChange?.();
@@ -4571,12 +4752,13 @@
                 } catch (error) {
                     logControlError(error);
                     if (isStale()) return;
-                    const message = humanError(error);
-                    helpers.showMessage(message.full, true, () => {
+                    const retry = () => {
+                        if (!menu.isConnected) return;
                         versionsByPlatform.delete(requestedPlatform);
                         helpers.close(false);
                         trigger.click();
-                    });
+                    };
+                    helpers.showMessage(mustWait(error) ? makeWait(retry) : explainError(error).full, true, retry);
                 }
             }
         }
@@ -5028,12 +5210,7 @@
                 return element;
             });
             if (elements.length !== hits.children.length ||
-                elements.some((element, index) => element !== hits.children[index])) {
-                // Moving an element takes the focus away from it.
-                const { activeElement } = document;
-                hits.replaceChildren(...elements);
-                if (hits.contains(activeElement)) activeElement.focus({ preventScroll: true });
-            }
+                elements.some((element, index) => element !== hits.children[index])) placeHits(elements);
             more.hidden = !view.more;
             more.textContent = view.more || '';
 
@@ -5045,13 +5222,43 @@
             const error = isUnnamed ? messages.failed
                 : (listError || hitError) && humanError(listError || hitError).full;
             const isBusy = catalog.isLoading || isLookingUp || view.isBusy;
-            status.classList.toggle('err', Boolean(error));
+            const hasToWait = isApiPaused() && (isBusy || progress) || mustWait(listError || hitError);
+            status.classList.toggle('err', Boolean(error) && !hasToWait);
             status.textContent = [
-                error,
-                elements.length ? view.count : !error && !isBusy && view.nothing,
-                isBusy ? text.loading : progress && text.searchProgress(progress.done, progress.total),
+                !hasToWait && error,
+                elements.length ? view.count : !error && !isBusy && !hasToWait && view.nothing,
+                !hasToWait && (isBusy ? text.loading
+                    : progress && text.searchProgress(progress.done, progress.total)),
                 view.note,
             ].filter(Boolean).join(VALUE_SEPARATOR);
+            if (hasToWait) status.append(makeWait(goOn));
+        }
+
+        // The rate limit is over.
+        function goOn() {
+            if (list.hidden || !box.isConnected) return;
+            if (lookUpError) lookedUp = '';
+            void catalog.loadLists();
+            startSearch();
+        }
+
+        // New hits can belong above those that the user has scrolled to: these stay in view.
+        function placeHits(elements) {
+            const { scrollTop } = list;
+            const first = scrollTop > 0 && [...hits.children]
+                .find(({ offsetTop, offsetHeight }) => offsetTop + offsetHeight > scrollTop);
+            const distance = first && first.offsetTop - scrollTop;
+            // Moving an element takes the focus away from it.
+            const { activeElement } = document;
+            const wanted = new Set(elements);
+            for (const element of [...hits.children]) {
+                if (!wanted.has(element)) element.remove();
+            }
+            elements.forEach((element, index) => {
+                if (hits.children[index] !== element) hits.insertBefore(element, hits.children[index] || null);
+            });
+            if (hits.contains(activeElement)) activeElement.focus({ preventScroll: true });
+            if (first && hits.contains(first)) list.scrollTop = first.offsetTop - distance;
         }
 
         async function lookUp() {
@@ -5101,7 +5308,7 @@
         }
 
         function work() {
-            void catalog.work(readRequest, () => box.isConnected && !disposed && isSearching());
+            void catalog.work(readRequest, () => box.isConnected && !list.hidden && !disposed && isSearching());
         }
 
         function startSearch() {
@@ -5138,11 +5345,24 @@
                 searchAnew();
             });
         }
-        more.addEventListener('click', () => {
-            const next = hits.children.length;
+        function showMore() {
             limit += search.pageSize;
             render();
             work();
+        }
+
+        // Scrolling to the end of the hits shows the next ones.
+        const endObserver = new IntersectionObserver(changes => {
+            if (!changes.at(-1).isIntersecting) return;
+            showMore();
+            // Reports again, even if the end is still in view.
+            endObserver.unobserve(more);
+            endObserver.observe(more);
+        }, { root: list, rootMargin: '0px 0px 100px 0px' });
+        endObserver.observe(more);
+        more.addEventListener('click', () => {
+            const next = hits.children.length;
+            showMore();
             const hit = hits.children[next] || hits.lastElementChild;
             hit?.querySelector('.vrcw-dl-btn').focus({ preventScroll: true });
         });
@@ -5415,8 +5635,12 @@
         let search = 0;
 
         function showMessage(content, isError = false) {
-            message.textContent = content;
+            message.replaceChildren(content);
             message.classList.toggle('err', isError);
+        }
+
+        function showError(error) {
+            showMessage(mustWait(error) ? makeWait(() => showMessage('')) : humanError(error).full, true);
         }
 
         function clearResult() {
@@ -5455,7 +5679,8 @@
                 placement: 'panel',
                 onStatus(status, detail) {
                     setBusy(status === 'busy');
-                    showMessage(status === 'error' ? humanError(detail).full : '', true);
+                    if (status === 'error') showError(detail);
+                    else showMessage('');
                     if (status !== 'done') return;
                     const { state, version, platform } = detail;
                     showToast(
@@ -5510,7 +5735,7 @@
                 showResult(found);
             } catch (error) {
                 logControlError(error);
-                if (current === search) showMessage(humanError(error).full, true);
+                if (current === search) showError(error);
             }
         }
 
