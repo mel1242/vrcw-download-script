@@ -55,7 +55,9 @@ Before downloading anything from an inventory card, it checks when the download 
 
 Sizes and dates come from VRChat's file metadata; a size is the size of the download, and a date is the local date on which that version was created. While the newest version is selected, the control shows its size, for example **Latest 76.3MB**; an older version is shown with its version number, size, and date. `—` means that VRChat does not expose the value to your account, as can happen for assets uploaded by someone else.
 
-Loading a size takes up to two API requests per asset. Cards therefore load it only when they come into view, two at a time, and loading pauses for a minute if VRChat reports a rate limit.
+Loading a size takes up to two API requests per asset. Cards therefore load it only when they come into view, a few at a time.
+
+If VRChat reports too many requests (`429`), nothing more is sent to its API for a minute, or longer if VRChat asks for it. The control or search that needs an answer then counts down the seconds and shows the time, on your computer's clock, from which access is possible again. An open version menu or search continues by itself; a download button has to be selected again.
 
 Opening the version menu also searches for older versions. A package made with another Unity version is a separate file on VRChat with its own numbering, so the menu combines the histories of all such files for the selected platform. Versions from another file are tagged with their Unity version, for example **v6 Unity 2019**. The newest version comes first and the rest are sorted by date. Only versions that VRChat still lists can appear; versions that were deleted, or whose package VRChat no longer mentions, cannot be found.
 
@@ -89,11 +91,12 @@ Emoji and sticker cards are drawn without a name or an image address, so a card 
 
 The search box is above the title of every inventory page. Hits appear while you type:
 
-- A search matches any part of a title. From three characters on, it also matches any part of an ID. Hits whose whole title or ID matches come first and are marked **Exact match**. Upper case, full-width letters, and extra spaces make no difference.
+- A search matches any part of a title, even a single letter. From three characters on, it also matches any part of an ID. Hits whose whole title or ID matches come first and are marked **Exact match**. Upper case, full-width letters, and extra spaces make no difference.
 - A search also matches the tags of an item: the tags and collections that VRChat gives it, **VRC+** for items of subscribers, and its category, such as *portal*. Start with **#** to leave out the IDs, for example `#winter`.
 - The menus to the left limit the hits to a category and sort them by match, date, or title. They also work without a search text, for example to list all portals. The date is the one on which the item was created, not the one on which you received it.
 - Each hit shows its image, title, category, tags, and ID, with an icon that copies the ID, followed by the download button and the platform and version menus.
 - Items (props and companions), cosmetics, accessories, emojis, and stickers are searched, including archived ones. The Photo Gallery is not.
+- The list shows how many hits there are. Scroll down to see the next ones.
 - **↓** and **↑** move between the box and the download buttons of the hits. **Escape** or a click elsewhere closes the list.
 
 Items that you do not own are found as well, as far as VRChat lists them:
@@ -132,7 +135,7 @@ The item does not have to be in your inventory. VRChat decides whether your acco
 
 ### Avatars
 
-The controls work on every avatar page and card, not only on your own avatars. The script asks VRChat for the avatar's packages and downloads them only if the answer contains a download URL. If VRChat lists a package without a URL, the control reports that the URL is hidden; the script does not try to obtain it in another way. VRChat does not document when it gives out the URLs of other people's avatars, public or private. An avatar that is sold in the Avatar Marketplace can be downloaded only by an account that has bought it, or by its seller; for everyone else, the control says **Not purchased**. Being able to download an avatar grants no right to use it, so make sure you have the creator's permission.
+The controls work on every avatar page and card, not only on your own avatars. The script asks VRChat for the avatar's packages and downloads them only if the answer contains a download URL. If VRChat lists a package without a URL, the control reports that the URL is hidden; the script does not try to obtain it in another way. VRChat does not document when it gives out the URLs of other people's avatars, public or private. An avatar that is sold in the Avatar Marketplace can be downloaded only by an account that has bought it, or by its seller; for everyone else, the control says **Not purchased**. In the search boxes below, the controls say **In preparation** in both cases. Being able to download an avatar grants no right to use it, so make sure you have the creator's permission.
 
 ### Search public avatars
 
@@ -140,9 +143,10 @@ The controls work on every avatar page and card, not only on your own avatars. T
 
 The search box is above **Current Avatar** on the [Avatars page](https://vrchat.com/home/avatars). It works like the [search box of the inventory](#search-the-inventory), with these differences:
 
-- It matches the name, the author, and the tags. Start with **#** to search the tags and authors only.
+- It matches any part of the name, the author, and the tags, even a single letter. Start with **#** to search the tags and authors only.
 - Each hit shows its image, name, author, URL, and tags. The icon next to the URL copies it, and the URL itself opens the avatar in a new tab. The download button and the platform and version menus follow.
-- VRChat is asked for each search. So the hits appear a moment after you stop typing, ten at a time.
+- VRChat is asked for each search. So the hits appear a moment after you stop typing, ten at a time, and the next ones when you scroll down.
+- VRChat's own search can miss parts of words. The script therefore also reads VRChat's list of these avatars and looks for the text itself. It reads one page every half second, up to 2,000 hits of the search and 10,000 avatars of the list, so a search can take more than two minutes to complete. Better hits can still move to the top until then. Closing the list stops it, and what was read is kept until you reload the page.
 
 | Avatar | Found by |
 | --- | --- |
@@ -159,7 +163,7 @@ Before an avatar is shown, the script reads its current data from VRChat. It lea
 - avatars that are not public, including those that were public before;
 - avatars with incomplete data: no name, no image, an unfinished upload, no package for PC, Android, or iOS, or a file that VRChat no longer has.
 
-An avatar whose package exists but whose URL VRChat withholds is shown, and its download button reports that the URL is hidden. See [Avatars](#avatars).
+An avatar whose package exists but whose URL VRChat withholds is shown, and its download button says **In preparation**. See [Avatars](#avatars).
 
 ### Search the marketplace
 
@@ -170,9 +174,9 @@ The search box is above the title of the [Marketplace pages](https://vrchat.com/
 - It covers the avatars that are for sale in VRChat's Avatar Marketplace. Each hit shows the ID of the avatar with a copy icon.
 - The first menu limits the hits to one of VRChat's avatar styles, such as *Anime* or *Furry*.
 - The second menu shows either the avatars that you have bought (**Purchased**) or those that you have not (**Samples**), which you can try on in VRChat before buying.
-- The third menu sorts by match, listing date, or name. The menus also work without a search text.
+- The third menu sorts by match, listing date, or name. The menus also work without a search text; the list is then read as you scroll.
 
-Only avatars that you have bought, or that you sell yourself, can be downloaded, and only if VRChat gives your account a URL. For all others, the download button says **Not purchased**.
+Only avatars that you have bought, or that you sell yourself, can be downloaded, and only if VRChat gives your account a URL. For all others, the download button and the version menu say **In preparation**.
 
 ### Search private worlds
 
@@ -333,7 +337,7 @@ Controls and messages are named in English in this document.
 
 1. Open a world, a world list, an avatar, your favorite avatars, or your **Inventory** on the VRChat website.
 2. Find the added **Download VRCW**, **Download VRCA**, or **VRCP** control. Cards use a shorter label, tiles in the world lists only the download icon. Inventory controls appear below each item and are named **VRCP**, **Image**, or **BUNDLE**.
-3. Choose a platform and, when available, a package version by its version, size, and date.
+3. Choose a platform and, when available, a package version by its version, size, and date. The platform is PC until you choose another one, and your choice applies to that item only, until you reload or leave the page.
 4. Select the download button.
 
 To download an item whose ID you know, use the field in the bottom right corner instead: see [Download by ID](#download-by-id).
@@ -344,7 +348,9 @@ The photo gallery and prints have no controls.
 
 - **Log in first**: VRChat returned `401`; sign in and reload the page.
 - **Access denied**: the current session cannot access that resource.
+- **In preparation**: only in the searches for public avatars and in the marketplace. Your account has not bought the avatar, or VRChat did not expose its download URL. The script cannot tell whether that will change.
 - **URL hidden**: a package exists for the selected platform, but VRChat did not expose its download URL.
+- **Too many requests (429)**: VRChat limits how much can be requested. Wait until the time that the message shows.
 - **VRChat found nothing with this ID**: the ID does not exist, was deleted, or is not visible to your account.
 - **Not purchased**: the avatar is for sale in the Avatar Marketplace, and the signed-in account has not bought it.
 - **Not in inventory**: the item is no longer in the signed-in account's inventory.
@@ -352,6 +358,7 @@ The photo gallery and prints have no controls.
 - **Allow .vrcp**: Tampermonkey does not accept that extension and the script could not load the file itself; add the extension to **Whitelisted File Extensions**.
 - **Some older versions could not be loaded**: select the message at the bottom of the version menu to try again.
 - **No bundles / No platform**: the API did not expose a compatible package.
+- **Error (114514)**: none of the other messages fits, for example because VRChat's server failed. Try again later. The browser's console has the details.
 
 ## Privacy and permissions
 
