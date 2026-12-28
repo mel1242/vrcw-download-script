@@ -107,6 +107,11 @@ test('shows errors in the browser language with the matching asset name', () => 
     assert.match(hidden(makeAsset(specs.world, `wrld_${id}`)), /^このワールドには.*Android版.*アップロードしたアカウント/);
     // Uploading is unrelated to inventory items, so the hint is left out.
     assert.match(hidden(makeAsset(specs.prop, `prop_${id}`)), /^このアイテムには.*公開していません。$/);
+    // Whatever no other text fits.
+    for (const error of [new VrcwError('download_failed', ''), new VrcwError('http', '', { status: 500 }), new TypeError(), undefined]) {
+        assert.deepEqual({ ...humanError(error) }, { short: 'エラー(114514)', full: 'エラー(114514)' });
+    }
+    assert.notEqual(humanError(new VrcwError('timeout', '')).short, 'エラー(114514)');
 });
 
 test('extension popup and description are translated consistently', () => {

@@ -217,8 +217,7 @@
             whitelist: extension => `Add ${extension} to Whitelisted File Extensions in Tampermonkey > Settings > Downloads.`,
             permissionShort: 'Allow downloads',
             permission: 'Grant Tampermonkey the browser downloads permission.',
-            genericShort: 'Error — retry',
-            generic: 'The download could not be completed. Open the console for details.',
+            generic: 'Error (114514)',
             latest: 'Latest',
             versionColumns: ['Version', 'Size', 'Date'],
             versionCount: count => `Versions: ${count}`,
@@ -356,8 +355,7 @@
             whitelist: extension => `TampermonkeyのSettings > DownloadsにあるWhitelisted File Extensionsに、${extension}を追加してください。`,
             permissionShort: 'ダウンロードを許可',
             permission: 'Tampermonkeyに、ブラウザーのダウンロード権限を許可してください。',
-            genericShort: 'エラー・再試行',
-            generic: 'ダウンロードを完了できませんでした。詳しくはコンソールを確認してください。',
+            generic: 'エラー(114514)',
             latest: '最新',
             versionColumns: ['バージョン', 'サイズ', '日付'],
             versionCount: count => `${count}件のバージョン`,
@@ -495,8 +493,7 @@
             whitelist: extension => `请在 Tampermonkey 的 Settings > Downloads 中，将 ${extension} 添加到 Whitelisted File Extensions。`,
             permissionShort: '请允许下载',
             permission: '请授予 Tampermonkey 浏览器下载权限。',
-            genericShort: '出错，请重试',
-            generic: '下载未能完成，详情请查看控制台。',
+            generic: '错误(114514)',
             latest: '最新',
             versionColumns: ['版本', '大小', '日期'],
             versionCount: count => `共 ${count} 个版本`,
@@ -634,8 +631,7 @@
             whitelist: extension => `Добавьте ${extension} в список Whitelisted File Extensions в Tampermonkey: Settings > Downloads.`,
             permissionShort: 'Разрешите скачивание',
             permission: 'Предоставьте Tampermonkey разрешение браузера на скачивание файлов.',
-            genericShort: 'Ошибка, повторите',
-            generic: 'Не удалось завершить скачивание. Подробности см. в консоли.',
+            generic: 'Ошибка (114514)',
             latest: 'Последняя',
             versionColumns: ['Версия', 'Размер', 'Дата'],
             versionCount: count => `Версий: ${count}`,
@@ -1636,22 +1632,26 @@
                 'The searches for public avatars and in the marketplace now find a name by any part of it, even a single letter. For that, they also look through VRChat’s list, up to 10,000 avatars, while the search is open. Tags and authors are found by a single letter as well, also in the inventory.',
                 'The searches show all their hits: scroll down to see the next ones.',
                 'The platform menu always starts with PC. Another platform that you choose applies to that one item only, and no longer to all others after a reload or on the next page.',
-                'If VRChat reports too many requests (429), a message counts down the seconds and shows the time from which access is possible again. Until then, no requests are sent to VRChat’s API.'],
+                'If VRChat reports too many requests (429), a message counts down the seconds and shows the time from which access is possible again. Until then, no requests are sent to VRChat’s API.',
+                'Errors with an unknown cause are now shown as “Error (114514)”.'],
             ja: ['公開アバターとMarketplaceの検索で、購入していないアバターや、VRChatがダウンロードURLを公開していないアバターの、ダウンロードボタンとバージョンのメニューの表示を「準備中」に変更しました。',
                 '公開アバターとMarketplaceの検索で、名前の一部だけでも、1文字だけでも見つかるようになりました。そのために、検索欄を開いている間、VRChatの一覧も最大10,000体まで読み込んで探します。タグと作者名も1文字で見つかります（インベントリも同じです）。',
                 '検索で見つかったものをすべて表示するようになりました。下にスクロールすると続きが出ます。',
                 'プラットフォームの選択は、常にPCから始まるようになりました。ほかのプラットフォームを選んでも、そのアイテムだけに適用されます。ページの更新や移動の後に、ほかのアイテムまで変わることはありません。',
-                'VRChatから「アクセスが多すぎる」（429）と返されたときに、残り時間のカウントダウンと、アクセス可能になる時刻を表示するようになりました。それまでは、VRChatのAPIに問い合わせません。'],
+                'VRChatから「アクセスが多すぎる」（429）と返されたときに、残り時間のカウントダウンと、アクセス可能になる時刻を表示するようになりました。それまでは、VRChatのAPIに問い合わせません。',
+                '原因が分からないエラーは「エラー(114514)」と表示するようになりました。'],
             zh: ['在公开虚拟形象和市场的搜索中，如果虚拟形象未购买，或 VRChat 未向当前账号提供下载链接，下载按钮和版本菜单现在显示“准备中”。',
                 '在公开虚拟形象和市场的搜索中，现在只需输入名称的任意部分，甚至一个字符即可找到。为此，在搜索框打开期间，还会查找 VRChat 列表中的最多 10,000 个虚拟形象。标签和作者也可以用一个字符找到，库存搜索同样如此。',
                 '搜索现在会显示全部结果：向下滚动即可查看后续结果。',
                 '平台菜单现在始终从 PC 开始。选择其他平台只对该物品有效，刷新或切换页面后不会再影响其他物品。',
-                '当 VRChat 返回访问过于频繁（429）时，会显示剩余时间的倒计时和可再次访问的时间。在此之前不会向 VRChat 的 API 发送请求。'],
+                '当 VRChat 返回访问过于频繁（429）时，会显示剩余时间的倒计时和可再次访问的时间。在此之前不会向 VRChat 的 API 发送请求。',
+                '原因不明的错误现在显示为“错误(114514)”。'],
             ru: ['В поиске публичных аватаров и в маркетплейсе кнопка скачивания и меню версий теперь показывают «Готовится», если аватар не куплен или VRChat не даёт вашему аккаунту ссылку на скачивание.',
                 'Поиск публичных аватаров и поиск в маркетплейсе теперь находят название по любой его части, даже по одной букве. Для этого, пока поиск открыт, просматривается и список VRChat, до 10 000 аватаров. Теги и авторы тоже находятся по одной букве, в том числе в инвентаре.',
                 'Поиск показывает все результаты: прокрутите список вниз, чтобы увидеть следующие.',
                 'В меню платформ сначала всегда выбран PC. Другая выбранная платформа действует только для этого предмета и больше не переносится на остальные после обновления или перехода на другую страницу.',
-                'Если VRChat сообщает о слишком большом числе запросов (429), показываются обратный отсчёт и время, когда доступ снова откроется. До этого запросы к API VRChat не отправляются.'],
+                'Если VRChat сообщает о слишком большом числе запросов (429), показываются обратный отсчёт и время, когда доступ снова откроется. До этого запросы к API VRChat не отправляются.',
+                'Ошибки с неизвестной причиной теперь показываются как «Ошибка (114514)».'],
         },
         {
             version: '6.1.0',
@@ -2140,7 +2140,8 @@
         if (asset.kind === 'image') return [{ platform: IMAGE_PLATFORM.id, assetUrl: asset.url }];
 
         const errors = [];
-        for (const suffix of asset.kind === 'world' ? ['', '/files'] : ['']) {
+        const suffixes = asset.kind === 'world' ? ['', '/files'] : [''];
+        for (const suffix of suffixes) {
             const data = await getAssetData(asset, suffix).catch(error => { errors.push(error); });
             const packages = readAssetPackages(asset, data);
             if (!packages.length) continue;
@@ -2153,6 +2154,9 @@
         if (apiError) throw mapApiError(apiError, asset);
         const transportError = errors.find(error => ['timeout', 'network'].includes(error?.code));
         if (transportError) throw transportError;
+        // Without any answer about the asset, nobody knows whether it has bundles.
+        const unknownError = errors.length === suffixes.length && errors.find(error => error?.status !== 404);
+        if (unknownError) throw unknownError;
         throw new VrcwError('no_packages', 'No downloadable bundles were returned', {
             details: { asset },
         });
@@ -4022,7 +4026,7 @@
         timeout: () => [text.timeoutShort, text.timeout],
         network: () => [text.networkShort, text.network],
         unsafe_url: () => [text.unsafeShort, text.unsafe],
-        generic: () => [text.genericShort, text.generic],
+        generic: () => [text.generic],
     });
 
     function humanError(error) {

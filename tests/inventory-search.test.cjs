@@ -737,6 +737,12 @@ test('hands out avatars for sale only to their buyers and their seller', async (
     // Without an answer, nobody has bought it.
     await assert.rejects(packagesWith(500), error => error.status === 500);
     await assert.rejects(packagesWith(429), error => error.code === 'rate_limit');
+    // A failure of the server does not mean that there are no bundles.
+    const answer = status => createHarness({ [`/avatars/${avatar.id}`]: status }).api;
+    for (const [status, code] of [[500, 'http'], [404, 'no_packages']]) {
+        const api = answer(status);
+        await assert.rejects(api.getPackages(api.makeAvatar(avatar.id)), error => error.code === code);
+    }
     // Other avatars need no purchase, and no request for the purchases.
     const free = createHarness(avatarRoutes([avatarOf(2, 'Free')]));
     assert.equal((await free.api.getPackages(free.api.makeAvatar(`avtr_${uuid(2)}`))).length, 1);
