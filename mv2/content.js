@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      6.1.1
+// @version      5.8.0
 // @description  Adds VRCW world, VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、VRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
@@ -34,7 +34,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '6.1.1';
+    const SCRIPT_VERSION = '5.8.0';
     const makeUniqueId = () => globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const INSTANCE_ID = makeUniqueId();
@@ -1627,68 +1627,62 @@
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
         {
-            version: '6.1.1',
+            version: '5.8.0',
             en: ['In the searches for public avatars and in the marketplace, the download button and the version menu now say “In preparation” if you have not bought the avatar or VRChat does not give your account its download URL.',
                 'The searches for public avatars and in the marketplace now find a name by any part of it, even a single letter. For that, they also look through VRChat’s list, up to 10,000 avatars, while the search is open. Tags and authors are found by a single letter as well, also in the inventory.',
                 'The searches show all their hits: scroll down to see the next ones.',
                 'The platform menu always starts with PC. Another platform that you choose applies to that one item only, and no longer to all others after a reload or on the next page.',
                 'If VRChat reports too many requests (429), a message counts down the seconds and shows the time from which access is possible again. Until then, no requests are sent to VRChat’s API.',
-                'Errors with an unknown cause are now shown as “Error (114514)”.'],
-            ja: ['公開アバターとMarketplaceの検索で、購入していないアバターや、VRChatがダウンロードURLを公開していないアバターの、ダウンロードボタンとバージョンのメニューの表示を「準備中」に変更しました。',
-                '公開アバターとMarketplaceの検索で、名前の一部だけでも、1文字だけでも見つかるようになりました。そのために、検索欄を開いている間、VRChatの一覧も最大10,000体まで読み込んで探します。タグと作者名も1文字で見つかります（インベントリも同じです）。',
-                '検索で見つかったものをすべて表示するようになりました。下にスクロールすると続きが出ます。',
-                'プラットフォームの選択は、常にPCから始まるようになりました。ほかのプラットフォームを選んでも、そのアイテムだけに適用されます。ページの更新や移動の後に、ほかのアイテムまで変わることはありません。',
-                'VRChatから「アクセスが多すぎる」（429）と返されたときに、残り時間のカウントダウンと、アクセス可能になる時刻を表示するようになりました。それまでは、VRChatのAPIに問い合わせません。',
-                '原因が分からないエラーは「エラー(114514)」と表示するようになりました。'],
-            zh: ['在公开虚拟形象和市场的搜索中，如果虚拟形象未购买，或 VRChat 未向当前账号提供下载链接，下载按钮和版本菜单现在显示“准备中”。',
-                '在公开虚拟形象和市场的搜索中，现在只需输入名称的任意部分，甚至一个字符即可找到。为此，在搜索框打开期间，还会查找 VRChat 列表中的最多 10,000 个虚拟形象。标签和作者也可以用一个字符找到，库存搜索同样如此。',
-                '搜索现在会显示全部结果：向下滚动即可查看后续结果。',
-                '平台菜单现在始终从 PC 开始。选择其他平台只对该物品有效，刷新或切换页面后不会再影响其他物品。',
-                '当 VRChat 返回访问过于频繁（429）时，会显示剩余时间的倒计时和可再次访问的时间。在此之前不会向 VRChat 的 API 发送请求。',
-                '原因不明的错误现在显示为“错误(114514)”。'],
-            ru: ['В поиске публичных аватаров и в маркетплейсе кнопка скачивания и меню версий теперь показывают «Готовится», если аватар не куплен или VRChat не даёт вашему аккаунту ссылку на скачивание.',
-                'Поиск публичных аватаров и поиск в маркетплейсе теперь находят название по любой его части, даже по одной букве. Для этого, пока поиск открыт, просматривается и список VRChat, до 10 000 аватаров. Теги и авторы тоже находятся по одной букве, в том числе в инвентаре.',
-                'Поиск показывает все результаты: прокрутите список вниз, чтобы увидеть следующие.',
-                'В меню платформ сначала всегда выбран PC. Другая выбранная платформа действует только для этого предмета и больше не переносится на остальные после обновления или перехода на другую страницу.',
-                'Если VRChat сообщает о слишком большом числе запросов (429), показываются обратный отсчёт и время, когда доступ снова откроется. До этого запросы к API VRChat не отправляются.',
-                'Ошибки с неизвестной причиной теперь показываются как «Ошибка (114514)».'],
-        },
-        {
-            version: '6.1.0',
-            en: ['The inventory search answers faster while you type, above all in large inventories. Its core is now written in Rust.',
+                'Errors with an unknown cause are now shown as “Error (114514)”.',
+                'The inventory search answers faster while you type, above all in large inventories. Its core is now written in Rust.',
                 'In Tampermonkey, large files are loaded in several parts at the same time. The extensions for Chrome and Opera do so if “Parallel downloading” is enabled in the browser’s flags. In the Firefox extension, switch it on in the popup.',
-                'The sizes on the cards appear sooner.'],
-            ja: ['インベントリの検索が、入力中により速く反応するようになりました。アイテムが多いほど効果があります。中心部分はRustで書き直しました。',
-                'Tampermonkeyでは、大きいファイルを分割して同時に読み込むようになりました。ChromeとOperaの拡張機能では、ブラウザのflagsで「Parallel downloading」を有効にすると分割されます。Firefoxの拡張機能では、ポップアップでオンにできます。',
-                'カードの容量が、より早く表示されるようになりました。'],
-            zh: ['库存搜索在输入时响应更快，物品越多越明显。其核心部分已用 Rust 重写。',
-                '在 Tampermonkey 中，大文件会分成多个部分同时下载。Chrome 和 Opera 扩展在浏览器 flags 中启用“Parallel downloading”后也会如此。Firefox 扩展可在弹出窗口中开启。',
-                '卡片上的文件大小显示得更快。'],
-            ru: ['Поиск в инвентаре быстрее отвечает во время ввода, особенно если предметов много. Его основа теперь написана на Rust.',
-                'В Tampermonkey большие файлы загружаются несколькими частями одновременно. Расширения для Chrome и Opera делают это, если во флагах браузера включена «Parallel downloading». В расширении для Firefox это включается во всплывающем окне.',
-                'Размеры на карточках появляются быстрее.'],
-        },
-        {
-            version: '6.0.0',
-            en: ['New search boxes above Inventory, Current Avatar, Marketplace, and Discover Worlds. Hits appear while you type, each with its image, its ID or URL with a copy icon, and the download controls. They can be sorted, and in the inventory and the marketplace also filtered.',
+                'The sizes on the cards appear sooner.',
+                'New search boxes above Inventory, Current Avatar, Marketplace, and Discover Worlds. Hits appear while you type, each with its image, its ID or URL with a copy icon, and the download controls. They can be sorted, and in the inventory and the marketplace also filtered.',
                 'The inventory search finds emojis, stickers, items, cosmetics, and accessories by title, ID, or tag, including items that you do not own. The avatar search covers public avatars.',
                 'The marketplace search covers the avatars for sale; those that you have bought can be downloaded. The world search covers private worlds: your own, and those among your favorite and recently visited worlds.',
                 'The avatar search can also use PAW, a community database of public avatars. It is off until you switch it on, because the text that you search for is then sent to paw-api.amelia.fun. The Firefox extension does not have it.',
                 'New field in the bottom right corner: enter a prop_, file_, aab_, or avp_ ID and press Enter to see its image and download it. VRChat decides whether your account may download it. On narrow screens, the ID button on the right edge opens the field.',
                 'The inventory shows the ID of each item above its image, and the menu on the left has a link for redeeming codes.'],
-            ja: ['Inventory、Current Avatar、Marketplace、Discover Worldsの見出しの上に検索欄を追加しました。入力中に候補を表示し、画像、IDまたはURL（アイコンでコピー可）、ダウンロードの操作が並びます。並べ替えができ、インベントリとMarketplaceでは絞り込みもできます。',
+            ja: ['公開アバターとMarketplaceの検索で、購入していないアバターや、VRChatがダウンロードURLを公開していないアバターの、ダウンロードボタンとバージョンのメニューの表示を「準備中」に変更しました。',
+                '公開アバターとMarketplaceの検索で、名前の一部だけでも、1文字だけでも見つかるようになりました。そのために、検索欄を開いている間、VRChatの一覧も最大10,000体まで読み込んで探します。タグと作者名も1文字で見つかります（インベントリも同じです）。',
+                '検索で見つかったものをすべて表示するようになりました。下にスクロールすると続きが出ます。',
+                'プラットフォームの選択は、常にPCから始まるようになりました。ほかのプラットフォームを選んでも、そのアイテムだけに適用されます。ページの更新や移動の後に、ほかのアイテムまで変わることはありません。',
+                'VRChatから「アクセスが多すぎる」（429）と返されたときに、残り時間のカウントダウンと、アクセス可能になる時刻を表示するようになりました。それまでは、VRChatのAPIに問い合わせません。',
+                '原因が分からないエラーは「エラー(114514)」と表示するようになりました。',
+                'インベントリの検索が、入力中により速く反応するようになりました。アイテムが多いほど効果があります。中心部分はRustで書き直しました。',
+                'Tampermonkeyでは、大きいファイルを分割して同時に読み込むようになりました。ChromeとOperaの拡張機能では、ブラウザのflagsで「Parallel downloading」を有効にすると分割されます。Firefoxの拡張機能では、ポップアップでオンにできます。',
+                'カードの容量が、より早く表示されるようになりました。',
+                'Inventory、Current Avatar、Marketplace、Discover Worldsの見出しの上に検索欄を追加しました。入力中に候補を表示し、画像、IDまたはURL（アイコンでコピー可）、ダウンロードの操作が並びます。並べ替えができ、インベントリとMarketplaceでは絞り込みもできます。',
                 'インベントリの検索では、絵文字、ステッカー、アイテム、コスメ、アクセサリーを、タイトル、ID、タグで探せます。所持していないアイテムも対象です。アバターの検索は公開アバターが対象です。',
                 'Marketplaceの検索は、販売中のアバターが対象です。ダウンロードできるのは購入済みのアバターです。ワールドの検索は、自分のプライベートワールドと、お気に入りや最近訪れたワールドの中のプライベートワールドが対象です。',
                 'アバターの検索では、公開アバターのコミュニティDB「PAW」も使えます。オンにすると検索した文字がpaw-api.amelia.funに送信されるため、初期設定ではオフです。Firefoxの拡張機能にはありません。',
                 '画面右下に入力欄を追加しました。prop_、file_、aab_、avp_のIDを入力してEnterを押すと、画像を確認してダウンロードできます。ダウンロードできるかどうかはVRChatが判断します。狭い画面では、右端の「ID」ボタンで開きます。',
                 'インベントリの画像の上に各アイテムのIDを表示し、左側のメニューにコード引き換えページへのリンクを追加しました。'],
-            zh: ['Inventory、Current Avatar、Marketplace 和 Discover Worlds 标题上方新增搜索框。输入时即显示结果，包括图片、ID 或网址（可点击图标复制）和下载控件。结果可以排序，在库存和市场中还可以筛选。',
+            zh: ['在公开虚拟形象和市场的搜索中，如果虚拟形象未购买，或 VRChat 未向当前账号提供下载链接，下载按钮和版本菜单现在显示“准备中”。',
+                '在公开虚拟形象和市场的搜索中，现在只需输入名称的任意部分，甚至一个字符即可找到。为此，在搜索框打开期间，还会查找 VRChat 列表中的最多 10,000 个虚拟形象。标签和作者也可以用一个字符找到，库存搜索同样如此。',
+                '搜索现在会显示全部结果：向下滚动即可查看后续结果。',
+                '平台菜单现在始终从 PC 开始。选择其他平台只对该物品有效，刷新或切换页面后不会再影响其他物品。',
+                '当 VRChat 返回访问过于频繁（429）时，会显示剩余时间的倒计时和可再次访问的时间。在此之前不会向 VRChat 的 API 发送请求。',
+                '原因不明的错误现在显示为“错误(114514)”。',
+                '库存搜索在输入时响应更快，物品越多越明显。其核心部分已用 Rust 重写。',
+                '在 Tampermonkey 中，大文件会分成多个部分同时下载。Chrome 和 Opera 扩展在浏览器 flags 中启用“Parallel downloading”后也会如此。Firefox 扩展可在弹出窗口中开启。',
+                '卡片上的文件大小显示得更快。',
+                'Inventory、Current Avatar、Marketplace 和 Discover Worlds 标题上方新增搜索框。输入时即显示结果，包括图片、ID 或网址（可点击图标复制）和下载控件。结果可以排序，在库存和市场中还可以筛选。',
                 '库存搜索可按名称、ID 或标签查找表情、贴纸、物品、装饰和配饰，包括你未拥有的物品。虚拟形象搜索的范围是公开虚拟形象。',
                 '市场搜索的范围是正在出售的虚拟形象，已购买的可以下载。世界搜索的范围是私有世界：你自己的，以及收藏和最近访问过的世界中的私有世界。',
                 '虚拟形象搜索还可以使用公开虚拟形象的社区数据库 PAW。开启后，搜索文字会发送到 paw-api.amelia.fun，因此默认关闭。Firefox 扩展不提供此功能。',
                 '页面右下角新增输入框：输入 prop_、file_、aab_ 或 avp_ ID 并按 Enter，即可查看图片并下载。能否下载由 VRChat 决定。在窄屏上，点击右侧边缘的“ID”按钮即可展开。',
                 '库存中每个物品的图片上方会显示其 ID，左侧菜单新增兑换码页面的链接。'],
-            ru: ['Над заголовками Inventory, Current Avatar, Marketplace и Discover Worlds появились поля поиска. Результаты показываются во время ввода: картинка, ID или URL со значком копирования и кнопки скачивания. Их можно сортировать, а в инвентаре и маркетплейсе ещё и фильтровать.',
+            ru: ['В поиске публичных аватаров и в маркетплейсе кнопка скачивания и меню версий теперь показывают «Готовится», если аватар не куплен или VRChat не даёт вашему аккаунту ссылку на скачивание.',
+                'Поиск публичных аватаров и поиск в маркетплейсе теперь находят название по любой его части, даже по одной букве. Для этого, пока поиск открыт, просматривается и список VRChat, до 10 000 аватаров. Теги и авторы тоже находятся по одной букве, в том числе в инвентаре.',
+                'Поиск показывает все результаты: прокрутите список вниз, чтобы увидеть следующие.',
+                'В меню платформ сначала всегда выбран PC. Другая выбранная платформа действует только для этого предмета и больше не переносится на остальные после обновления или перехода на другую страницу.',
+                'Если VRChat сообщает о слишком большом числе запросов (429), показываются обратный отсчёт и время, когда доступ снова откроется. До этого запросы к API VRChat не отправляются.',
+                'Ошибки с неизвестной причиной теперь показываются как «Ошибка (114514)».',
+                'Поиск в инвентаре быстрее отвечает во время ввода, особенно если предметов много. Его основа теперь написана на Rust.',
+                'В Tampermonkey большие файлы загружаются несколькими частями одновременно. Расширения для Chrome и Opera делают это, если во флагах браузера включена «Parallel downloading». В расширении для Firefox это включается во всплывающем окне.',
+                'Размеры на карточках появляются быстрее.',
+                'Над заголовками Inventory, Current Avatar, Marketplace и Discover Worlds появились поля поиска. Результаты показываются во время ввода: картинка, ID или URL со значком копирования и кнопки скачивания. Их можно сортировать, а в инвентаре и маркетплейсе ещё и фильтровать.',
                 'Поиск в инвентаре находит эмодзи, стикеры, предметы, косметику и аксессуары по названию, ID или тегу, в том числе те, которых у вас нет. Поиск аватаров охватывает публичные аватары.',
                 'Поиск в маркетплейсе охватывает аватары на продажу; скачать можно купленные. Поиск миров охватывает приватные миры: ваши собственные, а также из избранных и недавно посещённых.',
                 'Поиск аватаров может использовать и PAW, базу публичных аватаров от сообщества. По умолчанию это выключено, потому что текст запроса тогда отправляется на paw-api.amelia.fun. В расширении для Firefox этой функции нет.',
