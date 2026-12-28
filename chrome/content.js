@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      6.1.0
+// @version      6.1.1
 // @description  Adds VRCW world, VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、VRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
@@ -34,7 +34,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '6.1.0';
+    const SCRIPT_VERSION = '6.1.1';
     const makeUniqueId = () => globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const INSTANCE_ID = makeUniqueId();
@@ -192,6 +192,7 @@
             notInInventory: 'This item is not in the signed-in account\'s inventory. Reload the page and retry.',
             notPurchasedShort: 'Not purchased',
             notPurchased: 'This avatar is sold in the Avatar Marketplace, and your account has not bought it. Only its buyers and its seller can download it.',
+            inPreparation: 'In preparation',
             rateShort: 'Wait and retry',
             rate: 'VRChat temporarily rate-limited requests. Wait a moment and retry.',
             timeoutShort: 'Timed out',
@@ -329,6 +330,7 @@
             notInInventory: 'このアイテムは、ログイン中のアカウントのインベントリにありません。ページを再読み込みして、もう一度お試しください。',
             notPurchasedShort: '未購入',
             notPurchased: 'このアバターはAvatar Marketplaceの販売品で、ログイン中のアカウントでは購入していません。ダウンロードできるのは購入者と販売者だけです。',
+            inPreparation: '準備中',
             rateShort: '少し待って再試行',
             rate: 'VRChatがリクエストを一時的に制限しています。少し待ってから、もう一度お試しください。',
             timeoutShort: 'タイムアウト',
@@ -466,6 +468,7 @@
             notInInventory: '当前登录账号的库存中没有此物品。请刷新页面后重试。',
             notPurchasedShort: '未购买',
             notPurchased: '此虚拟形象在 Avatar Marketplace 出售，当前账号尚未购买。只有购买者和卖家可以下载。',
+            inPreparation: '准备中',
             rateShort: '请稍后重试',
             rate: 'VRChat 暂时限制了请求频率，请稍后重试。',
             timeoutShort: '请求超时',
@@ -603,6 +606,7 @@
             notInInventory: 'Этого предмета нет в инвентаре текущей учётной записи. Перезагрузите страницу и повторите попытку.',
             notPurchasedShort: 'Не куплен',
             notPurchased: 'Этот аватар продаётся в Avatar Marketplace, и ваш аккаунт его не покупал. Скачать его могут только покупатели и продавец.',
+            inPreparation: 'Готовится',
             rateShort: 'Подождите и повторите',
             rate: 'VRChat временно ограничил число запросов. Немного подождите и повторите попытку.',
             timeoutShort: 'Время истекло',
@@ -1597,6 +1601,13 @@
     const UPDATE_URL = 'https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js';
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
+        {
+            version: '6.1.1',
+            en: ['In the marketplace search, the download button and the version menu of an avatar that you have not bought now say “In preparation”.'],
+            ja: ['Marketplaceの検索で、購入していないアバターのダウンロードボタンとバージョンのメニューの表示を「準備中」に変更しました。'],
+            zh: ['在市场搜索中，未购买的虚拟形象的下载按钮和版本菜单现在显示“准备中”。'],
+            ru: ['В поиске по маркетплейсу кнопка скачивания и меню версий аватара, который вы не покупали, теперь показывают «Готовится».'],
+        },
         {
             version: '6.1.0',
             en: ['The inventory search answers faster while you type, above all in large inventories. Its core is now written in Rust.',
@@ -3983,7 +3994,10 @@
     }
 
     // onStatus receives 'busy', then 'done' or 'error', for every download.
-    function makeControls(asset, { compact = false, placement = 'flow', onStatus = null } = {}) {
+    // isMarketplace: whether the row belongs to a hit of the marketplace search.
+    function makeControls(asset, {
+        compact = false, placement = 'flow', onStatus = null, isMarketplace = false,
+    } = {}) {
         const row = make('div', compact ? 'vrcw-row vrcw-compact' : 'vrcw-row');
         row.lang = text.languageTag;
         row.dataset.assetKind = asset.kind;
@@ -4036,6 +4050,12 @@
         }
         return row;
 
+        function explainError(error) {
+            return isMarketplace && error?.code === 'not_purchased'
+                ? { short: text.inPreparation, full: text.inPreparation }
+                : humanError(error);
+        }
+
         // An emoji can have an effect: its picture and that bundle are two assets.
         function chosenAsset() {
             return asset.effect && platform !== IMAGE_PLATFORM.id ? asset.effect : asset;
@@ -4063,7 +4083,8 @@
             const list = readLocalVersions(platform);
             const entry = selected || list?.[0] || null;
             const failure = entry ? null : recentPreloadFailure();
-            const description = entry ? describeVersion(entry) : failure?.message || text.loading;
+            const description = entry ? describeVersion(entry)
+                : failure ? explainError(failure.error).full : text.loading;
 
             if (!selected) {
                 const size = entry
@@ -4105,7 +4126,7 @@
                     return;
                 }
                 preloadFailures.set(key, {
-                    message: humanError(error).full,
+                    error,
                     expiresAt: Date.now() + CACHE_TTL_MS,
                 });
             }
@@ -4168,7 +4189,7 @@
                 setBusy(false);
                 button.classList.remove('ok');
                 button.classList.add('err');
-                const message = humanError(error);
+                const message = explainError(error);
                 label.textContent = compact ? message.short : `${message.short} — ${text.menuErrorRetry}`;
                 button.title = message.full;
                 button.setAttribute('aria-label', `${message.full} ${text.menuErrorRetry}`);
@@ -4571,7 +4592,7 @@
                 } catch (error) {
                     logControlError(error);
                     if (isStale()) return;
-                    const message = humanError(error);
+                    const message = explainError(error);
                     helpers.showMessage(message.full, true, () => {
                         versionsByPlatform.delete(requestedPlatform);
                         helpers.close(false);
@@ -5223,7 +5244,9 @@
                 const tags = `${text.tags}: ${entry.tags.join(', ')}`;
                 make('div', 'vrcw-hit-tags', about, tags).title = tags;
             }
-            hit.append(makeControls(entry.asset, { compact: true, placement: 'search' }));
+            hit.append(makeControls(entry.asset, {
+                compact: true, placement: 'search', isMarketplace: search.path === SEARCH_PATHS.marketplace,
+            }));
             return hit;
         }
 
