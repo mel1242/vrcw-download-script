@@ -1603,10 +1603,10 @@
     const RELEASE_NOTES = Object.freeze([
         {
             version: '6.1.1',
-            en: ['In the marketplace search, the download button and the version menu of an avatar that you have not bought now say “In preparation”.'],
-            ja: ['Marketplaceの検索で、購入していないアバターのダウンロードボタンとバージョンのメニューの表示を「準備中」に変更しました。'],
-            zh: ['在市场搜索中，未购买的虚拟形象的下载按钮和版本菜单现在显示“准备中”。'],
-            ru: ['В поиске по маркетплейсу кнопка скачивания и меню версий аватара, который вы не покупали, теперь показывают «Готовится».'],
+            en: ['In the searches for public avatars and in the marketplace, the download button and the version menu now say “In preparation” if you have not bought the avatar or VRChat does not give your account its download URL.'],
+            ja: ['公開アバターとMarketplaceの検索で、購入していないアバターや、VRChatがダウンロードURLを公開していないアバターの、ダウンロードボタンとバージョンのメニューの表示を「準備中」に変更しました。'],
+            zh: ['在公开虚拟形象和市场的搜索中，如果虚拟形象未购买，或 VRChat 未向当前账号提供下载链接，下载按钮和版本菜单现在显示“准备中”。'],
+            ru: ['В поиске публичных аватаров и в маркетплейсе кнопка скачивания и меню версий теперь показывают «Готовится», если аватар не куплен или VRChat не даёт вашему аккаунту ссылку на скачивание.'],
         },
         {
             version: '6.1.0',
@@ -3994,10 +3994,7 @@
     }
 
     // onStatus receives 'busy', then 'done' or 'error', for every download.
-    // isMarketplace: whether the row belongs to a hit of the marketplace search.
-    function makeControls(asset, {
-        compact = false, placement = 'flow', onStatus = null, isMarketplace = false,
-    } = {}) {
+    function makeControls(asset, { compact = false, placement = 'flow', onStatus = null } = {}) {
         const row = make('div', compact ? 'vrcw-row vrcw-compact' : 'vrcw-row');
         row.lang = text.languageTag;
         row.dataset.assetKind = asset.kind;
@@ -4050,8 +4047,11 @@
         }
         return row;
 
+        // The searches for public avatars and in the marketplace give no reason
+        // for a file that VRChat keeps from this account.
         function explainError(error) {
-            return isMarketplace && error?.code === 'not_purchased'
+            return placement === 'search' && asset.kind === 'avatar' &&
+                ['not_purchased', 'bundle_url_unavailable'].includes(error?.code)
                 ? { short: text.inPreparation, full: text.inPreparation }
                 : humanError(error);
         }
@@ -5244,9 +5244,7 @@
                 const tags = `${text.tags}: ${entry.tags.join(', ')}`;
                 make('div', 'vrcw-hit-tags', about, tags).title = tags;
             }
-            hit.append(makeControls(entry.asset, {
-                compact: true, placement: 'search', isMarketplace: search.path === SEARCH_PATHS.marketplace,
-            }));
+            hit.append(makeControls(entry.asset, { compact: true, placement: 'search' }));
             return hit;
         }
 
