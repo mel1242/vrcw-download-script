@@ -153,8 +153,9 @@ test('searches tags, collections, and categories', async () => {
     assert.deepEqual(search('gadget'), ['3 Sign #7']);
     // A title can contain the sign as well.
     assert.deepEqual(search('#7'), ['2 Sign #7']);
-    // One letter is in almost every tag; author_tag_ is not a tag of its own.
-    assert.deepEqual(search('b'), []);
+    // One letter is enough; author_tag_ is not a tag of its own.
+    assert.deepEqual(search('b'), ['3 Cozy Lodge']);
+    assert.deepEqual(search('_'), []);
     assert.deepEqual(search('author'), []);
     const [{ entry }] = catalog.search('cozy');
     assert.deepEqual(Array.from(entry.tags), ['winter_2025', 'cabin', 'Premium Portals']);
@@ -488,12 +489,12 @@ test('finds public avatars by name, author, tag, URL, and in the search of VRCha
     for (const value of [`avtr_${uuid(5)}`, ` HTTPS://vrchat.com/home/avatar/AVTR_${uuid(5)}?x=1 `]) {
         assert.deepEqual((await searchAvatars(harness, value)).names, ['Elsewhere'], value);
     }
-    // One Latin letter and an incomplete address are not worth a search.
+    // An incomplete address is not worth a search, but one letter is.
     const { length } = harness.requests.filter(request => request.includes('search='));
-    for (const value of ['c', 'https://vrchat.com/home/avatar/avtr_0000']) await searchAvatars(harness, value);
+    await searchAvatars(harness, 'https://vrchat.com/home/avatar/avtr_0000');
     assert.equal(harness.requests.filter(request => request.includes('search=')).length, length);
-    await searchAvatars(harness, '猫');
-    assert.equal(harness.requests.filter(request => request.includes('search=')).length, length + 1);
+    for (const value of ['c', '猫']) await searchAvatars(harness, value);
+    assert.equal(harness.requests.filter(request => request.includes('search=')).length, length + 2);
 });
 
 test('leaves out avatars that are deleted, private, or incomplete', async () => {
@@ -639,6 +640,71 @@ test('searches the marketplace by text, style, and purchase', async () => {
     assert.ok(paths.some(path => path.includes('sort=relevance&search=knight')));
     // The purchases are known as a whole.
     assert.ok(harness.requests.filter(request => request.startsWith('/avatars/licensed')).length <= 1);
+});
+
+test('finds parts of names that the search of VRChat does not find', async () => {
+    const avatars = Array.from({ length: 120 }, (_, index) => forSale(index + 1, `Filler ${index + 1}`));
+    avatars[0] = forSale(1, 'Midnight');
+    avatars[110] = forSale(111, 'Dark Knight');
+    let status = 0;
+    let fuzzy = null;
+    const answer = marketRoutes(avatars)['/avatars'];
+    const start = letterAnswer => createHarness(marketRoutes(avatars, [], {
+        // Whole words only, as a server may search. Without a text, the list.
+        '/avatars': query => {
+            const text = query.get('search');
+            if (text?.length === 1 && letterAnswer) return letterAnswer;
+            if (text && fuzzy) return { results: fuzzy, hasNext: false };
+            if (text) return { results: avatars.filter(({ name }) => name.toLowerCase().split(' ').includes(text)), hasNext: false };
+            if (query.get('offset') === '50' && status) {
+                const failure = status;
+                status = 0;
+                return failure;
+            }
+            return answer(query);
+        },
+    }));
+    const lists = ({ requests }) => requests.filter(request => /order=ascending&n=/.test(request)).length;
+
+    const harness = start();
+    const { catalog, names: found } = await searchAvatars(harness, 'nigh', {}, harness.api.createListedCatalog(harness.api.MARKETPLACE));
+    assert.deepEqual(found, ['Dark Knight', 'Midnight']);
+    assert.equal(lists(harness), 3);
+    // The list is read only once, with a break between its pages.
+    const single = await searchAvatars(harness, 'k', {}, catalog);
+    assert.deepEqual(Array.from(single.view.hits.slice(0, 2), ({ rank, entry }) => `${rank} ${entry.name}`),
+        ['2 Dark Knight', '3 Filler 2']);
+    assert.deepEqual((await searchAvatars(harness, 'night', { order: 'descending' }, catalog)).names, ['Midnight', 'Dark Knight']);
+    assert.equal(lists(harness), 3);
+    assert.equal(harness.waits.filter(delay => delay === 500).length, 2);
+
+    // What VRChat finds by the description alone does not replace the names.
+    fuzzy = avatars.slice(1, 31);
+    const described = start();
+    assert.deepEqual((await searchAvatars(described, 'nigh', {}, described.api.createListedCatalog(described.api.MARKETPLACE)))
+        .names.slice(0, 3), ['Dark Knight', 'Midnight', 'Filler 2']);
+    fuzzy = null;
+
+    // Enough hits: no need for the rest of the list.
+    const enough = start();
+    await searchAvatars(enough, 'ille', {}, enough.api.createListedCatalog(enough.api.MARKETPLACE));
+    assert.equal(lists(enough), 1);
+
+    // VRChat may refuse a single letter. The list still has it, and that is no error.
+    const refusing = start(400);
+    const letter = await searchAvatars(refusing, 'k', {}, refusing.api.createListedCatalog(refusing.api.MARKETPLACE));
+    assert.equal(letter.error, null);
+    assert.equal(letter.names[0], 'Dark Knight');
+
+    // An interrupted list goes on where it stopped, at the latest with the next search.
+    status = 500;
+    const flaky = start();
+    const broken = await searchAvatars(flaky, 'nigh', {}, flaky.api.createListedCatalog(flaky.api.MARKETPLACE));
+    assert.equal(broken.error, null);
+    assert.ok(!broken.view.error);
+    const { length } = flaky.requests;
+    assert.deepEqual((await searchAvatars(flaky, 'dark kn', {}, broken.catalog)).names, ['Dark Knight']);
+    assert.ok(!flaky.requests.slice(length).some(request => /order=ascending&n=50&offset=0$/.test(request)));
 });
 
 test('leaves out avatars that are gone from the marketplace', async () => {

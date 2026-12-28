@@ -1603,10 +1603,14 @@
     const RELEASE_NOTES = Object.freeze([
         {
             version: '6.1.1',
-            en: ['In the searches for public avatars and in the marketplace, the download button and the version menu now say “In preparation” if you have not bought the avatar or VRChat does not give your account its download URL.'],
-            ja: ['公開アバターとMarketplaceの検索で、購入していないアバターや、VRChatがダウンロードURLを公開していないアバターの、ダウンロードボタンとバージョンのメニューの表示を「準備中」に変更しました。'],
-            zh: ['在公开虚拟形象和市场的搜索中，如果虚拟形象未购买，或 VRChat 未向当前账号提供下载链接，下载按钮和版本菜单现在显示“准备中”。'],
-            ru: ['В поиске публичных аватаров и в маркетплейсе кнопка скачивания и меню версий теперь показывают «Готовится», если аватар не куплен или VRChat не даёт вашему аккаунту ссылку на скачивание.'],
+            en: ['In the searches for public avatars and in the marketplace, the download button and the version menu now say “In preparation” if you have not bought the avatar or VRChat does not give your account its download URL.',
+                'The searches for public avatars and in the marketplace now find a name by any part of it, even a single letter. If VRChat’s own search has too few hits, they look through up to 2,000 avatars of its list. Tags and authors are found by a single letter as well, also in the inventory.'],
+            ja: ['公開アバターとMarketplaceの検索で、購入していないアバターや、VRChatがダウンロードURLを公開していないアバターの、ダウンロードボタンとバージョンのメニューの表示を「準備中」に変更しました。',
+                '公開アバターとMarketplaceの検索で、名前の一部だけでも、1文字だけでも見つかるようになりました。VRChatの検索結果が少ないときは、VRChatの一覧から最大2,000体を読み込んで探します。タグと作者名も1文字で見つかります（インベントリも同じです）。'],
+            zh: ['在公开虚拟形象和市场的搜索中，如果虚拟形象未购买，或 VRChat 未向当前账号提供下载链接，下载按钮和版本菜单现在显示“准备中”。',
+                '在公开虚拟形象和市场的搜索中，现在只需输入名称的任意部分，甚至一个字符即可找到。如果 VRChat 自身的搜索结果太少，还会在其列表中最多查找 2,000 个虚拟形象。标签和作者也可以用一个字符找到，库存搜索同样如此。'],
+            ru: ['В поиске публичных аватаров и в маркетплейсе кнопка скачивания и меню версий теперь показывают «Готовится», если аватар не куплен или VRChat не даёт вашему аккаунту ссылку на скачивание.',
+                'Поиск публичных аватаров и поиск в маркетплейсе теперь находят название по любой его части, даже по одной букве. Если собственный поиск VRChat даёт мало результатов, просматривается до 2000 аватаров из его списка. Теги и авторы тоже находятся по одной букве, в том числе в инвентаре.'],
         },
         {
             version: '6.1.0',
@@ -2663,7 +2667,6 @@
     const SEARCH_MAX_PAGES = 50;
     // Shorter parts would match almost every ID.
     const MIN_ID_QUERY = 3;
-    const MIN_TAG_QUERY = 2;
     // VRChat lists all its cosmetics. Of the other items that the account does not
     // own, it only lists the IDs of the templates that it has handed out ("drops"),
     // so each of them has to be read: slowly, and only once a month.
@@ -2729,7 +2732,7 @@
         return {
             query,
             tag,
-            hasTag: query.startsWith('#') || tag.length >= MIN_TAG_QUERY,
+            hasTag: query.startsWith('#') || Boolean(tag),
             hasId: query.length >= MIN_ID_QUERY,
         };
     }
@@ -3200,10 +3203,16 @@
     const isPublic = data => isIntact(data) && data.releaseStatus === 'public';
     const isPrivate = data => isIntact(data) && data.releaseStatus === 'private';
 
+    // VRChat's search can miss parts of words. So its list is read as well, a page at a
+    // time, until there are enough hits with the text in their name.
+    const BROWSE_MAX_PAGES = 40;
+    const BROWSE_INTERVAL_MS = 500;
+
     // What the search boxes look through:
     //   lists         read as a whole, as soon as the user opens the search
     //   searchPath    VRChat's own search for a text, or '' if it is of no use;
     //                 isSearchOptional: a refusal is not worth a message
+    //   browsePath    the list to read for hits that VRChat's own search does not have
     //   isListed      whether something belongs to the hits of a text
     //   isAvailable   whether it may be shown to those who enter its ID or URL
     const PUBLIC_AVATARS = Object.freeze({
@@ -3216,6 +3225,7 @@
         ],
         searchPath: query => query &&
             `avatars?marketplace=free&releaseStatus=public&metadata=true&sort=relevance&${query}`,
+        browsePath: 'avatars?marketplace=free&releaseStatus=public&metadata=true&sort=listingDate&order=descending',
         maxPages: 4,
         isListed: isPublic,
         isAvailable: isPublic,
@@ -3235,6 +3245,7 @@
         searchPath: (query, { order, owner }) => owner === 'owned' ? ''
             : `avatars?marketplace=paid&metadata=true&sort=${
                 MARKETPLACE_ORDERS[query || order !== 'match' ? order : 'ascending']}${query && `&${query}`}`,
+        browsePath: `avatars?marketplace=paid&metadata=true&sort=${MARKETPLACE_ORDERS.ascending}`,
         maxPages: 10,
         isListed: data => isPrivate(data) || isIntact(data) && isForSale(data),
         isAvailable: isIntact,
@@ -3304,6 +3315,7 @@
         let listError = null;
         let lastWork = null;
         let isWorking = false;
+        let wake = null;
         return catalog;
 
         function describe(data) {
@@ -3382,32 +3394,64 @@
             // The profile of an author: what this person has made.
             const author = query.match(USER_ID_RE);
             if (author) return source.searchPath(`userId=${author[0]}`, request);
-            // One Latin letter would match almost everything, and an address nothing.
-            if (/^[\x20-\x7e]$|(?:avtr|wrld)_|vrchat\.com|^https?:/.test(query)) return '';
+            // An address would match nothing.
+            if (/(?:avtr|wrld)_|vrchat\.com|^https?:/.test(query)) return '';
             return source.searchPath(query && `search=${encodeURIComponent(query)}`, request);
         }
 
-        function hasNextPage(request) {
-            const search = searches.get(searchPath(request));
-            return Boolean(search?.hasNext && search.pages < source.maxPages);
+        // First what VRChat finds for the text, then the list in which to look for it.
+        function nextPage(request) {
+            const path = searchPath(request);
+            const search = searches.get(path);
+            if (!search) return null;
+            if (search.hasNext && search.pages < source.maxPages) return { path };
+            const query = queryOf(request);
+            if (!source.browsePath || !query || USER_ID_RE.test(query)) return null;
+            const browsed = searches.get(source.browsePath);
+            return !browsed || browsed.hasNext && browsed.pages < BROWSE_MAX_PAGES
+                ? { path: source.browsePath, isBrowsing: true, needsPause: Boolean(browsed?.pages) } : null;
+        }
+
+        // Hits by tag, author, or description alone are no reason to stop looking for names.
+        function missingPage(request, found) {
+            const lastRank = /^\s*[#＃]/.test(request.value) ? 3 : 2;
+            return found.filter(({ rank }) => rank <= lastRank).length < request.limit ? nextPage(request) : null;
         }
 
         async function searchNextPage(request) {
-            const path = searchPath(request);
+            const { path, isBrowsing } = nextPage(request) || { path: searchPath(request) };
             if (!path) return;
+            const query = queryOf(request);
+            // One Latin letter is no text to search for everywhere: VRChat may refuse it.
+            const isLetter = /^[\x20-\x7e]$/.test(query);
             if (!searches.has(path)) {
                 searches.set(path, { listed: new Set(), pages: 0, offset: 0, hasNext: true, reading: null });
-                const query = queryOf(request);
-                if (source.hasCommunity && isCommunityWanted() && !USER_ID_RE.test(query)) {
+                if (source.hasCommunity && isCommunityWanted() && !isBrowsing && !isLetter &&
+                    !USER_ID_RE.test(query)) {
                     void searchCommunity(query, searches.get(path));
                 }
             }
             const search = searches.get(path);
-            search.reading ||= readSearchPage(path, search).finally(() => { search.reading = null; });
+            search.reading ||= (isBrowsing ? browse(path, search)
+                : readSearchPage(path, search, source.isSearchOptional || isLetter))
+                .finally(() => { search.reading = null; });
             await search.reading;
         }
 
-        async function readSearchPage(path, search) {
+        // An addition to the search, so that a failure is not worth a message.
+        async function browse(path, search) {
+            try {
+                await readSearchPage(path, search);
+            } catch (error) {
+                console.debug('[VRChat Assets] List not read further:', error);
+                // work() waits until VRChat accepts requests again; lookUp() tries the rest.
+                searches.set(path, search);
+                search.hasNext = error?.code === 'rate_limit';
+                search.isInterrupted = !search.hasNext;
+            }
+        }
+
+        async function readSearchPage(path, search, isOptional) {
             try {
                 const { items, hasNext } = await readPage(path, LIST_SIZE / 2, search.offset);
                 for (const entry of addEntries(items)) search.listed.add(entry);
@@ -3418,7 +3462,7 @@
                 search.hasNext = false;
                 const mapped = mapApiError(error);
                 const isRefused = !CONNECTION_ERRORS.includes(mapped?.code);
-                if (isRefused && source.isSearchOptional) return;
+                if (isRefused && isOptional) return;
                 // Typing the same text later asks again.
                 if (!search.pages && !search.community) searches.delete(path);
                 throw isRefused ? new VrcwError('search_failed', 'VRChat did not search', { details: { error } })
@@ -3445,6 +3489,8 @@
             for (const entry of entries.values()) {
                 if (entry.state === 'failed') entry.state = '';
             }
+            const browsed = searches.get(source.browsePath);
+            if (browsed?.isInterrupted) Object.assign(browsed, { hasNext: true, isInterrupted: false });
             const id = idIn(request.value);
             if (id) addEntry({ id });
             else if (!searches.has(searchPath(request))) await searchNextPage(request);
@@ -3472,11 +3518,12 @@
             const found = all.filter(isCandidate);
             const first = found.slice(0, request.limit);
             const hits = first.filter(({ entry }) => entry.state === 'shown');
-            const hasMore = found.length > request.limit || hasNextPage(request);
+            const hasMore = found.length > request.limit || Boolean(nextPage(request));
             const search = searches.get(searchPath(request));
             return {
                 hits,
-                isBusy: hits.length < first.length || Boolean(search?.reading) || search?.community === 'busy',
+                isBusy: hits.length < first.length || Boolean(missingPage(request, found)) ||
+                    Boolean(search?.reading) || search?.community === 'busy',
                 error: all.find(({ entry }) => entry.state === 'failed')?.entry.error || listError,
                 more: hasMore && hits.length >= request.limit && text.searchNext,
                 count: hasMore ? text.searchShown(hits.length) : text.searchCount(hits.length),
@@ -3500,18 +3547,32 @@
             Object.assign(entry, shown, { state: shown ? 'shown' : 'dropped' });
         }
 
+        // Resolves to false if something else has to be done first.
+        function rest() {
+            return new Promise(resolve => {
+                wake = () => resolve(false);
+                setTimeout(() => resolve(true), BROWSE_INTERVAL_MS);
+            }).finally(() => { wake = null; });
+        }
+
         // Checks the entries that the user is about to see, the best hits first.
         async function work(readRequest, isWanted) {
             lastWork = [readRequest, isWanted];
-            if (isWorking) return;
+            if (isWorking) {
+                wake?.();
+                return;
+            }
             isWorking = true;
+            let isRested = false;
             try {
                 while (isWanted()) {
                     const pause = apiPausedUntil - Date.now();
                     if (pause > 0) await new Promise(resolve => setTimeout(resolve, pause));
                     const request = readRequest();
-                    const first = select(request).filter(isCandidate).slice(0, request.limit);
-                    const waiting = first.filter(({ entry }) => !entry.state).slice(0, CHECKS_AT_ONCE);
+                    const found = select(request).filter(isCandidate);
+                    const page = missingPage(request, found);
+                    const waiting = found.slice(0, request.limit)
+                        .filter(({ entry }) => !entry.state).slice(0, CHECKS_AT_ONCE);
                     if (waiting.length) {
                         await Promise.all(waiting.map(({ entry }) => check(entry).catch(error => {
                             if (error?.code === 'rate_limit') return;
@@ -3519,7 +3580,12 @@
                             console.debug('[VRChat Assets] Not checked:', error);
                             Object.assign(entry, { state: 'failed', error });
                         })));
-                    } else if (first.length < request.limit && hasNextPage(request)) {
+                    } else if (page) {
+                        if (page.needsPause && !isRested) {
+                            isRested = await rest();
+                            continue;
+                        }
+                        isRested = false;
                         await searchNextPage(request).catch(error => {
                             console.debug('[VRChat Assets] Search stopped:', error);
                         });
@@ -5122,7 +5188,7 @@
         }
 
         function work() {
-            void catalog.work(readRequest, () => box.isConnected && !disposed && isSearching());
+            void catalog.work(readRequest, () => box.isConnected && !list.hidden && !disposed && isSearching());
         }
 
         function startSearch() {
