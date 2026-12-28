@@ -153,7 +153,6 @@
     const PRELOADS_AT_ONCE = 2;
     const PRELOADS_AT_ONCE_MULTIPLEXED = 4;
     const HEADER_BYTES = 16;
-    const PLATFORM_STORAGE_KEY = 'vrcwDownloader.preferredPlatform';
 
     // Stop an older copy if the script/extension is re-injected without a reload.
     document.dispatchEvent(new Event(DISPOSE_EVENT));
@@ -279,7 +278,7 @@
             searchElsewhere: count => `Nothing in this category. Found in other categories: ${count}`,
             searchProgress: (done, total) => `Loading items that you do not own… ${done}/${total}`,
             searchMore: count => `Show ${count} more`,
-            searchShown: count => `Shown: ${count}`,
+            searchShown: (shown, total) => `Found: ${total}, shown: ${shown}`,
             searchNext: 'Show more',
             author: name => `by ${name}`,
             exactMatch: 'Exact match',
@@ -417,7 +416,7 @@
             searchElsewhere: count => `このカテゴリにはありません。ほかのカテゴリに${count}件あります。`,
             searchProgress: (done, total) => `所持していないアイテムも読み込んでいます… ${done}/${total}`,
             searchMore: count => `あと${count}件を表示`,
-            searchShown: count => `${count}件を表示中`,
+            searchShown: (shown, total) => `${total}件中${shown}件を表示中`,
             searchNext: 'さらに表示',
             author: name => `作者: ${name}`,
             exactMatch: '全体一致',
@@ -555,7 +554,7 @@
             searchElsewhere: count => `此类别中没有结果。其他类别中有 ${count} 项。`,
             searchProgress: (done, total) => `正在加载你未拥有的物品… ${done}/${total}`,
             searchMore: count => `再显示 ${count} 项`,
-            searchShown: count => `已显示 ${count} 项`,
+            searchShown: (shown, total) => `共 ${total} 项，已显示 ${shown} 项`,
             searchNext: '显示更多',
             author: name => `作者：${name}`,
             exactMatch: '完全匹配',
@@ -693,7 +692,7 @@
             searchElsewhere: count => `В этой категории ничего нет. Найдено в других: ${count}`,
             searchProgress: (done, total) => `Загружаются предметы, которых у вас нет… ${done}/${total}`,
             searchMore: count => `Показать ещё ${count}`,
-            searchShown: count => `Показано: ${count}`,
+            searchShown: (shown, total) => `Найдено: ${total}, показано: ${shown}`,
             searchNext: 'Показать ещё',
             author: name => `Автор: ${name}`,
             exactMatch: 'Точное совпадение',
@@ -1199,6 +1198,8 @@
             max-height: min(640px, calc(100vh - 210px));
             overflow-y: auto;
             overscroll-behavior: contain;
+            /* render() keeps the place. */
+            overflow-anchor: none;
             color: #fff;
             background: #181b1f;
             border: 2px solid #064b5c;
@@ -1604,13 +1605,21 @@
         {
             version: '6.1.1',
             en: ['In the searches for public avatars and in the marketplace, the download button and the version menu now say “In preparation” if you have not bought the avatar or VRChat does not give your account its download URL.',
-                'The searches for public avatars and in the marketplace now find a name by any part of it, even a single letter. If VRChat’s own search has too few hits, they look through up to 2,000 avatars of its list. Tags and authors are found by a single letter as well, also in the inventory.'],
+                'The searches for public avatars and in the marketplace now find a name by any part of it, even a single letter. For that, they also look through VRChat’s list, up to 10,000 avatars, while the search is open. Tags and authors are found by a single letter as well, also in the inventory.',
+                'The searches show all their hits: scroll down to see the next ones.',
+                'The platform menu always starts with PC. Another platform that you choose applies to that one item only, and no longer to all others after a reload or on the next page.'],
             ja: ['公開アバターとMarketplaceの検索で、購入していないアバターや、VRChatがダウンロードURLを公開していないアバターの、ダウンロードボタンとバージョンのメニューの表示を「準備中」に変更しました。',
-                '公開アバターとMarketplaceの検索で、名前の一部だけでも、1文字だけでも見つかるようになりました。VRChatの検索結果が少ないときは、VRChatの一覧から最大2,000体を読み込んで探します。タグと作者名も1文字で見つかります（インベントリも同じです）。'],
+                '公開アバターとMarketplaceの検索で、名前の一部だけでも、1文字だけでも見つかるようになりました。そのために、検索欄を開いている間、VRChatの一覧も最大10,000体まで読み込んで探します。タグと作者名も1文字で見つかります（インベントリも同じです）。',
+                '検索で見つかったものをすべて表示するようになりました。下にスクロールすると続きが出ます。',
+                'プラットフォームの選択は、常にPCから始まるようになりました。ほかのプラットフォームを選んでも、そのアイテムだけに適用されます。ページの更新や移動の後に、ほかのアイテムまで変わることはありません。'],
             zh: ['在公开虚拟形象和市场的搜索中，如果虚拟形象未购买，或 VRChat 未向当前账号提供下载链接，下载按钮和版本菜单现在显示“准备中”。',
-                '在公开虚拟形象和市场的搜索中，现在只需输入名称的任意部分，甚至一个字符即可找到。如果 VRChat 自身的搜索结果太少，还会在其列表中最多查找 2,000 个虚拟形象。标签和作者也可以用一个字符找到，库存搜索同样如此。'],
+                '在公开虚拟形象和市场的搜索中，现在只需输入名称的任意部分，甚至一个字符即可找到。为此，在搜索框打开期间，还会查找 VRChat 列表中的最多 10,000 个虚拟形象。标签和作者也可以用一个字符找到，库存搜索同样如此。',
+                '搜索现在会显示全部结果：向下滚动即可查看后续结果。',
+                '平台菜单现在始终从 PC 开始。选择其他平台只对该物品有效，刷新或切换页面后不会再影响其他物品。'],
             ru: ['В поиске публичных аватаров и в маркетплейсе кнопка скачивания и меню версий теперь показывают «Готовится», если аватар не куплен или VRChat не даёт вашему аккаунту ссылку на скачивание.',
-                'Поиск публичных аватаров и поиск в маркетплейсе теперь находят название по любой его части, даже по одной букве. Если собственный поиск VRChat даёт мало результатов, просматривается до 2000 аватаров из его списка. Теги и авторы тоже находятся по одной букве, в том числе в инвентаре.'],
+                'Поиск публичных аватаров и поиск в маркетплейсе теперь находят название по любой его части, даже по одной букве. Для этого, пока поиск открыт, просматривается и список VRChat, до 10 000 аватаров. Теги и авторы тоже находятся по одной букве, в том числе в инвентаре.',
+                'Поиск показывает все результаты: прокрутите список вниз, чтобы увидеть следующие.',
+                'В меню платформ сначала всегда выбран PC. Другая выбранная платформа действует только для этого предмета и больше не переносится на остальные после обновления или перехода на другую страницу.'],
         },
         {
             version: '6.1.0',
@@ -3204,9 +3213,9 @@
     const isPrivate = data => isIntact(data) && data.releaseStatus === 'private';
 
     // VRChat's search can miss parts of words. So its list is read as well, a page at a
-    // time, until there are enough hits with the text in their name.
-    const BROWSE_MAX_PAGES = 40;
-    const BROWSE_INTERVAL_MS = 500;
+    // time, to find every name that contains the text.
+    const BROWSE_MAX_PAGES = 200;
+    const PAGE_INTERVAL_MS = 500;
 
     // What the search boxes look through:
     //   lists         read as a whole, as soon as the user opens the search
@@ -3226,7 +3235,7 @@
         searchPath: query => query &&
             `avatars?marketplace=free&releaseStatus=public&metadata=true&sort=relevance&${query}`,
         browsePath: 'avatars?marketplace=free&releaseStatus=public&metadata=true&sort=listingDate&order=descending',
-        maxPages: 4,
+        maxPages: 40,
         isListed: isPublic,
         isAvailable: isPublic,
         hasUrl: true,
@@ -3246,7 +3255,7 @@
             : `avatars?marketplace=paid&metadata=true&sort=${
                 MARKETPLACE_ORDERS[query || order !== 'match' ? order : 'ascending']}${query && `&${query}`}`,
         browsePath: `avatars?marketplace=paid&metadata=true&sort=${MARKETPLACE_ORDERS.ascending}`,
-        maxPages: 10,
+        maxPages: 40,
         isListed: data => isPrivate(data) || isIntact(data) && isForSale(data),
         isAvailable: isIntact,
         getOwned: getPurchases,
@@ -3404,18 +3413,19 @@
             const path = searchPath(request);
             const search = searches.get(path);
             if (!search) return null;
-            if (search.hasNext && search.pages < source.maxPages) return { path };
             const query = queryOf(request);
+            const maxPages = query ? source.maxPages : BROWSE_MAX_PAGES;
+            if (search.hasNext && search.pages < maxPages) return { path, needsPause: search.pages > 0 };
             if (!source.browsePath || !query || USER_ID_RE.test(query)) return null;
             const browsed = searches.get(source.browsePath);
             return !browsed || browsed.hasNext && browsed.pages < BROWSE_MAX_PAGES
-                ? { path: source.browsePath, isBrowsing: true, needsPause: Boolean(browsed?.pages) } : null;
+                ? { path: source.browsePath, isBrowsing: true, needsPause: browsed?.pages > 0 } : null;
         }
 
-        // Hits by tag, author, or description alone are no reason to stop looking for names.
+        // A text needs all its hits, to have the best ones first. Without a text, VRChat
+        // sends the avatars in order: as many as the user wants to see are enough.
         function missingPage(request, found) {
-            const lastRank = /^\s*[#＃]/.test(request.value) ? 3 : 2;
-            return found.filter(({ rank }) => rank <= lastRank).length < request.limit ? nextPage(request) : null;
+            return queryOf(request) || found.length < request.limit ? nextPage(request) : null;
         }
 
         async function searchNextPage(request) {
@@ -3516,17 +3526,19 @@
         function view(request) {
             const all = select(request);
             const found = all.filter(isCandidate);
-            const first = found.slice(0, request.limit);
-            const hits = first.filter(({ entry }) => entry.state === 'shown');
-            const hasMore = found.length > request.limit || Boolean(nextPage(request));
+            const isWaiting = found.slice(0, request.limit).some(({ entry }) => !entry.state);
+            const hits = found.filter(({ entry }) => entry.state === 'shown').slice(0, request.limit);
+            const hasNext = Boolean(nextPage(request));
+            const hasMore = found.length > hits.length || hasNext;
             const search = searches.get(searchPath(request));
             return {
                 hits,
-                isBusy: hits.length < first.length || Boolean(missingPage(request, found)) ||
+                isBusy: isWaiting || Boolean(missingPage(request, found)) ||
                     Boolean(search?.reading) || search?.community === 'busy',
                 error: all.find(({ entry }) => entry.state === 'failed')?.entry.error || listError,
                 more: hasMore && hits.length >= request.limit && text.searchNext,
-                count: hasMore ? text.searchShown(hits.length) : text.searchCount(hits.length),
+                count: hasMore ? text.searchShown(hits.length, `${found.length}${hasNext ? '+' : ''}`)
+                    : text.searchCount(hits.length),
                 nothing: idIn(request.value) ? messages.unavailable : messages.none,
                 note: search?.community === 'failed' && text.communityFailed,
             };
@@ -3551,7 +3563,7 @@
         function rest() {
             return new Promise(resolve => {
                 wake = () => resolve(false);
-                setTimeout(() => resolve(true), BROWSE_INTERVAL_MS);
+                setTimeout(() => resolve(true), PAGE_INTERVAL_MS);
             }).finally(() => { wake = null; });
         }
 
@@ -4028,11 +4040,6 @@
         return make('span', 'vrcw-lbl');
     }
 
-    function readPreferredPlatform() {
-        const stored = readStorage(PLATFORM_STORAGE_KEY);
-        return PLATFORM_IDS.includes(stored) ? stored : PLATFORM_IDS[0];
-    }
-
     function swallow(event) {
         event.preventDefault();
         event.stopPropagation();
@@ -4077,7 +4084,8 @@
         const platforms = asset.kind !== 'image'
             ? PLATFORMS
             : [IMAGE_PLATFORM, ...(asset.effect ? PLATFORMS : [])];
-        let platform = asset.kind === 'image' ? IMAGE_PLATFORM.id : readPreferredPlatform();
+        // The choice of another platform is for this asset alone.
+        let platform = platforms[0].id;
         const versionsByPlatform = new Map();
         const pickerTriggers = [];
         let loadGeneration = 0;
@@ -4487,7 +4495,6 @@
                                 platform = option.id;
                                 selected = null;
                                 loadGeneration++;
-                                if (option !== IMAGE_PLATFORM) writeStorage(PLATFORM_STORAGE_KEY, platform);
                                 setTriggerLabel(trigger, [platformText(platform)]);
                                 refreshVersionTrigger();
                                 onPlatformChange?.();
@@ -5115,12 +5122,7 @@
                 return element;
             });
             if (elements.length !== hits.children.length ||
-                elements.some((element, index) => element !== hits.children[index])) {
-                // Moving an element takes the focus away from it.
-                const { activeElement } = document;
-                hits.replaceChildren(...elements);
-                if (hits.contains(activeElement)) activeElement.focus({ preventScroll: true });
-            }
+                elements.some((element, index) => element !== hits.children[index])) placeHits(elements);
             more.hidden = !view.more;
             more.textContent = view.more || '';
 
@@ -5139,6 +5141,25 @@
                 isBusy ? text.loading : progress && text.searchProgress(progress.done, progress.total),
                 view.note,
             ].filter(Boolean).join(VALUE_SEPARATOR);
+        }
+
+        // New hits can belong above those that the user has scrolled to: these stay in view.
+        function placeHits(elements) {
+            const { scrollTop } = list;
+            const first = scrollTop > 0 && [...hits.children]
+                .find(({ offsetTop, offsetHeight }) => offsetTop + offsetHeight > scrollTop);
+            const distance = first && first.offsetTop - scrollTop;
+            // Moving an element takes the focus away from it.
+            const { activeElement } = document;
+            const wanted = new Set(elements);
+            for (const element of [...hits.children]) {
+                if (!wanted.has(element)) element.remove();
+            }
+            elements.forEach((element, index) => {
+                if (hits.children[index] !== element) hits.insertBefore(element, hits.children[index] || null);
+            });
+            if (hits.contains(activeElement)) activeElement.focus({ preventScroll: true });
+            if (first && hits.contains(first)) list.scrollTop = first.offsetTop - distance;
         }
 
         async function lookUp() {
@@ -5225,11 +5246,24 @@
                 searchAnew();
             });
         }
-        more.addEventListener('click', () => {
-            const next = hits.children.length;
+        function showMore() {
             limit += search.pageSize;
             render();
             work();
+        }
+
+        // Scrolling to the end of the hits shows the next ones.
+        const endObserver = new IntersectionObserver(changes => {
+            if (!changes.at(-1).isIntersecting) return;
+            showMore();
+            // Reports again, even if the end is still in view.
+            endObserver.unobserve(more);
+            endObserver.observe(more);
+        }, { root: list, rootMargin: '0px 0px 100px 0px' });
+        endObserver.observe(more);
+        more.addEventListener('click', () => {
+            const next = hits.children.length;
+            showMore();
             const hit = hits.children[next] || hits.lastElementChild;
             hit?.querySelector('.vrcw-dl-btn').focus({ preventScroll: true });
         });

@@ -550,9 +550,9 @@ test('asks VRChat only about the avatars that are about to be shown', async () =
     assert.equal(first.names.length, 10);
     assert.equal(checked(), 10);
     assert.equal(first.view.more, 'Show more');
-    assert.equal(first.view.count, 'Shown: 10');
+    // All of them are found at once, but only those that are shown are checked.
+    assert.equal(first.view.count, 'Found: 120, shown: 10');
 
-    // The next page of the search is read when the hits run out.
     const next = await searchAvatars(harness, 'robot', { limit: 60 }, first.catalog);
     assert.equal(next.names.length, 60);
     assert.equal(checked(), 60);
@@ -685,10 +685,15 @@ test('finds parts of names that the search of VRChat does not find', async () =>
         .names.slice(0, 3), ['Dark Knight', 'Midnight', 'Filler 2']);
     fuzzy = null;
 
-    // Enough hits: no need for the rest of the list.
-    const enough = start();
-    await searchAvatars(enough, 'ille', {}, enough.api.createListedCatalog(enough.api.MARKETPLACE));
-    assert.equal(lists(enough), 1);
+    // All hits count, not only as many as are shown. Without a text, the list is read as needed.
+    const many = start();
+    const all = await searchAvatars(many, 'ille', {}, many.api.createListedCatalog(many.api.MARKETPLACE));
+    assert.equal(all.view.count, 'Found: 118, shown: 10');
+    assert.equal(lists(many), 3);
+    const unnamed = start();
+    const some = await searchAvatars(unnamed, '', {}, unnamed.api.createListedCatalog(unnamed.api.MARKETPLACE));
+    assert.equal(some.view.count, 'Found: 50+, shown: 10');
+    assert.equal(lists(unnamed), 1);
 
     // VRChat may refuse a single letter. The list still has it, and that is no error.
     const refusing = start(400);
