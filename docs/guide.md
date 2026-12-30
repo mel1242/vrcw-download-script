@@ -93,6 +93,7 @@ The search box is above the title of every inventory page. Hits appear while you
 
 - A search matches any part of a title, even a single letter. From three characters on, it also matches any part of an ID. Hits whose whole title or ID matches come first and are marked **Exact match**. Upper case, full-width letters, and extra spaces make no difference.
 - A search also matches the tags of an item: the tags and collections that VRChat gives it, **VRC+** for items of subscribers, and its category, such as *portal*. Start with **#** to leave out the IDs, for example `#winter`.
+- A search also matches any part of the name of the maker, such as `nae`. Each hit names the maker as **by …** when VRChat tells who it is.
 - The menus to the left limit the hits to a category and sort them by match, date, or title. They also work without a search text, for example to list all portals. The date is the one on which the item was created, not the one on which you received it.
 - Each hit shows its image, title, category, tags, and ID, with an icon that copies the ID, followed by the download button and the platform and version menus.
 - Items (props and companions), cosmetics, accessories, emojis, and stickers are searched, including archived ones. The Photo Gallery is not.
@@ -105,7 +106,9 @@ Items that you do not own are found as well, as far as VRChat lists them:
 | --- | --- |
 | Drones, portals, warp effects, and loading screens | Title, ID, or tag, from VRChat's lists of published cosmetics. VRChat may not offer such a list for every kind. |
 | Items that VRChat has handed out in its drops, and the contents of their bundles | Title, ID, or tag. VRChat only lists the IDs of these items, so their details are loaded one per second while you search. The browser keeps them for 30 days. |
-| Anything else, for example an item that is only sold in the store | Its complete ID (`prop_…`, `file_…`, `aab_…`, `avp_…`, or the template ID `invt_…`) |
+| Items that VRChat's own store sells or sold, which other people have made | Title, ID, tag, or maker. VRChat lists what is for sale today; the wiki of VRChat names every listing with its ID, also those that are no longer on sale, such as the permanent collection of accessories. The items in each listing are loaded one per second while you search and kept for 30 days. Type part of the name of what you want, or of the maker that the wiki names: that listing is read first, and what a bundle holds is found by the name of the bundle as well. |
+| 28 props that VRChat handed out without a listing, such as the Campfire, the Groan Tube, or the Bigscreen Beyond 2e: VRChat Edition | Title. The script knows their IDs and asks VRChat for one as soon as part of its name is typed. |
+| Anything else, for example an item that is only sold by another creator | Its complete ID (`prop_…`, `file_…`, `aab_…`, `avp_…`, or the template ID `invt_…`) |
 
 Items of drops that have not started yet are left out. VRChat decides whether your account receives a file, and its refusal is final. Being able to download an item grants no right to use it.
 
@@ -141,7 +144,7 @@ The controls work on every avatar page and card, not only on your own avatars. T
 
 <img src="images/avatar-search.png" alt="Search box for public avatars with a menu for the order, and four hits, each with an image, name, author, URL, tags, and the download, platform, and version controls" width="640">
 
-The search box is above **Current Avatar** on the [Avatars page](https://vrchat.com/home/avatars). It works like the [search box of the inventory](#search-the-inventory), with these differences:
+The search box is above **Current Avatar** on the [Avatars page](https://vrchat.com/home/avatars) and above **Favorite Avatars** on the [Favorite Avatars page](https://vrchat.com/home/favorites/avatar). It works like the [search box of the inventory](#search-the-inventory), with these differences:
 
 - It matches any part of the name, the author, and the tags, even a single letter. Start with **#** to search the tags and authors only.
 - Each hit shows its image, name, author, URL, and tags. The icon next to the URL copies it, and the URL itself opens the avatar in a new tab. The download button and the platform and version menus follow.

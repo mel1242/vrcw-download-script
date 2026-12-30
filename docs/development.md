@@ -25,6 +25,7 @@
 | `store/` | The packages of the current version for the four extension stores, ready to upload. |
 | `tools/build.cjs` | Generates the browser folders and packages, including the settings that differ between browsers. |
 | `tools/wasm.cjs` | Compiles `wasm/` and writes the result into the userscript. |
+| `tools/wiki-listings.cjs` | Reads the shop listings that the wiki of VRChat names with their product ID and writes them into the userscript (`SHOP_LISTINGS`). Needs the network; `--check` fails if the list is out of date. |
 | `docs/` | This documentation, its images, and the [install page](#install-page). |
 | `item.md` | Known IDs of VRChat items, cosmetics, and accessories, in Japanese. |
 | `HANDOFF.md` | State of the work, rules, and tools for continuing on another computer or with an AI assistant, in Japanese. |
