@@ -62,4 +62,7 @@
 | `/inventory/global` | 全員に配られているアイテム |
 | `/inventory/drops` | 配布の一覧と、その中身のテンプレートID |
 | `/economy/store/shelves?storeId={ストアID}&hydrateListings=true` | 公式ストアの商品。ストアIDは `esto_00000000-0000-0000-0000-` に `000000000000`、`000000000001`、`000000000002` を付けたもの |
-| `/inventory/template/{invt_ID}` | テンプレート1件の名前・種類・本体のID |
+| `/listing/{prod_ID}?hydrate=true` | 商品1件の内容。`hydratedProducts[].inventoryItemTemplateId` がアイテムのテンプレートID。販売終了（`active: false`）や現在棚にない商品（アクセサリーの常設コレクションなど）も答える。商品IDは公式Wikiの `List of Shop listings` と各棚のテンプレート（`Template:VRChatStoreListings/…`、`Template:Shop/Accessories/Permanent Collection` など）に書かれている。`tools/wiki-listings.cjs` がそれらを読み込んで `vrcwDownloader.user.js` の `SHOP_LISTINGS` を書き換える |
+| `/props/{prop_ID}` | 販売なしで配られたアイテム（キャンプファイヤー、Bigscreen Beyond 2e: VRChat Edition など）の名前・作者名・パッケージ。`releaseStatus` が private でも 200。スクリプトは `KNOWN_PROPS` の28件を名前の一部でここに問い合わせる。`props?authorId=…` や `props?search=…` では探せない |
+| `/users/{usr_ID}` | アカウントの表示名（作者名がないアイテムの作者を調べるのに使う） |
+| `/inventory/template/{invt_ID}` | テンプレート1件の名前・種類・本体のID・作成者 |
