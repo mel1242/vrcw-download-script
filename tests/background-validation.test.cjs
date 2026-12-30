@@ -163,6 +163,8 @@ test('repeats only the read-only API requests that the controls need', async () 
         'worlds?user=me&releaseStatus=private&n=100&offset=0', 'worlds/recent?n=100&offset=0',
         'worlds/favorites?n=100&offset=0', 'props?n=100&offset=0',
         'inventory/drops', `inventory/template/invt_${uuid}`, 'cosmetics/index/portalskin',
+        `users/usr_${uuid}`, 'users/8JoV9XEdpo', 'economy/store/shelves?storeId=esto_00000000-0000-0000-0000-000000000000&hydrateListings=true',
+        `listing/prod_${uuid}?hydrate=true`,
     ];
     for (const path of allowed) {
         const response = await get(base + path);
@@ -174,7 +176,7 @@ test('repeats only the read-only API requests that the controls need', async () 
 
     for (const url of [
         `${base}avatars/avtr_${uuid}/select`, `${base}inventory/template`, `${base}cosmetics/index/portalskin/x`,
-        `${base}auth/user/friends`, `${base}auth`, `${base}users/usr_${uuid}`, `${base}file/file_${uuid}/7/file`,
+        `${base}auth/user/friends`, `${base}auth`, `${base}users/${uuid}`, `${base}users/usr_${uuid}/friends`, `${base}file/file_${uuid}/7/file`,
         `${base}worlds/active`, `${base}props/x`, 'https://paw-api.amelia.fun/', 'https://paw-api.amelia.fun.example.com/vrcx_search?search=cat',
         'https://example.com/api/1/auth/user', 'http://vrchat.com/api/1/auth/user', 'not a url', undefined,
     ]) assert.equal((await get(url)).ok, false, String(url));
