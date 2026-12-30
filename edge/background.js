@@ -76,6 +76,10 @@ const API_PATH_RE = new RegExp(`^/api/1/(?:${[
     'analysis/file_[0-9a-zA-Z-]+/\\d+/(?:standard|security)',
     `inventory(?:/global|/drops|/inv_${UUID_PATTERN}|/template/invt_${UUID_PATTERN})?`,
     'cosmetics/index/[a-z]+',
+    // The maker of an item, and the store that lists what other people made.
+    `users/(?:usr_${UUID_PATTERN}|[0-9A-Za-z]{8,12})`,
+    'economy/store/shelves',
+    `listing/prod_${UUID_PATTERN}`,
 ].join('|')})$`);
 // The database of the community, which the user has to switch on. It gets no cookies.
 const COMMUNITY_URL = 'https://paw-api.amelia.fun/vrcx_search?';

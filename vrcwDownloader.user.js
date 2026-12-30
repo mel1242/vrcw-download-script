@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         VRChat Authorized Asset Downloader
 // @namespace    https://vrchat.com/
-// @version      6.1.1
+// @version      6.3.0
 // @description  Adds VRCW world, VRCA, and own-inventory item (VRCP, emoji, sticker, cosmetic, accessory) download controls to VRChat. Works in Tampermonkey and in the Chrome, Edge, Firefox, and Opera extensions.
 // @description:ja     VRChatのサイトに、VRCWワールド、VRCAアバター、所持しているアイテム（VRCP、絵文字、ステッカー、コスメティック、アクセサリー）のダウンロード操作を追加します。
 // @description:zh-CN  在 VRChat 网站上添加 VRCW 世界、VRCA 虚拟形象以及本人库存物品（VRCP、表情、贴纸、装扮、配饰）的下载控件。
@@ -34,7 +34,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '6.1.1';
+    const SCRIPT_VERSION = '6.3.0';
     const makeUniqueId = () => globalThis.crypto?.randomUUID?.() ||
         `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const INSTANCE_ID = makeUniqueId();
@@ -130,7 +130,8 @@
     // The pages with a search box.
     const SEARCH_PATHS = Object.freeze({
         inventory: /^\/home\/inventory(?:\/|$)/,
-        avatars: /^\/home\/avatars\/?$/,
+        // The favorite avatars are public avatars as well: the same search.
+        avatars: /^\/home\/avatars\/?$|^\/home\/favorites\/avatar(?:\/|$)/,
         marketplace: /^\/home\/marketplace(?:\/|$)/,
         worlds: /^\/home\/worlds\/?$/,
     });
@@ -247,8 +248,8 @@
             downloadComplete: 'Download complete ✓',
             inventorySearch: {
                 label: 'Search the inventory',
-                placeholder: 'Search title, ID, or tag',
-                none: 'No item has this title, ID, or tag. The Photo Gallery is not searched.',
+                placeholder: 'Search title, author, ID, or tag',
+                none: 'No item has this title, author, ID, or tag. The Photo Gallery is not searched.',
                 failed: 'VRChat did not send the list of your inventory. Try again in a minute.',
             },
             avatarSearch: {
@@ -385,8 +386,8 @@
             downloadComplete: 'ダウンロードが完了しました ✓',
             inventorySearch: {
                 label: 'インベントリを検索',
-                placeholder: 'タイトル・ID・タグ検索',
-                none: 'タイトル、ID、タグが一致するアイテムはありません。フォトギャラリーは検索の対象外です。',
+                placeholder: 'タイトル・作者・ID・タグ検索',
+                none: 'タイトル、作者、ID、タグが一致するアイテムはありません。フォトギャラリーは検索の対象外です。',
                 failed: 'インベントリの一覧を読み込めませんでした。1分ほど待ってから、もう一度お試しください。',
             },
             avatarSearch: {
@@ -523,8 +524,8 @@
             downloadComplete: '下载完成 ✓',
             inventorySearch: {
                 label: '搜索库存',
-                placeholder: '按名称、ID 或标签搜索',
-                none: '没有名称、ID 或标签匹配的物品。照片库不在搜索范围内。',
+                placeholder: '按名称、作者、ID 或标签搜索',
+                none: '没有名称、作者、ID 或标签匹配的物品。照片库不在搜索范围内。',
                 failed: '无法加载库存列表。请等待约一分钟后重试。',
             },
             avatarSearch: {
@@ -661,8 +662,8 @@
             downloadComplete: 'Скачивание завершено ✓',
             inventorySearch: {
                 label: 'Поиск в инвентаре',
-                placeholder: 'Название, ID или тег',
-                none: 'Нет предметов с таким названием, ID или тегом. Фотогалерея в поиск не входит.',
+                placeholder: 'Название, автор, ID или тег',
+                none: 'Нет предметов с таким названием, автором, ID или тегом. Фотогалерея в поиск не входит.',
                 failed: 'Не удалось загрузить список инвентаря. Повторите попытку через минуту.',
             },
             avatarSearch: {
@@ -1626,6 +1627,32 @@
     const UPDATE_URL = 'https://raw.githubusercontent.com/mel1242/vrcw-download-script/main/vrcwDownloader.user.js';
     // Newest first. Every version needs an entry in every language.
     const RELEASE_NOTES = Object.freeze([
+        {
+            version: '6.3.0',
+            en: ['The search of the inventory now knows the items of every shop listing that the wiki of VRChat names, also those that are no longer on sale, such as the permanent collection of the accessories. Type part of the name of an item, or of the maker that the wiki names: that listing is read at once, before anything else. What a bundle holds is found by the name of the bundle as well.',
+                'Items that VRChat handed out without a listing, 28 props such as the Campfire or the Bigscreen Beyond 2e: VRChat Edition, are found by part of their name as well.'],
+            ja: ['インベントリの検索で、VRChat公式Wikiが載せているショップの全販売アイテム（販売終了したものや、アクセサリーの常設コレクションなど）も探せるようになりました。アイテム名やWiki掲載の作者名の一部を入力すると、その販売アイテムを最初に読み込みます。セット（バンドル）の中身は、セット名でも見つかります。',
+                '販売アイテムとして登録されずに配られたアイテム（キャンプファイヤー、Bigscreen Beyond 2e: VRChat Edition など28個）も、名前の一部で見つかります。'],
+            zh: ['库存搜索现在涵盖 VRChat 官方 Wiki 列出的全部商店商品，包括已停售的和配饰常设系列。输入物品名称或 Wiki 所载作者名的一部分，会优先读取对应的商品；套装内的物品也可以通过套装名称找到。',
+                'VRChat 以非商品形式发放的 28 个道具（如 Campfire、Bigscreen Beyond 2e: VRChat Edition）也可以通过名称的一部分找到。'],
+            ru: ['Поиск в инвентаре теперь знает предметы каждой позиции магазина, которую называет вики VRChat, в том числе те, что больше не продаются, например постоянную коллекцию аксессуаров. Введите часть названия предмета или имени создателя из вики: эта позиция читается сразу, прежде всего остального. Содержимое набора находится и по названию набора.',
+                'Предметы, которые VRChat выдавал без позиции в магазине, — 28 пропсов, например Campfire или Bigscreen Beyond 2e: VRChat Edition, — тоже находятся по части названия.'],
+        },
+        {
+            version: '6.2.0',
+            en: ['The search of the inventory now names the maker of an item (“by …”), and finds items by any part of that name.',
+                'The search of the inventory now also knows the items that VRChat’s own store offers, which other people have made and that you do not own yet. They appear while the search is open, one after the other, with title, maker, ID and download.',
+                'The page of the favorite avatars has the search box for public avatars as well.'],
+            ja: ['インベントリの検索で、アイテムの作者名（「作者：〜」）を表示するようになり、その名前の一部でも検索できるようになりました。',
+                'インベントリの検索で、VRChat公式ストアが販売している、他の人が作ったアイテム（まだ所持していないものも）も見つかるようになりました。検索欄を開いている間に順に読み込まれ、名前・作者・ID・ダウンロードが表示されます。',
+                'お気に入りアバターのページにも、公開アバターの検索欄を表示するようにしました。'],
+            zh: ['库存搜索现在会显示物品的作者（“作者：…”），并可通过作者名的任意部分找到物品。',
+                '库存搜索现在也能找到 VRChat 官方商店出售的、由他人制作且尚未拥有的物品。打开搜索框时会依次加载，并显示名称、作者、ID 和下载按钮。',
+                '收藏虚拟形象页面现在也显示公开虚拟形象的搜索框。'],
+            ru: ['Поиск в инвентаре теперь называет создателя предмета («Автор: …») и находит предметы по любой части этого имени.',
+                'Поиск в инвентаре теперь знает и предметы, которые предлагает собственный магазин VRChat, сделанные другими людьми и ещё не купленные. Они появляются, пока поиск открыт, один за другим, с названием, автором, ID и кнопкой скачивания.',
+                'На странице избранных аватаров теперь тоже есть поиск публичных аватаров.'],
+        },
         {
             version: '6.1.1',
             en: ['In the searches for public avatars and in the marketplace, the download button and the version menu now say “In preparation” if you have not bought the avatar or VRChat does not give your account its download URL.',
@@ -2724,12 +2751,341 @@
     const PUBLISHED_TYPES = Object.freeze(INVENTORY_TYPES.cosmetics.split(','));
     const TEMPLATE_ID_RE = new RegExp(`^invt_${UUID_PATTERN}$`);
     const TEMPLATE_INTERVAL_MS = 1000;
-    const TEMPLATE_LIMIT = 200;
+    // Every listing of the wiki and what it holds is about 700 requests; one
+    // visit to the inventory page can read them all, in about a quarter hour.
+    const TEMPLATE_LIMIT = 1000;
     const TEMPLATE_FAILURE_LIMIT = 3;
     const TEMPLATES_KEY = 'vrcwTemplates';
-    // Changes whenever compactTemplate() keeps something else.
-    const TEMPLATES_FORMAT = 2;
+    // Changes whenever compactTemplate() or the stored lists keep something else.
+    const TEMPLATES_FORMAT = 3;
     const TEMPLATES_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+    // The store of VRChat itself sells what other people have made as well. What is
+    // for sale there is the only list of such items that VRChat gives to everyone.
+    const HOUSE_STORE_ID = 'esto_00000000-0000-0000-0000-000000000000';
+    const LISTING_ID_RE = /^prod_[0-9a-fA-F-]{36}$/;
+    // The wiki of VRChat names every shop listing with its product ID, also the
+    // ones that are no longer on a shelf, which VRChat's own lists leave out.
+    // VRChat still answers what such a listing holds: [name, product ID].
+    // BEGIN SHOP LISTINGS: written by tools/wiki-listings.cjs
+    const SHOP_LISTINGS = Object.freeze([
+        ['227 Series Train Plushie', 'prod_50c37a52-3d4d-4e2d-a390-b33afe6392dc', 'Gugenka'],
+        ['227 Series Train x Mamehinata Sticker Pack', 'prod_bcf5a73e-0fdb-47a1-a0bf-188765c719ab', 'Gugenka'],
+        ['4D Friends Bundle', 'prod_421ef00d-4608-4145-99ae-1d59c631dc60'],
+        ['A Killer (Emoji) Bundle', 'prod_6366b9bf-bf1a-4b96-9bea-e6bf3498baa0'],
+        ['A Magician\'s Bundle', 'prod_7d12437a-a64b-4d90-99e3-3556a93cea90'],
+        ['A Magpie’s Gift', 'prod_85f35ffb-96f8-4e77-84c9-5a4ae831647f'],
+        ['ALICE Full Set', 'prod_50b234e6-2ba8-4b78-ad18-d5f1831a671a'],
+        ['ALICE Hug Bear', 'prod_f132b6c5-60a4-4a9e-9c1e-ffd793676d22'],
+        ['ALICE Morpho Butterfly', 'prod_0373410e-6869-4327-9225-f6415fd7087b'],
+        ['ALICE Ribbon Eyepatch', 'prod_17a2de7b-8c54-4db1-aa51-6a8d6c372df8'],
+        ['ALICE Ribbon Halo', 'prod_b8133c99-d576-4545-9040-61b3dc1ddf67'],
+        ['Across the Milky Way', 'prod_7b7fa03f-f8c1-47e8-8b8e-fe8bc8afb57f'],
+        ['Afterglow', 'prod_6954ffe7-6470-4737-993d-ca359a977ceb'],
+        ['Alpine Refuge', 'prod_46df1f84-ae3b-455d-b625-930d22787299'],
+        ['Alpine Winter Vacation Bundle', 'prod_533a21b4-11da-41c5-9343-6a4c1cfbca91'],
+        ['Altair’s Horns', 'prod_2cb0da4a-3af6-4f66-9c45-8b4cd470d04f'],
+        ['Angel Wings', 'prod_153aae8a-be90-473e-9879-dfdaf729ff41', 'Darcy ❀'],
+        ['Apres-ski Arrival', 'prod_f04f9879-6286-4254-9ec9-8402b3b2cdd8'],
+        ['Artist\'s Specs', 'prod_66e23e6b-9b1d-4991-9da0-b3668645f3c9', 'Lestery✪'],
+        ['Aviator Sunglasses', 'prod_12140ca7-f54f-4f0f-8f06-0f9fbcd289ac', 'Lestery✪'],
+        ['B3-7A Portal', 'prod_62c97ce8-3541-4863-a97a-4f1e2afbdc30'],
+        ['BWAAAA-rp Effect', 'prod_deb9cfb7-f9e2-4231-a8ce-0b6a0e1fa806'],
+        ['Bamboo Palms', 'prod_38aca527-66f5-4b58-be34-f872b65d59db'],
+        ['Baseball Hat', 'prod_6aee8f57-5ff0-4bff-87c1-b6bbb2ac123d', 'Lestery✪'],
+        ['Basic Cube', 'prod_5412946a-88e1-419d-9a8a-2e7de5b38a04'],
+        ['Basic Sphere', 'prod_77d6da3b-2485-4685-b033-14480e372e2b'],
+        ['Basil Bunny', 'prod_f83c4c43-d31e-473b-a347-00593561bdd6'],
+        ['Bat Wings', 'prod_3d041bca-d6e6-4d49-a63a-2324254e4b12', 'Aika ♡'],
+        ['Beanie', 'prod_2c460c3f-26c5-4034-aecd-d439234596be', 'Lod\'sGalaxy'],
+        ['Bear Plushie', 'prod_b14d09a8-81d1-4aa5-af49-205fef308064', 'ZinPia'],
+        ['Beat the Heat Bundle', 'prod_9d973a59-4a90-4fbf-bb42-febd4708c898'],
+        ['Beat the Heat Emoji Pack', 'prod_81013f25-5771-492e-b2f0-d75f25b3e6f1'],
+        ['Big ol’ Floppy Beach Hat', 'prod_3e844138-523c-4477-820f-c49dcc9eb950', 'Nae the Loud'],
+        ['Blazing Sparkler', 'prod_7b8282e5-5f2e-431c-8819-daae9cc55691'],
+        ['Blow Up', 'prod_7300ac1c-afa5-474f-a19f-4dd6f9006d6e'],
+        ['Bring the Party', 'prod_ad93222a-f61a-4704-893b-7a1e2317ea86'],
+        ['Bucket Hat', 'prod_5ba7acfb-d413-442f-ac87-e5e3d62e72a2', 'Lestery✪'],
+        ['Bug Sprout', 'prod_f46a4943-5f56-401a-8ae2-61ae45609860'],
+        ['Bundle of Good Fortune', 'prod_308db9f3-6ca3-4d9e-84dc-391238392ced'],
+        ['C4-T Uplink “EAR”', 'prod_494fbffa-a3e0-4eff-a702-1580a19bf4a4', 'Lestery✪'],
+        ['Candy Codex', 'prod_335d7b23-00aa-4db2-8414-fc958f40d6a5'],
+        ['Cardamom Capybara', 'prod_1e468553-a8d4-4849-a383-56a3f08da6b5'],
+        ['Cat Ears', 'prod_8e0b1b06-daa1-46ab-9175-066c8534356b', 'ZinPia'],
+        ['Cat Tail', 'prod_64b8a3a0-8f59-4fb9-ac6c-20ea7d5a4f5e', 'ZinPia'],
+        ['Celebration Emoji Pack', 'prod_edb21c50-8ae7-4d0f-b490-36343cc0374a'],
+        ['Celestial Emoji Pack', 'prod_5b67ca9e-dc6c-4b07-90e6-ee7ca9a1aa57'],
+        ['Charm Barrette', 'prod_b4ce0e30-2ea2-4576-90b7-6be4f84819ce', 'Nae the Loud'],
+        ['Circular Piercing', 'prod_2ed0ef3a-2418-4086-8ed9-3a7e824db8f1', 'ZinPia'],
+        ['Classic Shades', 'prod_2e16fa77-4b43-4eba-8c76-3e99c6b2b70d', 'Lestery✪'],
+        ['Collar', 'prod_736f0cba-da62-4243-a224-eca71f859d4e', 'ZinPia'],
+        ['Companion Bundle', 'prod_366e0c7a-371e-4108-accf-1a788b9d1f97'],
+        ['Constant Gale', 'prod_2cdd265e-cd4f-420b-ad5f-081b2d71e473'],
+        ['Cosmic Princess Kaguya! Bundle', 'prod_efc9804b-d0d7-477b-ac4d-3b9663dca14b'],
+        ['Cosmic Survival Kit', 'prod_0864f02b-5589-4318-a244-150ebf5d4585'],
+        ['Cozy Snowman Pack', 'prod_b4d3d7bf-4f39-461b-b624-315f22df2750'],
+        ['Crisis Text Line Support', 'prod_d7f4005c-eb96-4f6a-8721-501476f4384f'],
+        ['Crystal Heart Lightstick', 'prod_26c25de1-cba0-458c-a1c8-39bc743aa0fa', 'Gugenka'],
+        ['Cupid’s Bow', 'prod_fa026485-c3bc-45df-9581-ffffa4b4c68f'],
+        ['Deliverance Dock', 'prod_8f51f92d-fbd1-41be-b89e-284be123b29c'],
+        ['Devil Horns', 'prod_12d98b70-e3ec-4861-a6c9-d4b28de9d223', 'Aika ♡'],
+        ['Didn\'t Read the Memo Bundle', 'prod_3b9cc5ec-4492-4bc9-9a4b-0d36aeddb547'],
+        ['Dominator Mask', 'prod_e4b6f4f3-976c-4ff6-8df0-0a4137802f76'],
+        ['Downtime at the Lodge', 'prod_d57cf5d6-24d5-436a-ad86-1c15ded34348'],
+        ['Duck of Many Talents', 'prod_c0186b37-0ffd-433e-96b8-c0d3685ddc4d'],
+        ['EDM Bundle', 'prod_41b386db-d887-46ad-84a0-bc7d59115aed'],
+        ['Earth’s Embrace', 'prod_fef547e7-b86c-4254-88fc-20e7224f0831'],
+        ['Echoing Screams', 'prod_7aff1492-f2ba-4295-81f0-853bff615b64'],
+        ['Eclipse', 'prod_65328312-12cd-488b-8103-84ad5faf8fc1'],
+        ['Electric Pulse', 'prod_8e4524fb-5a21-4ac5-b34a-7ab61b0490ef'],
+        ['Emoji Grimoire Pack', 'prod_b44d9014-3e53-4385-8903-e6b5d7ac0154'],
+        ['Feel the Drop', 'prod_4fdb3da4-b281-49b3-ac69-f4f3d0d1c39a'],
+        ['Festival Gate', 'prod_86710d97-c260-4eeb-af9e-5165ae6c91be'],
+        ['Festival Glasses', 'prod_43be5c87-94b4-4747-9a18-2e64a5cb23dd'],
+        ['Firecrackers', 'prod_2bdb6a6f-0973-43e2-a9a7-b7d6d7924ee8'],
+        ['Fire’s Touch', 'prod_aff1efad-0e67-4d88-99ab-29395f621327'],
+        ['First Night at Camp', 'prod_658b7d6f-224e-43b3-8343-68dde3574e40'],
+        ['Flask of Effervescence', 'prod_36d0d520-ae1c-48e1-869f-3c7f85be2995'],
+        ['Flower Crown', 'prod_e31317c6-dc57-4635-bd41-9f723480bb1c'],
+        ['Fluffy Bundle', 'prod_73419d85-ef97-4f67-b076-a9ab54aa239e', 'ZinPia'],
+        ['Fluttering Tanzaku', 'prod_429eaa74-962a-4001-ba3d-020623c5fb51'],
+        ['Flyswatter', 'prod_b75495f2-d14f-4b10-9195-256aa575ce0b'],
+        ['Frosted Scribe', 'prod_a30099ff-72af-4d7a-a3e1-99fa0deded3e'],
+        ['Frost’s Bite', 'prod_81e0541b-862c-41c0-b8b0-0a2e2c6c4892'],
+        ['G-SHOCK DW5600 Aura', 'prod_4cc30088-a3c5-4691-ac87-d58d1e1983b4'],
+        ['G-SHOCK DW5600 Black', 'prod_5c374ccc-4990-4663-af2d-2bdd3e9b2958'],
+        ['G-SHOCK DW5600 Blue', 'prod_2330b213-fbc4-4cc9-8803-d4aba278ff13'],
+        ['G-SHOCK DW5600 Iris', 'prod_a342c638-a6d7-4d8a-a3ca-8e5712a5cf79'],
+        ['G-SHOCK DW5600 Octarine', 'prod_009e8b99-3d4c-444f-a1f2-a81b46557c65'],
+        ['G-SHOCK DW5600 Red', 'prod_84d51b4c-4c11-4505-90f9-421988545a3a'],
+        ['G-SHOCK DW5600 White', 'prod_50560b2c-e6a8-4437-b498-5b53bdb2db52'],
+        ['G-SHOCK DW5600 Yellow', 'prod_c21d331c-1750-4774-aa5e-4672fc6d38d1'],
+        ['Gaming Utility Pole', 'prod_47a60004-cb19-4de5-8060-0bb7e4d46dd9'],
+        ['Garter', 'prod_fe2f7714-1ca4-43cc-9be0-48b47ff94174', 'ZinPia'],
+        ['Glacial Construct', 'prod_52e12dbd-2052-4f2f-adfd-f51e2ca91ec2'],
+        ['Glowstick', 'prod_cc626627-3d07-4dfe-b7b6-612807c98c0e'],
+        ['Glowy Necklace', 'prod_91ac5bcc-29dc-4e3a-922f-a49cb411b0a1'],
+        ['Goalie Mask', 'prod_ebce9c2c-8a52-4a4a-b874-a6b1fc8e277c'],
+        ['Goetic Sacrifice', 'prod_3cf303d4-e353-4174-aaf9-4da8de0a9654'],
+        ['Gold-plated Lighter', 'prod_c1c04228-db83-49c4-84d2-d2bdc7122da2'],
+        ['Good & Evil Bundle', 'prod_bf4b5a74-7a6b-4ed3-b7bc-7f67319814f5'],
+        ['Good Fortune Coin', 'prod_d32287e0-9e20-41de-9e24-ab54b9d5e2c9'],
+        ['Googly Eyes', 'prod_1c38e3bc-7d64-4416-907e-c839a1c7393f', 'Nae the Loud'],
+        ['Grand Assortment', 'prod_3ac965a3-3ed1-4ade-a726-3a33a5e93d24'],
+        ['Guilty Kiss Blade', 'prod_e5934607-16bd-4c1d-b658-f4dfd608161d', 'Gugenka'],
+        ['Guilty Kiss Musical Performance Bundle', 'prod_63cfcb75-0ad3-46e0-b8f1-29c7f283dcf5', 'Gugenka'],
+        ['Guilty Kiss Profile Decoration', 'prod_f4d36759-cf5d-48e6-be13-51a692de1a8b', 'Gugenka'],
+        ['Halloween Stickers', 'prod_e0485dc5-7ff2-4b57-95f6-8ba7a0211c07', 'VRChat'],
+        ['Halo', 'prod_3c61072b-43d3-47bf-a6bf-bff444612d0b', 'Darcy ❀'],
+        ['Hanami Bundle', 'prod_12716737-c6ce-457d-b1bd-706eb2d3597d'],
+        ['Hanami Dango', 'prod_dfb2915d-e444-4190-9bfc-781bdf52aa1a'],
+        ['Harajuku Bundle', 'prod_787b6819-6e4d-469a-8bdb-37951af5367c', 'Nae the Loud'],
+        ['Hat of Unrelenting Joy', 'prod_9ec860e0-1447-4c47-abec-b0374fafdd81'],
+        ['Hatsune Miku (Mikudayo)', 'prod_23bce454-99e0-4a18-806a-8cabbca51d59', 'Gugenka'],
+        ['Hatsune Miku 2023 Hair Accessory', 'prod_8a7e4e5b-9d39-4736-9b95-2576e8fc4c81', 'Gugenka'],
+        ['Hatsune Miku 2023 Hologram Stickers', 'prod_fb930719-bc0a-4ae2-80d9-80265ec4f16e', 'Gugenka'],
+        ['Hatsune Miku 2024 Hair Accessory', 'prod_eee82f1d-76cc-4f5b-8475-80b7b69c0365', 'Gugenka'],
+        ['Hatsune Miku 2024 Hologram Stickers', 'prod_df70b2b5-ad1d-4ff7-abcd-a2831a39cfc8', 'Gugenka'],
+        ['Hatsune Miku 2025 Hologram Stickers', 'prod_3dd7a361-47fd-41a2-a1ad-8e1130553d98', 'Gugenka'],
+        ['Hatsune Miku Lightstick 2023', 'prod_120e4f3f-e885-46a3-869d-6797d37f5bf2', 'Gugenka'],
+        ['Hatsune Miku Lightstick 2024', 'prod_60177366-2081-42e0-b406-658a6724960f', 'Gugenka'],
+        ['Hatsune Miku Lightstick 2025', 'prod_7a8f53ce-bdda-4474-85ce-4d1dd6de050c', 'Gugenka'],
+        ['Hatsune Miku Lightstick 2026', 'prod_b47ee730-64e6-4169-bf93-78921d316ec9', 'Gugenka'],
+        ['Hatsune Miku YOZORA Program 2026 Bundle', 'prod_aaceb491-8e96-4695-a75d-6b7f68d997a0', 'Gugenka'],
+        ['Hatsune Miku YOZORA Program 2026 Revival Bundle', 'prod_63b4b66d-65e2-45de-807e-9489c7f4acbf', 'Gugenka'],
+        ['Hatsune Miku YOZORA Program Profile Decoration Set', 'prod_50ca7cf2-d0f9-4aea-8c17-91e4e650ccba'],
+        ['Hatsune Miku Yozora Program PLAYBACK LIVE Bundle', 'prod_4bd0a4da-9c4b-4482-b8bc-c2cccbcbc81f', 'Gugenka'],
+        ['Hatsune Miku’s Emoji Bundle', 'prod_61cdfb33-d030-40a5-b1df-750b15b6a78d', 'Gugenka'],
+        ['Hikoboshi’s Gate', 'prod_0d58046b-de95-4309-89f9-044a32df72d5'],
+        ['Hoshimatsuri Bundle', 'prod_b10fd6cf-b109-4f72-8456-2b81cfc71647'],
+        ['Hoshizora Gakuen Emblem', 'prod_b8d968af-5f76-44c2-a998-7ab9feabdc66', 'Gugenka'],
+        ['I Love Camp!', 'prod_dac8a5a3-70c1-41ca-8589-76b10fbdc385'],
+        ['Inflatable Pool', 'prod_3c6671a5-aa8c-4e4a-b775-da7bb3b8c5e7'],
+        ['Innocent Music Box', 'prod_29267c39-ffd8-4e3a-9150-333108bc2dd9'],
+        ['Instant Thermal Bath', 'prod_a900b514-a436-4d6d-8a6a-d1c1b51bcc3c'],
+        ['InuDOGE Pen Cosmic Princess Kaguyaǃ', 'prod_91846956-a799-4977-9a86-d85f171aad07'],
+        ['Iroha-Style Fox Ears', 'prod_4142a584-dc36-4401-9c89-df093a70714d'],
+        ['Iroha-Style Fox Tail', 'prod_579cc4ed-2f21-4d4e-acca-ebb37ad130d2'],
+        ['JR-WEST Cap with Mamehinata Ears', 'prod_92f63f9c-d7df-4d76-9356-cbd43d10400f', 'Gugenka'],
+        ['JR-WEST Ticket Gate', 'prod_723d9b76-f341-4521-8746-33f0e66236ef', 'Gugenka'],
+        ['Kaguya-Style Rabbit Ears', 'prod_7a00f53a-40d3-461e-ba18-12536f3b86a6'],
+        ['Kaguya-Style Rabbit Tail', 'prod_1458eb78-5a56-44aa-9dfb-03c64609dc68'],
+        ['Kath', 'prod_d40c435f-da09-48d1-8a17-d3a76a90e9fd'],
+        ['L1-V3 Portal', 'prod_412d23bb-60ad-40a5-a457-ca3ecce90465'],
+        ['Lace Bow', 'prod_690265fc-6874-430b-bd25-3773fbd57fb6', 'Nae the Loud'],
+        ['Light stick Iroha Cosmic Princess Kaguyaǃ', 'prod_27cf4cb9-2559-48b0-a767-8e69c8d0ca8f'],
+        ['Light stick Kaguya Cosmic Princess Kaguyaǃ', 'prod_6e0e12b6-5cb9-4650-a387-037419534dbc'],
+        ['Light stick Yachiyo Cosmic Princess Kaguyaǃ', 'prod_fca099ee-cad1-4f8b-b8a5-2b5495d1511d'],
+        ['Lightweight IVA Mask', 'prod_ca3bc880-01d3-4510-9d4a-aed005603d13', 'Lod\'sGalaxy'],
+        ['Long-stemmed Rose', 'prod_cd68dee0-c6e6-4865-8950-9a72127ab709'],
+        ['Love’s Passage', 'prod_b17da366-5828-480e-b41c-1611fda5a349'],
+        ['Lucky Lantern', 'prod_18f6713d-1a0d-4181-931e-be403f370f0a'],
+        ['Lunar New Year Emoji Bundle', 'prod_4054936c-a284-40aa-9949-464a6d96bea8'],
+        ['Lunar New Year Sticker Pack', 'prod_e3bea13a-87ae-4965-871d-8156282b575a'],
+        ['MEGABLASTER XTREME 1000', 'prod_d294d63a-7470-4c1d-bd7d-3692cc823d70'],
+        ['Maid-style Headdress', 'prod_6856b2c9-435a-48fe-946c-24cbe381f361', 'Nae the Loud'],
+        ['Make a Splash', 'prod_9af6098e-53b7-4aaa-984c-3df94e5383d6'],
+        ['Mamehinata x Kipfel', 'prod_0077bc23-f880-4cb7-9e5f-88f99dbbfd2f', 'Gugenka'],
+        ['Matching Ribbon', 'prod_791f9ea7-2905-4dab-8433-e9c56a605766', 'Gugenka'],
+        ['Max EQ', 'prod_8abb08ff-5c4d-4392-97af-01b4442edc86'],
+        ['Memorial Sparkler', 'prod_0c54100f-da6e-4500-8cae-adf8252d7549', 'Gugenka'],
+        ['Meteor Shower', 'prod_9102db82-07a4-4418-b668-2f08e118e6ea'],
+        ['Miniature Black Hole', 'prod_3b097c94-bc8c-46cf-9895-b67fa9fd1af4'],
+        ['Misplaced Axe', 'prod_293628d5-1ba0-407b-914d-4eeabd2b7f31'],
+        ['Mug of Holiday Joy', 'prod_bc9c8ca5-e4c2-43a8-be8b-f437f83c9fe5'],
+        ['NYE Celebratory Bundle', 'prod_6abe9222-a7a6-47f0-9278-271a330585d6'],
+        ['Neon Rain', 'prod_fc535393-8774-454e-b2af-e9024e7cec94'],
+        ['New Year’s Sticker Pack', 'prod_8f6ad7d5-1b1e-4330-a242-28f175ba1045'],
+        ['Ocean\'s Blessing', 'prod_f86a5c5e-7b49-47ab-ab3f-f5c8b35d0e5e'],
+        ['Ohara Mari Costume Accessory Set', 'prod_a5946ea1-4845-4979-b094-5db375b207c2', 'Gugenka'],
+        ['Orbital Drift', 'prod_0a4a38d8-ee74-4b64-80ca-da224bbe3cff'],
+        ['PLAYBACK - Memories of the Night Sky -', 'prod_7c579944-79e2-4900-9e3b-106ead80667d', 'Gugenka'],
+        ['Pancake & Flapjack Octopus', 'prod_4f46b264-528a-43a4-aa9a-b4f6b1b5323f'],
+        ['Paprika Cat', 'prod_8b3d56fa-2a33-46a8-ba90-5b205540c58e'],
+        ['Party Crab', 'prod_27b0f5e3-d113-4720-9efd-92b01b7bf14c'],
+        ['Pellet Drum', 'prod_070f24f6-6ee6-44a2-a349-38c934065395'],
+        ['Phantom Warp', 'prod_57f7d7ae-618d-42bc-ab52-c5646e18d8b1', 'Gugenka'],
+        ['Photonic Slicer', 'prod_79e94e22-a75f-4a4e-8c52-40a0e6d488e0'],
+        ['Pine Sledge Carrier', 'prod_b032e505-1fb4-41a6-b271-bf32ed800b67'],
+        ['Playful Machete', 'prod_b65744a7-a41d-4001-a55b-3a0e6daedf0e'],
+        ['Pool Tube', 'prod_52730c7d-d9d8-4e3f-abcb-f3c9996d2ef8', 'Nae the Loud'],
+        ['Portable Cherry Tree', 'prod_3dd17d80-426d-4495-ab91-ae420b6e2756'],
+        ['Portable Winterizer', 'prod_dcffbebb-cf86-4d09-93a8-c364dd3c95bb'],
+        ['Portable Winterizer', 'prod_4623c70d-fc98-43cf-8b2e-99c1fb4c433f'],
+        ['Premium Spookality Stickers', 'prod_4007cd14-7730-425e-8768-c0143286f5bc'],
+        ['Profile Decoration Set Cosmic Princess Kaguyaǃ', 'prod_805e2685-8381-4797-8286-e85027b25658'],
+        ['Punk Bundle', 'prod_84285ff2-6bfb-416f-84d6-371bb6a19349', 'ZinPia'],
+        ['Rabbid Emoji Pack', 'prod_ba2785e1-50c7-4cb5-b343-9e5540c7abbd'],
+        ['Rabbid Sticker Pack', 'prod_ed3d2f70-52ac-4b9a-a812-d565835dc7cc'],
+        ['Rabbids x VRChat Bundle', 'prod_ffa3be63-50bb-4dc8-b240-a889bcdf24b7'],
+        ['Rabbit Yukine', 'prod_4934150d-eecf-4ff8-bc0e-886bc0686d30', 'Gugenka'],
+        ['Reference Cube Purple', 'prod_69ca7bc8-eb14-488a-b832-a7b6e7ed4a2f'],
+        ['Reference Cube Teal', 'prod_f144b46a-c046-4dbf-bdba-40537d7f305a'],
+        ['Ribbon & Frill Gate', 'prod_0f868149-c545-4a54-9e43-76bb417eabcb', 'Gugenka'],
+        ['Ring of Fire', 'prod_1e77232d-bbbd-400f-ba0a-00d7e726973e'],
+        ['Rock＆Paper＆Scissors Cosmic Princess Kaguyaǃ', 'prod_b2684ed6-b50e-48a0-b327-9ab1e85f60ce'],
+        ['Roman Candle', 'prod_3527633d-542b-45f4-8e0d-d1ccda7e29fd'],
+        ['Rosemary Wolf', 'prod_7529e103-621a-4518-8066-c26568cb9e58'],
+        ['Royal Crown', 'prod_3eb80bc1-8811-4433-9497-4365c6243574', 'Lod\'sGalaxy'],
+        ['Ruffled Wrist Cuff', 'prod_171a3ca5-23d6-48ca-8543-9fd561840cab', 'Nae the Loud'],
+        ['Runic Gateway', 'prod_f074226d-8031-471e-a0c9-bd38fa52e04c'],
+        ['SC-4N Reader', 'prod_398c9e29-4ac4-44fb-ab13-2d5c72a09beb'],
+        ['Sakura Emoji Bundle', 'prod_72649acb-d5c9-40c0-a2d4-9c14362bda1c'],
+        ['Sakura Hair Pin', 'prod_80797cc2-9dbf-4137-9aab-acf980a9fe3b'],
+        ['Sakura Storm', 'prod_de67674f-ae48-4ab8-9a43-d09f71e8ecfa'],
+        ['Sakurauchi Riko Costume Accessory Set', 'prod_9adb4ea7-15d4-469d-a841-57dc1fd965b4', 'Gugenka'],
+        ['Shopping Cart', 'prod_296586c8-e822-4505-98ad-92fdeeb1fd13'],
+        ['Sigil of Teleportation', 'prod_58016885-5aa1-4a25-8bf3-5b45d817f740'],
+        ['Signal Bracelet', 'prod_8ebb5f98-2327-4c7d-a844-65b605200663'],
+        ['Signal Full Set', 'prod_7ca32aa7-c8c6-424b-bbb4-5b6c02acb995'],
+        ['Signal Glasses', 'prod_46d1a0fb-dfb8-4f92-be24-f54b2b30a3cc'],
+        ['Signal Halo', 'prod_9f1b2b8f-6a11-4bba-b777-100c09fdafa0'],
+        ['Signal Lanyard', 'prod_073ccc8d-33ac-4262-ba0b-7ce78fc5c340'],
+        ['Single-Ear Headset Microphone', 'prod_c9a446e2-507e-4ef2-b42a-deef29b00fb7', 'Gugenka'],
+        ['Singularity', 'prod_d182fe0a-c125-424c-b923-31f9cfc3fb15'],
+        ['Snowfall & Cocoa', 'prod_f86f7efc-a8eb-4cb1-ba81-31adf1638d3d', 'Shyaong'],
+        ['Snowman Kit', 'prod_2c19e211-e375-4219-bbc8-3c55d8b87d11'],
+        ['Sparkling Hatsune Miku', 'prod_e10981da-e27c-4e1b-9ef0-61eb8c18337a', 'Gugenka'],
+        ['Special Mi-Crepe', 'prod_91c6e969-0219-43b0-9022-e75e0cc6b3f6', 'Gugenka'],
+        ['Spiked Cuff', 'prod_17c8d489-9094-4754-83db-1e7d1483620f', 'ZinPia'],
+        ['Spookality 2026 Bundle', 'prod_576136dc-b52a-4605-91ef-39cd8be10de4'],
+        ['Spookality Bundle', 'prod_d49ef96c-6bc0-471d-897c-03a1661c50a4'],
+        ['Spookality Emoji', 'prod_5842df45-9328-4829-aec8-41410dc727b0'],
+        ['Stardust & Notes Shooting Star', 'prod_c88fef21-d5fb-4f43-b699-6970d7c1c470', 'Gugenka'],
+        ['Starlight Rowboat', 'prod_7ae00af8-ae3c-4a15-b604-7f28c67bbc82', 'Gugenka'],
+        ['Stellar Conduit', 'prod_9dc3a45f-9c18-4d32-9310-be867fb7ff3c'],
+        ['Storm\'s Embrace', 'prod_b18f68fa-666e-4e8b-a64b-c66ec6fcdf99'],
+        ['Studded Belt', 'prod_ff52042c-b835-4a90-9e92-31f9c01830be', 'ZinPia'],
+        ['Subtle Frames', 'prod_2b6dd6e2-0fd5-43f2-b31f-a64a16f8f4b6', 'Lod\'sGalaxy'],
+        ['TSUKUYOMI KANSHA-SAI Cosmic Princess Kaguya! Bundle', 'prod_5701361e-0b82-45ab-9aa7-b48553ca5079'],
+        ['TSUKUYOMI KANSHA-SAI Official Sticker', 'prod_c5229aee-0ce1-46a2-938b-b328eb440c22'],
+        ['Taiyaki Ice Cream', 'prod_1fd57fd1-a36d-4aba-8a03-f922a09d7200'],
+        ['Tanabata Emoji Pack', 'prod_fedc3478-c600-4340-a0cd-89377fed4573'],
+        ['Tanabata Fukinagashi', 'prod_5c4df980-38e6-48b3-b4fc-d89bd25870a0'],
+        ['The Dub Sub', 'prod_81f2e7fd-1bbc-42fc-9e9a-6a3a2c66d320'],
+        ['The Hat Pack', 'prod_fe4f77da-7fad-4f33-97aa-470e85d6700a', 'Lod\'sGalaxy'],
+        ['The Plunger', 'prod_547c3101-9bf4-47ba-8e55-56b8aae8bfbf'],
+        ['The Vision Bundle', 'prod_f945c617-5f51-4aa1-ae6d-d2ed312b5d10', 'Lestery✪'],
+        ['Time Washing Machine', 'prod_cec90f88-8851-46a7-aaa6-36de654acaaa'],
+        ['To the Moon!', 'prod_74ff20c9-be78-42db-9f68-ef239c384709', 'Shyaong'],
+        ['Toasty Earmuffs', 'prod_c4447195-ce84-4434-b3fa-c0b728c26d03'],
+        ['Torii Gate', 'prod_2a458f96-8563-4c82-82fb-6af60d45b26b'],
+        ['Trapper Hat', 'prod_389a5c8f-0221-4c53-91bf-14c785619b95'],
+        ['Treats', 'prod_7863f596-87d2-4334-9899-97fdac1029bf'],
+        ['Tropical Breeze', 'prod_bef711ff-9811-4499-a5cf-603a1cfb2499'],
+        ['Tsukuyomi-Style Login ＆ Logout Cosmic Princess Kaguyaǃ', 'prod_3306d1e4-8453-496a-af3a-77e33054c735'],
+        ['Tsushima Yoshiko Costume Accessory Set', 'prod_5c1059df-6d16-4df8-94fd-d5a30ed107f7', 'Gugenka'],
+        ['Unstable Reference Cube', 'prod_40bee8e4-939c-4db7-a4b2-db6037d5ff66'],
+        ['VDJ-8000', 'prod_403d0e7b-94db-4646-b7f4-0cfa2a91331b'],
+        ['VRCatJam', 'prod_a4eae089-3c91-4dac-9cd3-9fa613a6ff49'],
+        ['VRCat’s Spring Vacation', 'prod_bb4f6bbf-fce5-48f3-9c7e-5bd92174c7fb'],
+        ['VRChat Penlight', 'prod_47028480-5214-4e2a-9ddd-3a08950fc419'],
+        ['Valentine’s Emoji Bundle', 'prod_f99789bc-aa8f-461f-98e9-65e32b561724'],
+        ['Valentine’s Invitation', 'prod_a49424cd-ec2e-40c2-91fd-fa30e6575c1c'],
+        ['Valentine’s Sticker Pack', 'prod_110b38e1-4d47-4e0e-8978-0e7cafbc6d13'],
+        ['Valentine’s Ultimate Gift', 'prod_b338bf31-dfbe-4936-b52d-6528da714755'],
+        ['Vega’s Tiara', 'prod_d7a0343f-d965-4d03-9dba-a7fb5603b67f'],
+        ['Virtual HIROSHIMA Station 2.u × Mamehinata Bundle', 'prod_0641bb46-be2b-41a4-9f54-8b3e1e5415b1', 'Gugenka'],
+        ['Vket 2026W Glasses', 'prod_d6c10975-b633-404f-b82d-60ad78674335', 'Virtual Market'],
+        ['Vket Complete Bundle 2026S', 'prod_ab08caf2-8fc9-4c52-9d61-daecb4acfd2a', 'Virtual Market'],
+        ['Vket Complete Bundle 2026W', 'prod_ff8b1300-0618-4466-90bc-25d057578ce9', 'Virtual Market'],
+        ['Vket Core Heat Profile Kit', 'prod_0e637a6c-994f-4a8f-bb16-caf7e6700a31', 'Virtual Market'],
+        ['Vket Ignition Portal', 'prod_bf7b274b-d81b-4ab0-9b2f-3f21140cc892', 'Virtual Market'],
+        ['Vket Ignition Warp', 'prod_c17677f9-8026-49de-957d-5d4c79f17a0e', 'Virtual Market'],
+        ['VketChan 01 Beret', 'prod_3a9796d9-c8a6-42fd-96f2-3673d9fd8fa2', 'Virtual Market'],
+        ['VketChan Arm-Hugging Plushie', 'prod_4d42d749-51b1-4b46-964b-2da2703c919a', 'Virtual Market'],
+        ['VketChan Sticker Pack', 'prod_13eb07a9-2bff-4566-aeea-c037d721178a', 'Virtual Market'],
+        ['Vketchan Bundle 2025 Winter', 'prod_678ec13a-beae-4bb5-931b-9258872dd48f'],
+        ['Vketchan Emoji Pack', 'prod_bfba6e9b-812a-49b5-abdc-fd70cb050ea2'],
+        ['Vketchan Photo Frame', 'prod_a8f00599-04fd-4964-844f-66bd585eefb7'],
+        ['Vketchan Sticker Pack', 'prod_8bcda5a4-f269-4d16-868a-7eaa2578f46f'],
+        ['Wagasa', 'prod_8170fecf-7c7c-4dce-8799-315140096843'],
+        ['Wanted Ghost Portal', 'prod_83d706fb-a3d4-47d7-9602-10168ccb5ccf', 'Gugenka'],
+        ['Warm Up!!!', 'prod_e43ef97f-c81c-40fa-9670-30deca197623'],
+        ['Winter Emoji Pack', 'prod_85e487d3-b66e-448d-85a5-59decea3f4e0'],
+        ['Winter’s Blessing', 'prod_e9177cb3-53fd-4a48-b7c4-f840521adaae'],
+        ['Wish-strung Bamboo', 'prod_038701e9-322f-4623-ba9f-bfd3774ee6b9'],
+        ['Wizard Sticker Pack', 'prod_49af3bfe-2870-4b9d-bf50-20dd74c11780'],
+        ['Wooden Fortune Box', 'prod_6bd8e979-5410-4315-a670-851dbf57b682'],
+    ]);
+    // END SHOP LISTINGS
+    // Items that VRChat handed out without a listing: [name as VRChat gives it,
+    // prop ID, name in the archive of the user if that differs]. No list of
+    // VRChat names them, so they are looked for by their ID when the text
+    // looks for them. Read from props/{id} on 2026-12-28.
+    const KNOWN_PROPS = Object.freeze([
+        ['2026 Glasses on a Stick', 'prop_bd6395d2-8bf9-4aa8-bda9-954f355f332d', '2026 Glasses'],
+        ['Bigscreen Beyond 2e: VRChat Edition', 'prop_dae2be6b-9c3b-4783-948b-4ff46d3a14e5'],
+        ['Blazing Sparkler', 'prop_c7f8c49f-f982-4d8c-8ab2-549b2fe8b4f8'],
+        ['Bubble Blaster', 'prop_5c54ccdb-cafb-461b-b07f-91d189fc7b72'],
+        ['Campfire', 'prop_49fec698-f0cb-475c-9bc3-8f24e1bcc4eb'],
+        ['Candy Codex', 'prop_213156fd-eb54-4c2c-8e12-cc840581ec73'],
+        ['Consumable Cube', 'prop_81ce8d80-72d8-4f60-9d6b-689a8340f55d'],
+        ['SnowPen', 'prop_062e8001-d338-4dd1-b3c7-ecfb4f30eb1c', 'Frosted Scribe'],
+        ['Rainbow Ribbon', 'prop_89be973f-9e1a-4260-8deb-211e32da8196', 'Gay Wand'],
+        ['Gold-plated Lighter', 'prop_fb94d182-ff62-4290-835c-8a2e4944fb5d', 'Gold Plated Lighter'],
+        ['VRChat Penlight', 'prop_3e81ff20-b64a-4ecb-9429-bd076a96fcf8', 'Green Penlight'],
+        ['Groan Tube', 'prop_0fd9deb0-6ca8-4c69-acbe-17035f93792b'],
+        ['Kath', 'prop_57484479-1f1b-4a9c-986b-b0c86e1c0dda'],
+        ['Flask of Effervescence', 'prop_e9d0bc1f-f7fd-4886-abec-d299745b2264', 'Magic Potion'],
+        ['Marshmallow on a Stick', 'prop_fb4e6b9e-ddd2-464c-8e44-cdba7f77eb5d', 'Marshmallow Stick'],
+        ['Mori Calliope Penlight', 'prop_79789b58-e020-4b2e-aa25-ba21a1938eec'],
+        ['Party Popper', 'prop_d974e56d-443e-4409-99c2-f5c9e5705d5b'],
+        ['Portable Winterizer', 'prop_b121c206-666e-4a61-ba8b-5315d2303276'],
+        ['TEST Global Item 2', 'prop_829ba6f6-b837-49d9-b9a9-056b82103b58', 'Reference Cube'],
+        ['Roman Candle', 'prop_ce118c16-53d9-4d56-bcb2-717057eca102'],
+        ['Fiery Sky Fireworks Show', 'prop_cb3cad70-5354-4ce6-810b-9e0364264e2f', 'Sky Fireworks'],
+        ['Treats', 'prop_0b5e9595-e9e6-4f11-bd59-5ae6abe34f67', 'Treat'],
+        ['Snow Blaster', 'prop_036389b7-3c9d-4e0d-96d1-f23cb195e76b', 'Winter Cheerizer'],
+        ['Fortune Box', 'prop_a1573c82-9767-4b42-a45d-4050e42a92b9', 'Wooden Fortune Box'],
+        ['PropRoseTest', 'prop_3cd4e1ac-dd76-4bb2-bb64-9caa64e2fa28', 'Rose'],
+        ['Flyswatter', 'prop_6cda1bd0-11a6-440a-93a0-6fa423252f97'],
+        ['Pellet Drum', 'prop_cfa88cde-520a-4e28-83f4-bb40dadda5c2'],
+        ['WIP Daisy', 'prop_ee4d580d-358c-49d7-87a6-1d191e295ef9', 'Loves Me Not'],
+    ]);
+    const archiveRead = new Set();
+    // An account that uploaded an item: a current ID, or one of the old names.
+    const AUTHOR_ID_RE = /^(?:usr_[0-9a-fA-F-]{36}|[0-9A-Za-z]{8,12})$/;
+    const authorCache = new Map();
     // Found in public sources (item.md), in case no list has them.
     const KNOWN_TEMPLATES = Object.freeze([
         'invt_616b68bc-59b7-43cc-94cb-2c05d2305775',
@@ -2964,15 +3320,24 @@
         } catch {
             // Nothing is stored yet, or it is damaged: read the templates again.
         }
-        return { format: TEMPLATES_FORMAT, until: Date.now() + TEMPLATES_TTL_MS, items: {} };
+        return { format: TEMPLATES_FORMAT, until: Date.now() + TEMPLATES_TTL_MS, items: {}, listings: {} };
+    }
+
+    // The name that VRChat gives to the maker of an item. Many items name only the
+    // account that uploaded them: its display name is read from users/{id}.
+    function itemAuthor({ attribution }) {
+        const name = attribution?.creator?.customName || attribution?.publisher?.customName;
+        return String(name || '').trim();
     }
 
     // The parts of a template that the search needs.
     function compactTemplate(id, template) {
-        const { name, itemType, itemTypeLabel, imageUrl, metadata, tags, collections, flags } = template;
+        const { name, itemType, itemTypeLabel, imageUrl, metadata, tags, collections, flags, authorId } = template;
         const { propId, propKind, avatarpartId, assetBundleId, animated, frames } = metadata || {};
         return {
             id, name, itemType, itemTypeLabel, imageUrl, tags, collections, flags,
+            authorId: typeof authorId === 'string' ? authorId : '',
+            author: itemAuthor(template),
             created_at: template.created_at,
             metadata: {
                 propId, propKind, avatarpartId, assetBundleId, animated, frames,
@@ -2990,11 +3355,26 @@
         const catalog = {
             entries, onChange: null, isLoading: false, error: null, progress: null,
             loadLists, loadTemplates, lookUp, view, search: index.search,
-            work: (readRequest, isWanted) => loadTemplates(isWanted),
+            work: (readRequest, isWanted) => loadTemplates(isWanted, readRequest),
         };
         const templates = new Set();
+        // The listings of the store whose items are not read yet.
+        const listings = new Set();
+        // What each listing is called, as the store or the wiki gives it: its name
+        // and its maker. The items that a listing holds are found by these as
+        // well: a bundle's items have names of their own.
+        const listingNames = new Map();
+        const listingTags = new Map();
+        // The listings that VRChat did not answer this time.
+        const failedListings = new Set();
+        // The accounts whose display names are waited for, and the entries that need them.
+        const wantedAuthors = new Map();
+        let isResolvingAuthors = false;
         const finished = new Set();
         const stored = readStoredTemplates();
+        stored.listings ||= {};
+        // What the listings held is known already; the items themselves may not be.
+        for (const ids of Object.values(stored.listings)) addTemplateIds(ids);
         let lists = null;
         let listsExpireAt = 0;
         let isReadingTemplates = false;
@@ -3016,32 +3396,55 @@
 
         function addEntry({
             asset, effect, name, category, pictures, columns = 1, aliases = [],
-            tags = [], typeLabel = '', createdAt,
+            tags = [], typeLabel = '', createdAt, author = '', alsoKnownAs = [],
         }) {
             const key = assetKey(asset);
             const known = entries.get(key);
             if (known) {
                 const all = [...new Set([...known.aliases, ...aliases])];
-                if (all.length === known.aliases.length) return;
+                const names = [...new Set([...known.alsoKnownAs, ...alsoKnownAs.map(searchableTag)])];
+                if (all.length === known.aliases.length && names.length === known.alsoKnownAs.length) return;
                 known.aliases = all;
+                known.alsoKnownAs = names;
+                addAuthor(known, known.author);
                 index.changed(known);
                 return;
             }
             const searched = withoutInventoryCheck(asset);
             if (effect) searched.effect = withoutInventoryCheck(effect);
-            entries.set(key, {
+            const entry = {
                 id: asset.id, asset: searched, name, title: searchableText(name),
-                category, labels: [text.categories[category]], pictures, columns, aliases, tags,
-                tagTexts: [...tags, typeLabel, ...categoryNames(category)].map(searchableTag),
+                category, author: '', labels: [text.categories[category]], pictures, columns, aliases,
+                alsoKnownAs: alsoKnownAs.map(searchableTag), tags,
+                keywords: [tags, typeLabel, ...categoryNames(category)].map(searchableTag),
+                tagTexts: [],
                 createdAt: Date.parse(createdAt) || 0,
-            });
+            };
+            addAuthor(entry, author);
+            entries.set(key, entry);
         }
 
-        function addItems(items) {
+        // The author is a label, and is searched like a tag.
+        function addAuthor(entry, author) {
+            entry.author = author;
+            entry.labels = [text.categories[entry.category], author && text.author(author)].filter(Boolean);
+            entry.tagTexts = [...entry.keywords, ...entry.alsoKnownAs,
+                ...(author ? [searchableTag(author)] : [])];
+        }
+
+        function addItems(items, alsoKnownAs = []) {
             for (const item of items) {
                 if (!SEARCH_TYPES.includes(item?.itemType)) continue;
                 const [asset, effect] = inventoryItemAssets(item);
                 if (!asset) continue;
+                const author = itemAuthor(item);
+                const key = assetKey(asset);
+                const entry = entries.get(key);
+                // Without a name, the account that uploaded the item is asked for it.
+                if (!author && !entry?.author && AUTHOR_ID_RE.test(item.authorId || '')) {
+                    if (!wantedAuthors.has(item.authorId)) wantedAuthors.set(item.authorId, new Set());
+                    wantedAuthors.get(item.authorId).add(key);
+                }
                 addEntry({
                     asset,
                     effect,
@@ -3051,14 +3454,53 @@
                     pictures: pictureUrls(item.imageUrl, item.metadata?.imageUrl),
                     columns: pictureColumns(item.metadata),
                     aliases: [item.id, item.templateId, effect?.id].filter(Boolean),
+                    alsoKnownAs,
                     tags: readTags(item),
                     typeLabel: item.itemTypeLabel,
+                    author,
                     // When the item was created, not when the account received it.
                     // The user's own images share one template.
                     createdAt: !item.flags?.includes('ugc') && item.template_created_at || item.created_at,
                 });
             }
             catalog.onChange?.();
+        }
+
+        // Asks VRChat for the display names of the accounts that uploaded items
+        // without a named maker. One at a time, and never while VRChat is paused.
+        async function resolveAuthors() {
+            if (isResolvingAuthors) return;
+            isResolvingAuthors = true;
+            let waited = false;
+            try {
+                for (const [authorId, keys] of wantedAuthors) {
+                    if (isApiPaused()) break;
+                    // Like the templates: not more than one request a second.
+                    if (waited) await new Promise(resolve => setTimeout(resolve, TEMPLATE_INTERVAL_MS));
+                    waited = true;
+                    let displayName = '';
+                    try {
+                        const user = await memoized(authorCache, authorId,
+                            () => requestJson(`users/${encodeURIComponent(authorId)}`));
+                        displayName = String(user?.displayName || '').trim();
+                    } catch (error) {
+                        if (error?.status === 429 || error?.code === 'rate_limit') break;
+                        console.debug('[VRChat Assets] Author unavailable:', error);
+                    }
+                    wantedAuthors.delete(authorId);
+                    if (!displayName) continue;
+                    for (const key of keys) {
+                        const entry = entries.get(key);
+                        if (!entry) continue;
+                        // An item that names its maker needs no account.
+                        if (!entry.author) addAuthor(entry, displayName);
+                        index.changed(entry);
+                    }
+                    catalog.onChange?.();
+                }
+            } finally {
+                isResolvingAuthors = false;
+            }
         }
 
         function addTemplateIds(ids) {
@@ -3103,12 +3545,39 @@
             for (const drop of drops) addTemplateIds(drop.templateIds);
         }
 
+        // The shelves of VRChat's own store. Each listing is read later, one at a
+        // time, to learn which items it contains.
+        async function readStore() {
+            const shelves = await requestJson(
+                `economy/store/shelves?storeId=${HOUSE_STORE_ID}&hydrateListings=true`);
+            for (const listing of (Array.isArray(shelves) ? shelves : [])
+                .flatMap(shelf => Array.isArray(shelf?.listings) ? shelf.listings : [])) {
+                const types = listing?.productTypes;
+                // Avatars are for the marketplace; what else is for sale holds items.
+                if (LISTING_ID_RE.test(listing?.id || '') && (!Array.isArray(types) || types.includes('inventory'))) {
+                    listingNames.set(listing.id, [searchableText(listing.displayName)]);
+                    if (!Object.hasOwn(stored.listings, listing.id)) listings.add(listing.id);
+                }
+            }
+        }
+
+        // What the wiki of VRChat names: most of it is no longer on a shelf, so
+        // VRChat's own lists do not have it, but VRChat still tells what it holds.
+        function readShop() {
+            for (const [name, id, maker] of SHOP_LISTINGS) {
+                listingNames.set(id, [searchableText(name), searchableTag(maker)].filter(Boolean));
+                if (!Object.hasOwn(stored.listings, id)) listings.add(id);
+            }
+        }
+
         // These lists are the same for everyone and hardly change. The search
         // also works without them, so a failure is no reason for a message.
         async function readPublic(owned) {
             const steps = [
                 ...PUBLISHED_TYPES.map(type => [type, () => readPublished(type)]),
                 ['drops', readDrops],
+                ['store', readStore],
+                ['shop', readShop],
                 // What the inventory says about the same item is more precise.
                 ['props', () => owned.then(readProps)],
             ];
@@ -3137,9 +3606,31 @@
                 catalog.isLoading = false;
                 listsExpireAt = catalog.error?.code === 'rate_limit' ? apiPausedUntil
                     : Date.now() + (catalog.error ? INVENTORY_RETRY_MS : CACHE_TTL_MS);
+                void resolveAuthors();
                 catalog.onChange?.();
             });
             return lists;
+        }
+
+        // What a listing of the store contains, as template IDs. Stored with the
+        // templates: a product keeps its items.
+        async function readListing(id) {
+            let listing = null;
+            try {
+                listing = await requestJson(`listing/${encodeURIComponent(id)}?hydrate=true`);
+            } catch (error) {
+                if (error?.status !== 404) throw error;
+            }
+            const products = Array.isArray(listing?.hydratedProducts) ? listing.hydratedProducts : [];
+            const ids = products.map(product => product?.inventoryItemTemplateId)
+                .filter(templateId => TEMPLATE_ID_RE.test(templateId || ''));
+            stored.listings[id] = ids;
+            writeStorage(TEMPLATES_KEY, JSON.stringify(stored));
+            addTemplateIds(ids);
+            for (const templateId of ids) {
+                if (!listingTags.has(templateId)) listingTags.set(templateId, new Set());
+                for (const name of listingNames.get(id) || []) listingTags.get(templateId).add(name);
+            }
         }
 
         async function readTemplate(id) {
@@ -3157,38 +3648,81 @@
             const item = stored.items[id];
             if (!item) return false;
             addTemplateIds(item.metadata.inventoryItemsToInstantiate);
-            addItems([item]);
+            addItems([item], [...(listingTags.get(id) || [])]);
             return true;
         }
 
         // Runs only as long as the user is searching, and continues next time.
-        async function loadTemplates(isWanted) {
+        async function loadTemplates(isWanted, readRequest = () => ({})) {
+            void resolveAuthors();
             if (isReadingTemplates) return;
             isReadingTemplates = true;
             try {
                 await loadLists();
                 while (!catalog.error && isWanted()) {
-                    // The set grows whenever a bundle turns out to contain other items.
-                    const waiting = [...templates].filter(id => !finished.has(id));
-                    const id = waiting.find(name => Object.hasOwn(stored.items, name)) || waiting[0];
-                    if (!id) return;
-                    if (!Object.hasOwn(stored.items, id)) {
+                    // The set grows whenever a listing or a bundle turns out to hold other items.
+                    const unreadListings = [...listings].filter(id => !Object.hasOwn(stored.listings, id) && !failedListings.has(id));
+                    const unread = [...templates].filter(id => !finished.has(id));
+                    // What is looked for comes before all the rest: the listing of
+                    // that name, then what it holds. A bundle's items have names of
+                    // their own, so the name of the listing is what tells them.
+                    const { query } = readQuery(readRequest().value);
+                    // An item that no list names is looked for by its ID.
+                    const archived = query && !query.startsWith('#') && KNOWN_PROPS
+                        .find(([first, id, ...more]) => !archiveRead.has(id) && [first, ...more].some(name => searchableText(name).includes(query)));
+                    if (archived) {
+                        archiveRead.add(archived[1]);
                         if (requestCount >= TEMPLATE_LIMIT || failureCount >= TEMPLATE_FAILURE_LIMIT) return;
                         requestCount++;
-                        catalog.progress = { done: templates.size - waiting.length, total: templates.size };
+                        await new Promise(resolve => setTimeout(resolve, Math.max(TEMPLATE_INTERVAL_MS, apiPausedUntil - Date.now())));
+                        try {
+                            await lookUp({ value: archived[1] });
+                        } catch (error) {
+                            if (error?.status === 429) continue;
+                            console.debug('[VRChat Assets] Item unavailable:', error);
+                            failureCount++;
+                        }
+                        continue;
+                    }
+                    const isSought = id => query && !query.startsWith('#') &&
+                        (listingNames.get(id) || []).some(name => name.includes(query)) ||
+                        [...(listingTags.get(id) || [])].some(name => name.includes(query));
+                    const soughtListing = unreadListings.find(isSought);
+                    const sought = unread.find(isSought);
+                    // A template that is stored needs no request and goes first. The
+                    // items that a listing holds come before the next listing.
+                    const storedId = unread.find(name => Object.hasOwn(stored.items, name));
+                    const rest = storedId || unread[0] ? null : unreadListings[0];
+                    const listing = soughtListing && !sought ? soughtListing : rest;
+                    const template = listing ? null : sought || storedId || unread[0];
+                    if (!storedId && !listing && !template) return;
+                    if (!storedId) {
+                        if (requestCount >= TEMPLATE_LIMIT || failureCount >= TEMPLATE_FAILURE_LIMIT) return;
+                        requestCount++;
+                        catalog.progress = {
+                            done: templates.size + listings.size - unread.length - unreadListings.length,
+                            total: templates.size + listings.size,
+                        };
                         catalog.onChange?.();
                         const wait = Math.max(TEMPLATE_INTERVAL_MS, apiPausedUntil - Date.now());
                         await new Promise(resolve => setTimeout(resolve, wait));
                     }
                     try {
-                        await readTemplate(id);
+                        if (listing) await readListing(listing);
+                        else await readTemplate(template);
                     } catch (error) {
-                        // After a rate limit, the same template is read again later.
+                        // After a rate limit, the same one is read again later.
                         if (error?.status === 429) continue;
                         console.debug('[VRChat Assets] Template unavailable:', error);
-                        finished.add(id);
                         failureCount++;
+                        if (listing) {
+                            // Read again next time; a product keeps its items.
+                            failedListings.add(listing);
+                        } else {
+                            finished.add(template);
+                        }
                     }
+                    void resolveAuthors();
                 }
             } finally {
                 isReadingTemplates = false;
@@ -5134,6 +5668,8 @@
             ]]],
             delay: 120,
             pageSize: 30,
+            // Reads the rest of the store while the page is open, before a search.
+            warm: true,
         },
         listedSearch(SEARCH_PATHS.avatars, PUBLIC_AVATARS),
         listedSearch(SEARCH_PATHS.marketplace, MARKETPLACE, [
@@ -5308,7 +5844,11 @@
         }
 
         function work() {
-            void catalog.work(readRequest, () => box.isConnected && !list.hidden && !disposed && isSearching());
+            // The search of the inventory reads on while the page is open, before
+            // anything is looked for, so that everything is at hand later on.
+            const wanted = () => box.isConnected && !disposed &&
+                (Boolean(search.warm) || !list.hidden && isSearching());
+            void catalog.work(readRequest, wanted);
         }
 
         function startSearch() {
@@ -5385,6 +5925,7 @@
             }
         }, true);
         keepKeys(box);
+        if (search.warm) work();
         return box;
 
         function makeSelect(label, options) {

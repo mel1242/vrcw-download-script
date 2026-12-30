@@ -20,6 +20,8 @@ const instrumented = source.replace(injectionPoint, `    globalThis.__VRCW_TEST_
         createCatalog,
         getPackages,
         KNOWN_TEMPLATES,
+        SHOP_LISTINGS,
+        KNOWN_PROPS,
         makeAvatar: id => makeAsset(ASSET_TYPES.avatar, id),
         pictureColumns,
         verifyDownloadPermission,
@@ -313,7 +315,12 @@ test('finds items that the account does not own', async () => {
     // The newest drop first, nothing unpublished, and one request per second.
     const wanted = [3, 5, 4].map(number => `invt_${uuid(number)}`);
     assert.deepEqual(templateRequests(requests), [...wanted, ...api.KNOWN_TEMPLATES, `invt_${uuid(6)}`]);
-    assert.equal(waits.filter(delay => delay >= 1000).length, templateRequests(requests).length);
+    // Every request that reads a template or a listing waits a second.
+    const read = request => request.startsWith('/inventory/template/') || request.startsWith('/listing/');
+    assert.equal(waits.filter(delay => delay >= 1000).length, requests.filter(read).length);
+    // Every listing of the wiki is read in one visit; unknown here, so nothing.
+    assert.equal(requests.filter(request => request.startsWith('/listing/')).length, api.SHOP_LISTINGS.length);
+    assert.ok(requests.filter(read).length < 1000);
 
     // The next visit reads nothing again.
     const next = createHarness(publicRoutes, storage);
@@ -332,6 +339,182 @@ test('finds items that the account does not own', async () => {
     assert.deepEqual(templateRequests(old.requests), templateRequests(requests));
 });
 
+test('names the maker of an item and finds the item by that name', async () => {
+    const maker = `usr_${uuid(77)}`;
+    const author = customName => ({ attribution: { creator: { customName, userId: maker } } });
+    const { api, requests } = createHarness({
+        '/inventory': inventory(
+            item(1, 'Loud Pin', 'accessory', { avatarpartId: `avp_${uuid(1)}` }, { ...author('Nae the Loud'), authorId: maker }),
+            // Only the account that uploaded the item: its display name is asked for.
+            item(2, 'Tailored Coat', 'accessory', { avatarpartId: `avp_${uuid(2)}` }, { authorId: maker }),
+            item(3, 'Plain Mug', 'prop', prop(3), { authorId: maker }),
+            item(4, 'Group Crown', 'accessory', { avatarpartId: `avp_${uuid(4)}` }, author('Polygon Tailor Group')),
+            item(5, 'Loose Note', 'prop', prop(5), { authorId: 'not an account' }),
+        ),
+        [`/users/${maker}`]: { id: maker, displayName: ' Aev VRC ' },
+    });
+    const catalog = api.createCatalog();
+    await catalog.loadLists();
+    const labels = name => Array.from(catalog.search(name)[0].entry.labels);
+    assert.deepEqual(labels('loud'), ['Accessory', 'by Nae the Loud']);
+    assert.deepEqual(labels('group'), ['Accessory', 'by Polygon Tailor Group']);
+    // Like a tag: a part of the name of the maker is enough.
+    assert.deepEqual(names(api, catalog, 'nae the loud'), ['3 Loud Pin']);
+    assert.deepEqual(names(api, catalog, 'polygon'), ['3 Group Crown']);
+
+    // The display name arrives after the lists, one request for both items.
+    for (let turns = 0; !requests.includes(`/users/${maker}`) && turns < 20; turns++) {
+        await new Promise(resolve => setImmediate(resolve));
+    }
+    for (let turns = 0; catalog.search('aev').length < 2 && turns < 20; turns++) {
+        await new Promise(resolve => setImmediate(resolve));
+    }
+    assert.equal(requests.filter(request => request.startsWith('/users/')).length, 1);
+    assert.deepEqual(names(api, catalog, 'aev vrc').map(name => name.slice(2)).sort(), ['Plain Mug', 'Tailored Coat']);
+    assert.deepEqual(labels('mug'), ['Item', 'by Aev VRC']);
+    assert.deepEqual(names(api, catalog, 'note'), ['2 Loose Note']);
+    assert.deepEqual(labels('note'), ['Item']);
+});
+
+test('reads the items that the store of VRChat offers', async () => {
+    const listing = number => `prod_${uuid(number)}`;
+    const sale = `invt_${uuid(11)}`;
+    const gone = `invt_${uuid(12)}`;
+    const known = createHarness().api.KNOWN_TEMPLATES;
+    const routes = {
+        '/inventory': inventory(),
+        '/economy/store/shelves': [
+            { listings: [{ id: listing(1), productTypes: ['inventory', 'prop'] }, { id: 'not a listing' }] },
+            { listings: [{ id: listing(2), productTypes: ['avatar'] }, { id: listing(3), productTypes: ['inventory'] }] },
+        ],
+        [`/listing/${listing(1)}`]: { hydratedProducts: [
+            { inventoryItemTemplateId: sale }, { inventoryItemTemplateId: gone }, { avatarId: `avtr_${uuid(13)}` },
+        ] },
+        [`/listing/${listing(3)}`]: 404,
+        [`/inventory/template/${sale}`]: template(11, 'Sale Prop', 'prop', prop(11)),
+        [`/inventory/template/${gone}`]: 404,
+        // The templates that the script knows have nothing to say here.
+        ...Object.fromEntries(known.map(id => [`/inventory/template/${id}`, {}])),
+    };
+    // The listings that the wiki names come after these, as many as the limit of
+    // a search allows; unknown, they are answered with 404 and stored as empty.
+    const shopIds = new Set(createHarness().api.SHOP_LISTINGS.map(([, id]) => id));
+    const isShopListing = request => request.startsWith('/listing/') && shopIds.has(request.slice(9, -13));
+    const storeRequests = requests => requests.filter(request =>
+        request.startsWith('/listing/') && !isShopListing(request) || request.startsWith('/inventory/template/'));
+    const { api, requests, storage, waits } = createHarness(routes);
+    const catalog = api.createCatalog();
+    await catalog.loadLists();
+    assert.deepEqual(names(api, catalog, 'sale'), []);
+    await catalog.loadTemplates(() => true);
+    assert.deepEqual(names(api, catalog, 'sale'), ['1 Sale Prop']);
+    // A listing right after the items it holds are known, an avatar for sale is not
+    // asked for, and there is one request a second.
+    assert.deepEqual(storeRequests(requests), [
+        ...known.map(id => `/inventory/template/${id}`),
+        `/listing/${listing(1)}?hydrate=true`, `/inventory/template/${sale}`, `/inventory/template/${gone}`,
+        `/listing/${listing(3)}?hydrate=true`,
+    ]);
+    const read = request => request.startsWith('/listing/') || request.startsWith('/inventory/template/');
+    // Everything is read in one visit, under the limit of 1000.
+    assert.ok(requests.filter(read).length > shopIds.size && requests.filter(read).length < 1000);
+    assert.equal(waits.filter(delay => delay >= 1000).length, requests.filter(read).length);
+    const stored = JSON.parse(storage.get('vrcwTemplates'));
+    assert.deepEqual(Object.fromEntries(Object.entries(stored.listings).filter(([id]) => !shopIds.has(id))),
+        { [listing(1)]: [sale, gone], [listing(3)]: [] });
+    // Every listing that answered nothing is stored as empty, so none is read again.
+    assert.equal(Object.values(stored.listings).filter(ids => ids.length === 0).length, shopIds.size + 1);
+
+    // The next visit asks for none of them again and still has the item.
+    const next = createHarness(routes, storage);
+    const again = next.api.createCatalog();
+    await again.loadTemplates(() => true);
+    assert.deepEqual(names(next.api, again, 'sale'), ['1 Sale Prop']);
+    assert.deepEqual(storeRequests(next.requests), []);
+});
+
+test('reads first the listing of the wiki whose name is looked for', async () => {
+    const [name, listing] = createHarness().api.SHOP_LISTINGS[0];
+    const train = `invt_${uuid(21)}`;
+    const cap = `invt_${uuid(22)}`;
+    const drop = `invt_${uuid(23)}`;
+    const routes = {
+        '/inventory': inventory(),
+        // A drop that is not read yet: it would come before any listing.
+        '/inventory/drops': [{ templateIds: [drop] }],
+        [`/listing/${listing}`]: { hydratedProducts: [{ inventoryItemTemplateId: train }, { inventoryItemTemplateId: cap }] },
+        [`/inventory/template/${train}`]: template(21, 'Train Plushie', 'prop', prop(21)),
+        [`/inventory/template/${cap}`]: template(22, 'Conductor Cap', 'accessory', { avatarpartId: `avp_${uuid(22)}` }),
+        [`/inventory/template/${drop}`]: template(23, 'Drop Mug', 'prop', prop(23)),
+    };
+    const { api, requests } = createHarness(routes);
+    const catalog = api.createCatalog();
+    await catalog.loadLists();
+    assert.deepEqual(names(api, catalog, 'train plush'), []);
+    // Part of the name of the listing is enough.
+    await catalog.loadTemplates(() => true, () => ({ value: 'TRAIN PLUSHIE' }));
+    assert.deepEqual(requests.filter(request => request.startsWith('/listing/') ||
+        request.startsWith('/inventory/template/')).slice(0, 4), [
+        `/listing/${listing}?hydrate=true`, `/inventory/template/${train}`, `/inventory/template/${cap}`,
+        `/inventory/template/${drop}`,
+    ]);
+    // Both are found by the name of the listing, which has "plushie" as well.
+    assert.deepEqual(names(api, catalog, 'plushie'), ['2 Train Plushie', '3 Conductor Cap']);
+    assert.deepEqual(names(api, catalog, '227 series'), ['3 Conductor Cap', '3 Train Plushie']);
+    assert.deepEqual(names(api, catalog, 'conductor'), ['1 Conductor Cap']);
+
+    // The maker that the wiki names is looked for in the same way: a search by
+    // maker reads the listing first, then what it holds.
+    const maker = createHarness().api.SHOP_LISTINGS[0][2];
+    assert.ok(maker);
+    const byMaker = createHarness(routes);
+    const makers = byMaker.api.createCatalog();
+    await makers.loadTemplates(() => true, () => ({ value: maker.toUpperCase() }));
+    assert.deepEqual(byMaker.requests.filter(request => request.startsWith('/listing/') ||
+        request.startsWith('/inventory/template/')).slice(0, 3), [
+        `/listing/${listing}?hydrate=true`, `/inventory/template/${train}`, `/inventory/template/${cap}`,
+    ]);
+    assert.deepEqual(names(byMaker.api, makers, maker), ['3 Conductor Cap', '3 Train Plushie']);
+});
+
+test('reads an item that no list names by the ID that the archive gives', async () => {
+    const bundle = { platform: 'standalonewindows', assetUrl: fileUrl(900, 3), variant: 'standard' };
+    const [name, id] = createHarness().api.KNOWN_PROPS[0];
+    const word = name.split(' ').slice(0, 2).join(' ').toLowerCase();
+    const routes = {
+        '/inventory': inventory(),
+        [`/props/${id}`]: { id, name, authorName: 'VRChat', unityPackages: [bundle] },
+    };
+    const { api, requests, waits } = createHarness(routes);
+    const catalog = api.createCatalog();
+    await catalog.loadLists();
+    // A text that is part of the name reads that item first, before the rest.
+    await catalog.loadTemplates(() => true, () => ({ value: word }));
+    assert.equal(requests.find(request => request.startsWith('/props/')), `/props/${id}`);
+    assert.ok(!requests.slice(0, requests.indexOf(`/props/${id}`)).some(request => request.startsWith('/listing/') || request.startsWith('/inventory/template/')));
+    assert.ok(waits[requests.indexOf(`/props/${id}`)] >= 1000);
+    assert.deepEqual(names(api, catalog, word), ['1 ' + name]);
+    // The name that the archive of the user gives is looked for as well.
+    const archive = createHarness().api.KNOWN_PROPS[0][2];
+    assert.ok(archive && archive !== name);
+    const byArchive = createHarness(routes);
+    const archived = byArchive.api.createCatalog();
+    await archived.loadTemplates(() => true, () => ({ value: archive }));
+    assert.equal(byArchive.requests.find(request => request.startsWith('/props/')), `/props/${id}`);
+    // It is asked for once, and a tag is not a name.
+    const before = requests.length;
+    await catalog.loadTemplates(() => true, () => ({ value: word }));
+    await catalog.loadTemplates(() => true, () => ({ value: '#' + word }));
+    assert.deepEqual(requests.slice(before).filter(request => request === `/props/${id}`), []);
+    // A missing one is reported as unavailable, not as a search that failed.
+    const [otherName, otherId] = createHarness().api.KNOWN_PROPS[1];
+    const missing = createHarness({ ...routes, [`/props/${otherId}`]: 404 });
+    const other = missing.api.createCatalog();
+    await other.loadTemplates(() => true, () => ({ value: otherName.split(' ').pop().toLowerCase() }));
+    assert.equal(missing.requests.find(request => request.startsWith('/props/')), `/props/${otherId}`);
+    assert.deepEqual(names(missing.api, other, otherName.split(' ').pop().toLowerCase()), []);
+});
+
 test('stops reading templates when the search ends or VRChat refuses them', async () => {
     const drops = [{ templateIds: Array.from({ length: 300 }, (_, index) => `invt_${uuid(index + 1)}`) }];
     const run = async (answer, isWanted = () => true) => {
@@ -339,12 +522,18 @@ test('stops reading templates when the search ends or VRChat refuses them', asyn
         for (const id of drops[0].templateIds) routes[`/inventory/template/${id}`] = answer;
         const { api, requests, storage } = createHarness(routes);
         await api.createCatalog().loadTemplates(isWanted);
-        return { count: templateRequests(requests).length, stored: storage.has('vrcwTemplates') };
+        return { count: templateRequests(requests).length, stored: storage.has('vrcwTemplates'), all: templateRequests(requests), listings: requests.filter(r => r.startsWith('/listing/')).length };
     };
     let searches = 5;
     assert.equal((await run(template(1, 'x', 'prop', prop(1)), () => searches-- > 0)).count, 5);
-    assert.equal((await run(template(1, 'x', 'prop', prop(1)))).count, 200);
-    assert.deepEqual(await run(403), { count: 3, stored: false });
+    // While the search lasts, everything is read in one go: no template is
+    // left and every listing of the wiki is asked, unknown as it is here.
+    const many = await run(template(1, 'x', 'prop', prop(1)));
+    assert.equal(new Set(many.all).size, many.count);
+    assert.equal(many.listings, createHarness().api.SHOP_LISTINGS.length);
+    assert.ok(many.count > 300 && many.count < 1000);
+    const refused = await run(403);
+    assert.deepEqual([refused.count, refused.stored, refused.listings], [3, false, 0]);
 });
 
 test('works without the public lists and reports a failed inventory', async () => {
@@ -410,11 +599,11 @@ test('shows one frame of an animation and the search on its own pages only', () 
 
     const pages = {
         inventory: ['/home/inventory', '/home/inventory/', '/home/inventory/photos', '/home/inventory/items/props'],
-        avatars: ['/home/avatars', '/home/avatars/'],
+        avatars: ['/home/avatars', '/home/avatars/', '/home/favorites/avatar', '/home/favorites/avatar/avatars1'],
         marketplace: ['/home/marketplace', '/home/marketplace/welcome', '/home/marketplace/wallet'],
         worlds: ['/home/worlds', '/home/worlds/'],
         none: ['/home', '/home/inventoryx', '/x/home/inventory', '/home/avatar/avtr_1', '/home/avatars/x',
-            '/home/favorites/avatar', '/home/marketplaces', '/home/world/wrld_1', '/home/worlds/x'],
+            '/home/favorites/avatars', '/home/favorites/avatarx', '/home/marketplaces', '/home/world/wrld_1', '/home/worlds/x'],
     };
     for (const [expected, paths] of Object.entries(pages)) {
         for (const page of paths) {
